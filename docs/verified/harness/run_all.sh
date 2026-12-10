@@ -11,6 +11,9 @@ for t in test_sx.py test_channel.py test_cn.py test_attp.py test_tet_source.py t
 	echo "═══ $t"; python3 -B "$t" | tail -1 || fail=1
 	python3 -B "$t" >/dev/null 2>&1 || fail=1
 done
+# Kinh doanh › Theo ngày: số tính tay + so vi sai với pkd.api.daily.get_daily_sales THẬT (180 kịch bản ngẫu nhiên có hạt giống)
+echo "═══ test_kd_ngay.py"; out=$(BC_TEST_DB=bc_test_kd_ngay python3 -B test_kd_ngay.py 2>&1); rc=$?
+echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Trợ lý AI: mỗi bộ thử một DB riêng; LLM giả, không bộ nào ra mạng
 for t in render redact llm store rules_kd rules_kho rules_cn rules_vc rules_ns he_thong api pipeline tinh \
 		p2_nen openai review ks kpi brief p2_e2e chat sql qa p3_e2e; do
