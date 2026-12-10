@@ -798,6 +798,8 @@ a.sh-now-tile:hover { box-shadow: var(--bc-shadow-md); }
 .ng-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 50px; background: var(--bc-surface-2);
     color: var(--bc-text-2); font-size: .76rem; font-weight: 600; white-space: nowrap; }
 tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
+/* Màn hẹp: cột kênh nằm ngoài tầm nhìn (cuộn ngang trong bảng) — không cho chip xuống dòng để dòng ngày không bị kéo cao. */
+@media (max-width: 900px) { .ng-chips { flex-wrap: nowrap; min-width: 0; } }
 .ng-search { flex: 1 1 200px; max-width: 320px; }
 .ng-clear { margin-left: .4rem; vertical-align: middle; }
 .ng-cust-name { font-weight: 600; }
@@ -806,6 +808,13 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 #ng-kenh-table .bc-table { font-size: .86rem; }
 #ng-kenh-table .bc-table th, #ng-kenh-table .bc-table td { padding-left: .42rem; padding-right: .42rem; }
 @media (max-width: 480px) {
+    /* Điện thoại: lề cột gọn để bảng ngày thấy tới Thực bán, bảng khách thấy tới Trả về trước khi phải cuộn ngang. */
+    #ng-days .bc-table th, #ng-days .bc-table td { padding-left: .28rem; padding-right: .28rem; }
+    #ng-cust-table .bc-table th, #ng-cust-table .bc-table td { padding-left: .4rem; padding-right: .4rem; }
+    #ng-days .bc-table th, #ng-cust-table .bc-table th { letter-spacing: 0; }
+    #ng-days .bc-table th .bc-sort-ico { margin-left: 1px; }
+    .ng-daybtn { padding: 3px 7px; font-size: .8rem; }
+    #ng-cust-table .bc-table td:first-child { min-width: 7.5rem; max-width: 9.5rem; }
     #ng-kenh-table .bc-table { font-size: .8rem; }
     #ng-kenh-table .bc-table th { font-size: .66rem; letter-spacing: 0; }
     #ng-kenh-table .bc-table th, #ng-kenh-table .bc-table td { padding-left: .24rem; padding-right: .24rem; }

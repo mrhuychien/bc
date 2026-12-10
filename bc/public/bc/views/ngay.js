@@ -40,7 +40,7 @@ const ymOf = (y, m) => `${y}-${pad(m)}`;
 const ymLabel = (ym) => `${Number(ym.slice(5))}/${ym.slice(0, 4)}`;   // "10/2026" — như nhãn "T9/2026" của máy chủ
 const dot = (k) => `<span class="ng-dot" style="background:${CH_COLOR[k] || CH_COLOR.khac}"></span>`;
 // Tìm không dấu: "pho" khớp "Phố", "dong" khớp "Đông".
-const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
 
 function shiftYm(ym, n) {
     let y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) + n;

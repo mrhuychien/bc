@@ -45,6 +45,48 @@ qua desk API.
   Màn **Báo cáo sản xuất** (`#/san-xuat`) KHÔNG theo định nghĩa này: ở đó là số hộp QC ghi đóng xong ở phần Ghi hộp
   của app sx, trước khi vào kho (mục riêng dưới).
 
+## Kinh doanh › Theo ngày (`#/ngay`)
+
+Doanh số từng ngày của một tháng — **cùng số và cùng thứ tự khối với tab "Theo ngày" của app kd**
+(`pkd.api.daily.get_daily_sales`), cộng thẻ **Chi tiết đơn hàng** của bc. Cả màn đọc một lượt
+`bc.api.kd.get_daily_report(year, month, channel)`; thẻ đơn hàng gọi `bc.api.kd.get_orders(date)` khi bấm một ngày. Màn cũ
+(lịch tháng kèm ngày âm, KPI tháng / ngày, biểu đồ đường) đã bỏ; `bc.api.kd.get_daily` vẫn còn vì Trợ lý AI đang đọc.
+
+Khối, từ trên xuống:
+
+1. **Thanh lọc** — Tháng (18 tháng gần nhất, tính theo ngày của máy chủ) và Kênh (Tất cả / NPP / MT / Du lịch / Showroom /
+   Khác). Tháng, kênh, ngày đang chọn nằm trên URL (`#/ngay?m=2026-10&k=mt&d=2026-10-27`): gửi link là người nhận thấy đúng
+   chỗ đang xem, nút ↻ tải lại đúng chỗ đó. Link có tháng ngoài 18 tháng thì tháng đó được thêm vào ô chọn; `k` / `d` sai bị
+   bỏ qua.
+2. **Bốn ô số** — *Bán ra tháng* (tiền hàng chưa VAT của hoá đơn bán đã duyệt, không gồm hoá đơn số dư đầu kỳ) · *Trả về*
+   (hoá đơn trả hàng, ghi số dương; tỷ lệ trả = trả về / bán ra; số hoá đơn trả) · *Thực bán* (= bán ra − trả về) · *Bán ra
+   TB / ngày* (= bán ra / số ngày đã qua; tháng đang chạy có thêm "Ước cả tháng" = TB / ngày × số ngày của tháng, tháng đã
+   qua ghi số ngày có bán).
+3. Dòng **ngày bán cao nhất** + số hoá đơn bán, số khách mua (khách chỉ có hoá đơn trả không tính), số ngày có bán.
+4. **Bán ra theo ngày — phân tách kênh**: cột chồng từng ngày theo kênh và bảng kênh (bán ra, trả về, thực bán, tỷ trọng).
+   Khối này **luôn đủ mọi kênh**, không theo ô Kênh — để còn so được tỷ trọng.
+5. **Luỹ kế thực bán**: tháng đang xem (tới ngày đã qua) và tháng trước theo cùng ngày-trong-tháng (nét đứt).
+6. **Chi tiết theo ngày**: mỗi ngày đã qua một dòng, mới nhất trước (bán ra, trả về, thực bán, số hoá đơn, số khách, và từng
+   kênh khi không lọc kênh). Bấm một ngày để chọn; bấm lại để bỏ chọn.
+7. **Khách hàng**: gộp theo khách, thực bán giảm dần — cả tháng, hoặc riêng ngày đang chọn ("× Xem cả tháng" để quay lại).
+   Ô tìm không phân biệt dấu ("dong" ra "Đông"), tìm cả mã khách. Tên lấy theo hồ sơ khách hiện tại.
+8. **Chi tiết đơn hàng** (của bc): từng hoá đơn của ngày đang chọn — số hoá đơn (link mở Desk), khách (tên ghi trên hoá
+   đơn), kênh, giá trị (đơn trả màu đỏ, có dấu −), loại, giờ. Đang lọc kênh thì chỉ còn hoá đơn của kênh đó.
+
+Quy ước cần biết khi đọc số:
+
+- **So cùng kỳ** là so *cùng số ngày đầu tháng*: ngày 1..N của tháng này với ngày 1..N của tháng trước, N = số ngày đã qua
+  và không vượt số ngày của tháng trước (27/10 so 1–27/9; tháng 3 đủ 31 ngày so cả tháng 2). Nhãn trên ô số ghi rõ N. Tăng
+  trưởng chia cho trị tuyệt đối của kỳ trước; kỳ trước bằng 0 thì hiện "—".
+- **Tổng tháng** cộng mọi hoá đơn của tháng, kể cả hoá đơn ghi ngày sau hôm nay; ngày bán cao nhất, luỹ kế và bảng ngày chỉ
+  xét ngày đã qua — vì vậy tổng tháng có thể lớn hơn điểm cuối của đường luỹ kế.
+- **Ô Kênh** lọc ô số, dòng ngày cao nhất, luỹ kế, bảng ngày, bảng khách và thẻ đơn hàng; riêng khối phân tách kênh (mục 4)
+  và cột "Theo kênh" thì không (cột này ẩn khi đang lọc). Kênh của hoá đơn theo nhóm khách ghi trên hoá đơn (mục Kênh ở trên).
+- Tháng chưa bắt đầu chỉ hiện "Tháng m/yyyy chưa bắt đầu".
+
+Màn này không thêm bảng hay field nào: deploy chỉ cần `bench build --app bc && bench restart` (**không cần `migrate`**).
+Sau deploy `BC.build` phải là `bc-p11-r1`; tab mở từ trước deploy nên F5 (xem mục Cài đặt / deploy).
+
 ## Công nợ (`#/cong-no`, `#/phai-tra`)
 
 `bc.api.cn` — công ty do server chọn (Ketoan Portal Settings.default_company → Global Defaults), không
@@ -614,7 +656,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p10-r3` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p11-r1` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -650,8 +692,9 @@ bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kên
 (so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 40 + 30 giao diện (vai quản trị + người xem), **Kho**: tồn kho
 120, hạn dùng 88, kiểm kê 73, nhập TP 135, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 111 (+ 115 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 14; **Báo cáo sản xuất** 163
-(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); giao diện Playwright chung 144
-(desktop + điện thoại), tab mở trước deploy 6. **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
+(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 102
+(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 647 (hai vai × desktop / điện thoại: mọi số trên màn = API);
+giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 7. **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 58, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 274, luật
 tĩnh 65, giao diện hai màn 268 + 183 (lượt "đã cũ"); P2: nền dùng chung 123, cửa gọi OpenAI 140, phản biện 84, nhóm
@@ -668,13 +711,16 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p10-r3`** ("đã vào hộp chưa nhập kho" theo mốc tính nợ vào hộp của sx — D230): sau `bench build` + `restart`, gõ `BC.build` trong
+Dấu build hiện tại **`bc-p11-r1`** (màn Kinh doanh › Theo ngày viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
+chưa nhập kho" theo mốc tính nợ vào hộp của sx — D230): sau `bench build` + `restart`, gõ `BC.build` trong
 Console của `/bc` phải ra đúng chuỗi này (khác là trình duyệt / CDN còn shell cũ). View tải kèm `?v=<assetVersion>` đổi
 mỗi lần mở trang nên trang mở mới luôn lấy view mới; riêng **tab đã mở trước deploy** (hoặc CDN bỏ qua query string) còn giữ
-view cũ mà gọi API mới: với r3, view r2 của Nhập TP / Báo cáo sản xuất vẫn chạy không lỗi nhưng ghi "Vào hộp từ 28/09 …" /
+view cũ mà gọi API mới: với p10-r3, view r2 của Nhập TP / Báo cáo sản xuất vẫn chạy không lỗi nhưng ghi "Vào hộp từ 28/09 …" /
 "30 ngày gần nhất" cạnh số đã tính từ mốc (`from` giữ nghĩa cửa sổ gốc theo hợp đồng) — sau deploy bấm F5 tab đang mở; CDN
-có cache `/assets/bc/bc/views/*` bất kể query thì purge thư mục đó. Màn mới không cần `migrate` (chỉ đọc
-bảng sx có sẵn); site chưa cài sx thì màn báo "chưa có số liệu".
+có cache `/assets/bc/bc/views/*` bất kể query thì purge thư mục đó. Với p11-r1, tab mở trước deploy mà CHƯA từng mở Theo ngày, nay
+bấm sang, thì nhận view mới chạy trên `lib/` cũ: màn vẫn tải đủ số (view tự gọi `get_daily_report`) nhưng thiếu kiểu trình bày
+mới của `shell.css` cho tới khi F5; tab đã mở Theo ngày từ trước thì giữ màn cũ (`get_daily` còn nguyên) tới khi F5. Các màn Báo cáo sản xuất / Theo ngày không cần `migrate` (chỉ đọc bảng có sẵn); site chưa cài sx
+thì màn Báo cáo sản xuất báo "chưa có số liệu".
 
 Sau khi cài: mở `/app/bc-settings`, kiểm tra nhóm hàng + bảng ngày Tết (đã seed
 2023–2030), gán role **BC Viewer** cho người xem.
