@@ -23,7 +23,8 @@ EXPECTED = {
 	"ai.get_feed": "tro-ly", "ai.get_badge": "tro-ly",
 	"ai.get_qa": "tro-ly", "ai.ask": "tro-ly", "ai.get_answer": "tro-ly",   # hỏi đáp (P3)
 	"kd.get_summary": "tong-quan", "kd.get_channels": "tong-quan", "kd.get_item_groups": "tong-quan",
-	"kd.get_top_customers": "tong-quan", "kd.get_daily": "ngay", "kd.get_orders": "ngay", "kd.get_monthly": "thang",
+	"kd.get_top_customers": "tong-quan", "kd.get_daily": "ngay", "kd.get_daily_report": "ngay", "kd.get_orders": "ngay",
+	"kd.get_monthly": "thang",
 	"kd.get_provinces": "tinh-thanh", "kd.get_top_products": "san-pham",
 	"tet.get_npp_growth": "tet", "tet.get_npp_detail": "tet", "tet.get_mt_detail": "tet", "tet.get_items": "tet",
 	"sx_hop.get_overview": "san-xuat", "sx_hop.get_day": "san-xuat", "sx_hop.get_compare": "san-xuat",

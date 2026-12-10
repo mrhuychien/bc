@@ -15,7 +15,7 @@ rồi so từng điều kiện (kênh, tỉnh, loại trả hàng) và chạy bc
 from __future__ import annotations
 
 import frappe
-from frappe.utils import cint, flt, getdate
+from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, getdate
 
 from bc.api._common import (
 	CHANNEL_LABELS,
@@ -23,6 +23,7 @@ from bc.api._common import (
 	SI_AMOUNT,
 	SII_AMOUNT,
 	_guard,
+	channel_map,
 	channel_of,
 	drop_hidden,
 	fy_label,
@@ -202,6 +203,230 @@ def get_orders(date=None, refresh=0):
 		}
 
 	return run_cached("kd.get_orders", {"d": iso(d)}, build, refresh)
+
+
+def _pos_zero(v):
+	"""-0.0 → 0.0 (tỷ lệ âm rất nhỏ làm tròn ra số 0 âm; JSON giữ dấu và màn sẽ hiện "-0,0 %")."""
+	return v + 0.0 if v is not None else None
+
+
+def _growth_abs(cur, prev):
+	"""% tăng trưởng chia TRỊ TUYỆT ĐỐI của kỳ trước (kỳ trước âm vẫn ra đúng dấu), 1 số lẻ; None khi kỳ trước = 0.
+
+	Khác `_common.growth` (chia số có dấu): giữ đúng cách tính của tab "Theo ngày" bên app kd."""
+	p = flt(prev)
+	if not p:
+		return None
+	return _pos_zero(round((flt(cur) - p) / abs(p) * 100, 1))
+
+
+@frappe.whitelist()
+def get_daily_report(year=None, month=None, channel=None, refresh=0):
+	"""Báo cáo "Theo ngày" của 1 tháng (mặc định tháng hiện tại): tổng tháng, từng ngày, theo kênh, theo khách,
+	luỹ kế thực bán so tháng trước — cùng số với tab "Theo ngày" của app kd (`get_daily_sales`), tên khoá và dấu
+	theo quy ước của bc: sales = bán ra, returns = trả về (số DƯƠNG), net = sales − returns.
+
+	channel: "" (tất cả) | npp | mt | dulich | showroom | khac — lọc totals / days / cum / customers; khối phân tách
+	kênh (days[].channels, channel_days, channel_totals) LUÔN đủ mọi kênh để so tỷ trọng.
+	So cùng kỳ: ngày 1..cmp_days của tháng này với ngày 1..cmp_days của tháng trước (cmp_days = số ngày đã qua,
+	không vượt số ngày của tháng trước). Tổng tháng cộng mọi ngày có hoá đơn (kể cả hoá đơn ghi ngày sau hôm nay);
+	best_day và cum.cur chỉ xét ngày đã qua.
+
+	{meta, totals, days: [mọi ngày của tháng], channel_days, channel_totals, cum: {cur, prev},
+	 customers: [một dòng / (ngày, khách)]}
+	"""
+	_guard("ngay")
+	if channel is None or channel == "":
+		channel = None
+	elif not isinstance(channel, str) or channel not in CHANNEL_LABELS:
+		frappe.throw("Kênh không hợp lệ")
+	today = getdate()
+	year, month = cint(year) or today.year, cint(month) or today.month
+	if not (1 <= month <= 12 and 2000 <= year <= 2100):
+		frappe.throw("Tháng/năm không hợp lệ")
+	start = getdate(f"{year:04d}-{month:02d}-01")
+	end = get_last_day(start)
+
+	def build():
+		days_total = end.day
+		if start <= today <= end:
+			days_passed, is_current = today.day, True
+		elif today > end:
+			days_passed, is_current = days_total, False
+		else:
+			days_passed, is_current = 0, False  # tháng chưa bắt đầu
+		prev_start = get_first_day(add_months(start, -1))
+		prev_end = get_last_day(prev_start)
+		cmap = channel_map()
+
+		def kenh(grp):
+			return cmap.get(grp or "", "khac")
+
+		def chon(key):
+			return channel is None or key == channel
+
+		rows = frappe.db.sql(
+			# SQL thay ORM: 1 lượt quét tháng, gộp ngày × nhóm khách × khách; lọc kênh ở Python (khối phân tách kênh
+			# cần đủ mọi kênh). KHÔNG ORDER BY — cùng thứ tự dòng với truy vấn của app kd (kênh của dòng ngày × khách
+			# có hai nhóm lấy theo dòng đọc sau).
+			f"""
+			SELECT si.posting_date AS d, si.customer_group AS grp, si.customer AS cust,
+				SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE {SI_AMOUNT} END) AS sales,
+				SUM(CASE WHEN si.is_return = 1 THEN -{SI_AMOUNT} ELSE 0 END) AS returns,
+				SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE 1 END) AS orders,
+				SUM(CASE WHEN si.is_return = 1 THEN 1 ELSE 0 END) AS return_orders
+			FROM `tabSales Invoice` si
+			WHERE si.docstatus = 1 AND {OPENING_FILTER}
+			  AND si.posting_date BETWEEN %(start)s AND %(end)s
+			GROUP BY si.posting_date, si.customer_group, si.customer
+			""",
+			{"start": start, "end": end},
+			as_dict=True,
+		)
+		day_nums = range(1, days_total + 1)
+		ch_keys = list(CHANNEL_LABELS)
+		d_sales = {d: 0.0 for d in day_nums}
+		d_ret = {d: 0.0 for d in day_nums}
+		d_orders = {d: 0 for d in day_nums}
+		d_ret_orders = {d: 0 for d in day_nums}
+		d_buyers = {d: set() for d in day_nums}
+		ch_day = {k: [0.0] * days_total for k in ch_keys}
+		ch_tot = {k: {"sales": 0.0, "returns": 0.0} for k in ch_keys}
+		cust_day: dict = {}  # (ngày, khách) → dòng gộp
+		buyers: set = set()
+		for r in rows:
+			day = getdate(r.d).day
+			key = kenh(r.grp)
+			s, rt = flt(r.sales), flt(r.returns)
+			# Phân tách kênh: luôn đủ mọi kênh (không áp bộ lọc).
+			ch_day[key][day - 1] += s
+			ch_tot[key]["sales"] += s
+			ch_tot[key]["returns"] += rt
+			if not chon(key):
+				continue
+			d_sales[day] += s
+			d_ret[day] += rt
+			d_orders[day] += cint(r.orders)
+			d_ret_orders[day] += cint(r.return_orders)
+			if cint(r.orders):  # chỉ khách có hoá đơn BÁN mới tính là "mua"
+				d_buyers[day].add(r.cust)
+				buyers.add(r.cust)
+			ck = (iso(r.d), r.cust)
+			a = cust_day.setdefault(ck, {"date": ck[0], "customer": r.cust, "channel": key,
+				"sales": 0.0, "returns": 0.0, "orders": 0, "return_orders": 0})
+			a["sales"] += s
+			a["returns"] += rt
+			a["orders"] += cint(r.orders)
+			a["return_orders"] += cint(r.return_orders)
+			a["channel"] = key
+
+		# Tháng trước, xếp theo ngày-trong-tháng (cùng bộ lọc kênh).
+		prev_rows = frappe.db.sql(
+			f"""
+			SELECT si.posting_date AS d, si.customer_group AS grp,
+				SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE {SI_AMOUNT} END) AS sales,
+				SUM(CASE WHEN si.is_return = 1 THEN -{SI_AMOUNT} ELSE 0 END) AS returns
+			FROM `tabSales Invoice` si
+			WHERE si.docstatus = 1 AND {OPENING_FILTER}
+			  AND si.posting_date BETWEEN %(start)s AND %(end)s
+			GROUP BY si.posting_date, si.customer_group
+			""",
+			{"start": prev_start, "end": prev_end},
+			as_dict=True,
+		)
+		prev_days = prev_end.day
+		p_sales = [0.0] * prev_days
+		p_net = [0.0] * prev_days
+		for r in prev_rows:
+			if not chon(kenh(r.grp)):
+				continue
+			i = getdate(r.d).day - 1
+			p_sales[i] += flt(r.sales)
+			p_net[i] += flt(r.sales) - flt(r.returns)
+
+		days = []
+		for d in day_nums:
+			dt = start.replace(day=d)
+			days.append({
+				"date": iso(dt), "day": d, "weekday": dt.weekday(),  # 0 = Thứ Hai … 6 = Chủ nhật
+				"sales": d_sales[d], "returns": d_ret[d], "net": d_sales[d] - d_ret[d],
+				"orders": d_orders[d], "return_orders": d_ret_orders[d], "buyers": len(d_buyers[d]),
+				"channels": {k: ch_day[k][d - 1] for k in ch_keys if ch_day[k][d - 1]},
+				"future": d > days_passed,
+			})
+
+		sales = sum(d_sales.values())  # cả tháng, kể cả hoá đơn ghi ngày sau hôm nay
+		returns = sum(d_ret.values())
+		cmp_days = min(days_passed, prev_days)  # so cùng số ngày, không vượt độ dài tháng trước
+		prev_sales_aligned = sum(p_sales[:cmp_days])
+		prev_net_aligned = sum(p_net[:cmp_days])
+		cur_sales_aligned = sum(d_sales[d] for d in day_nums if d <= cmp_days)
+		cur_net_aligned = sum(d_sales[d] - d_ret[d] for d in day_nums if d <= cmp_days)
+		best = max((x for x in days if not x["future"]), key=lambda x: x["sales"], default=None)
+		totals = {
+			"sales": sales, "returns": returns, "net": sales - returns,
+			"return_rate_pct": _pos_zero(round(returns / sales * 100, 2)) if sales else None,
+			"orders": sum(d_orders.values()), "return_orders": sum(d_ret_orders.values()),
+			"buyers": len(buyers),
+			"selling_days": sum(1 for d in day_nums if d_sales[d] > 0),
+			"avg_per_day": (sales / days_passed) if days_passed else None,
+			"run_rate": (sales / days_passed * days_total) if is_current else None,  # ước cả tháng
+			"prev_sales_aligned": prev_sales_aligned,
+			"prev_net_aligned": prev_net_aligned,
+			"sales_growth_pct": _growth_abs(cur_sales_aligned, prev_sales_aligned),
+			"net_growth_pct": _growth_abs(cur_net_aligned, prev_net_aligned),
+			"best_day": ({"date": best["date"], "weekday": best["weekday"], "sales": best["sales"]}
+				if best and best["sales"] > 0 else None),
+		}
+
+		# Luỹ kế thực bán: tháng này (tới ngày đã qua) và tháng trước (đủ tháng).
+		cum_cur, acc = [], 0.0
+		for d in day_nums:
+			if d > days_passed:
+				cum_cur.append(None)
+			else:
+				acc += d_sales[d] - d_ret[d]
+				cum_cur.append(acc)
+		cum_prev, acc = [], 0.0
+		for v in p_net:
+			acc += v
+			cum_prev.append(acc)
+
+		all_sales = sum(v["sales"] for v in ch_tot.values())
+		channel_totals = [
+			{"key": k, "label": label, "sales": ch_tot[k]["sales"], "returns": ch_tot[k]["returns"],
+				"net": ch_tot[k]["sales"] - ch_tot[k]["returns"],
+				"share_pct": _pos_zero(pct(ch_tot[k]["sales"], all_sales))}
+			for k, label in CHANNEL_LABELS.items()
+		]
+
+		# Tên khách theo hồ sơ khách hiện tại (1 câu IN); khách không còn hồ sơ → hiện mã.
+		codes = tuple({v["customer"] for v in cust_day.values() if v["customer"]})
+		names = dict(frappe.db.sql("SELECT name, customer_name FROM `tabCustomer` WHERE name IN %(codes)s",
+			{"codes": codes})) if codes else {}
+		customers = []
+		for v in cust_day.values():
+			v["customer_name"] = names.get(v["customer"]) or v["customer"]
+			customers.append(v)
+
+		return {
+			"meta": {"year": year, "month": month, "start": iso(start), "end": iso(end), "today": iso(today),
+				"days_total": days_total, "days_passed": days_passed, "is_current": is_current,
+				"cmp_days": cmp_days,  # số ngày đầu tháng THỰC SỰ đem so với tháng trước
+				"prev_year": prev_start.year, "prev_month": prev_start.month,
+				"prev_label": f"T{prev_start.month}/{prev_start.year}",
+				"channel": channel, "channels": [{"key": k, "label": label} for k, label in CHANNEL_LABELS.items()]},
+			"totals": totals,
+			"days": days,
+			"channel_days": {"keys": ch_keys, "sales": ch_day},
+			"channel_totals": channel_totals,
+			"cum": {"cur": cum_cur, "prev": cum_prev},
+			"customers": customers,
+		}
+
+	# Khoá cache có kênh và "hôm nay": số đổi theo bộ lọc và theo số ngày đã qua.
+	params = {"y": year, "m": month, "k": channel or "", "d": iso(today)}
+	return run_cached("kd.get_daily_report", params, build, refresh)
 
 
 @frappe.whitelist()
