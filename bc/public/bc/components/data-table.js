@@ -39,7 +39,9 @@ export function dataTable(opts) {
 
 /** Bảng CŨ NHẤT đã rời trang. Registry chỉ giữ ~100 bảng; một màn vẽ lại bảng khác rất nhiều lần (gõ ô tìm, bấm từng ngày)
  *  không được làm bảng dựng từ đầu và vẫn còn trên màn mất trạng thái — mất là nút phân trang / tiêu đề sắp xếp bấm không
- *  ăn. Mọi bảng đều còn trên trang thì trả undefined (nơi gọi bỏ bảng cũ nhất như trước). */
+ *  ăn. Mọi bảng đều còn trên trang thì trả undefined (nơi gọi bỏ bảng cũ nhất như trước).
+ *  Bảng vừa dựng nhưng CHƯA gắn vào trang (một màn dựng xong vài bảng rồi mới gắn) cũng tính là "đã rời trang"; nó nằm cuối
+ *  sổ nên chỉ bị chọn khi hơn 100 bảng cũ hơn nó đều còn trên trang — hiện một màn nhiều nhất 9 bảng. */
 function oldestGone() {
     for (const id of REG.keys()) if (!document.querySelector(`[data-dt="${id}"]`)) return id;
     return undefined;

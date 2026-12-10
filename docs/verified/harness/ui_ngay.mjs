@@ -12,8 +12,8 @@
 //   đơn hàng; chọn / bỏ chọn ngày bằng bàn phím.
 //   Rồi (vai người xem): mở bằng URL có m / k / d (đúng, sai, ngoài 18 tháng, tháng chưa tới); API lỗi 500 cho báo cáo và
 //   cho đơn hàng; phản hồi chậm về sau không đè; điện thoại hẹp 360 / 375 px (bảng kênh đủ cột); bảng ngày / bảng đơn hàng
-//   còn phân trang + sắp xếp sau hơn 100 lượt màn vẽ lại bảng khác; quản trị ẩn mảng `ngay` → người xem mất menu + route +
-//   API 403.
+//   còn phân trang + sắp xếp sau hơn 100 lượt màn vẽ lại bảng khác, ba bảng dựng xong mới gắn vào trang lúc sổ bảng đã đầy
+//   vẫn đủ phân trang + sắp xếp; quản trị ẩn mảng `ngay` → người xem mất menu + route + API 403.
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
@@ -972,6 +972,38 @@ console.log('\n— Bảng sống lâu');
         check(`${tag} sau thêm 64 lượt bấm ngày (mỗi lượt vẽ lại bảng khách + bảng đơn hàng): bảng ngày vẫn sang trang 2 và sắp lại theo ngày (dòng đầu 27/10)`,
             q1 === 'Trang 2/3 · 27 dòng' && (await firstDay()) === '2026-10-27' && J(bat) === J([`${hai[1]}:true`]), `${q1} ${await firstDay()} ${J(bat)}`);
         await orderChecks(P, viewer, d, hai[1], '', tag);
+        // (c) sổ bảng đã đầy; một màn dựng XONG ba bảng rồi mới gắn vào trang (các màn Kho dựng 6–9 bảng một lượt): không bảng
+        //     nào trong lượt dựng bị bỏ khỏi sổ, và 150 bảng chưa từng lên trang không đẩy bảng đang trên màn ra khỏi sổ
+        const lo = await P.evaluate(async () => {
+            const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\/components\/data-table\.js(\?|$)/.test(n));
+            if (!url) return null;
+            const { dataTable } = await import(url);        // cùng URL ⇒ cùng module, cùng sổ bảng với các màn
+            const mk = (n, rows) => dataTable({ rows: Array.from({ length: rows }, (_, i) => ({ a: n * 100 + i })),
+                columns: [{ key: 'a', label: 'A' }], sortKey: 'a', sortDir: 'asc' });
+            for (let i = 0; i < 150; i++) mk(900 + i, 1);
+            const box = document.createElement('div');
+            box.id = 'ng-lo-test';
+            box.innerHTML = [1, 2, 3].map((n) => `<div data-lo="${n}">${mk(n, 12)}</div>`).join('');
+            document.querySelector('.bc-main').appendChild(box);
+            return url;
+        });
+        const loGot = [];
+        for (const n of [1, 2, 3]) {
+            const root = `#ng-lo-test [data-lo="${n}"]`;
+            const cell = () => txt(P, `${root} tbody tr td`);
+            const a = `${await pager(P, root)} ${await cell()}`;
+            const b = `${await next(root)} ${await cell()}`;
+            await P.click(`${root} th[data-key="a"]`);
+            loGot.push([a, b, `${await pager(P, root)} ${await cell()}`]);
+        }
+        const loWant = [1, 2, 3].map((n) => [`Trang 1/2 · 12 dòng ${n * 100}`, `Trang 2/2 · 12 dòng ${n * 100 + 10}`, `Trang 1/2 · 12 dòng ${n * 100 + 11}`]);
+        check(`${tag} sổ bảng đã đầy, ba bảng dựng xong mới gắn vào trang: cả ba đều sang được trang 2 và sắp xếp lại được (không bảng nào trong lượt dựng bị bỏ khỏi sổ)`,
+            !!lo && J(loGot) === J(loWant), `${lo} ${J(loGot)}`);
+        const r1 = await pager(P, '#ng-days-table');
+        const r2 = await next('#ng-days-table');
+        check(`${tag} … 150 bảng chưa từng lên trang không đẩy bảng ngày ra khỏi sổ: nút "Sau ›" vẫn sang trang 2`,
+            r1 === 'Trang 1/3 · 27 dòng' && r2 === 'Trang 2/3 · 27 dòng', `${r1} → ${r2}`);
+        await P.evaluate(() => document.getElementById('ng-lo-test')?.remove());
     } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
     await done(P, tag, errors);
 }
