@@ -18,6 +18,7 @@ let seq = 0;
  * @param {object}   [opts.totalRow]  dòng tổng {key: HTML đã dựng sẵn} — tính trên FULL set, ghim cuối mỗi trang
  * @param {function} [opts.onRowClick] (row) => void
  * @param {boolean}  [opts.scrollButtons=true]
+ * @param {number}   [opts.page=0]    trang mở đầu (tính từ 0, sau khi sắp xếp) — quá số trang thì về trang cuối
  */
 export function dataTable(opts) {
     const { rows = [], emptyMessage = 'Không có dữ liệu' } = opts;
@@ -30,7 +31,9 @@ export function dataTable(opts) {
         totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null,
         scrollButtons: opts.scrollButtons !== false,
     });
-    applySort(REG.get(id));
+    const st = REG.get(id);
+    applySort(st);
+    st.page = Math.min(Math.max(0, Math.floor(Number(opts.page) || 0)), Math.ceil(st.rows.length / st.pageSize) - 1);
     return `<div class="bc-table-wrap" data-dt="${id}">${inner(id)}</div>`;
 }
 

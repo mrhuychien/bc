@@ -766,3 +766,48 @@ a.sh-now-tile:hover { box-shadow: var(--bc-shadow-md); }
     #sh-cmp-item-table .bc-table tr td:nth-child(3)::before { content: "Nhập kho"; }
     #sh-cmp-item-table .bc-table tr td:nth-child(4)::before { content: "Chênh lệch"; }
 }
+
+/* ─── #/ngay — Doanh số theo ngày (theo kênh & khách hàng) ─────────────────────────────────────────────── */
+.ng-filter { margin-bottom: .6rem; }
+.ng-filter label { flex: 1 1 8rem; max-width: 14rem; min-width: 0; }
+.ng-ctx { font-size: .8rem; color: var(--bc-text-2); margin-bottom: .75rem; }
+.ng-ctx b { color: var(--bc-text); }
+.ng-best { font-size: .86rem; color: var(--bc-text-2); margin: .75rem 0 .9rem; }
+.ng-best b { color: var(--bc-text); }
+.ng-card { scroll-margin-top: calc(var(--bc-header-h) + 10px); }
+.ng-hint { margin: -.35rem 0 .6rem; }
+.ng-sum { font-size: .82rem; color: var(--bc-text-2); margin-bottom: .6rem; }
+.ng-sum:empty { display: none; }
+.ng-sum b { color: var(--bc-text); }
+/* Biểu đồ cột chồng + bảng kênh: điện thoại xếp dọc, màn rộng nằm cạnh nhau. */
+.ng-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+@media (min-width: 1280px) { .ng-split { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); align-items: start; } }
+.ng-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; flex: none; }
+.ng-ret { color: #dc2626; }
+/* Nút ngày trong bảng: Chủ nhật đỏ; ngày đang chọn tô nút + nền cả dòng (đổi trang / sắp xếp bảng vẫn đúng vì theo nút). */
+.ng-daybtn { display: inline-flex; align-items: center; min-height: 30px; padding: 3px 11px; border-radius: 50px; border: 1px solid var(--bc-border);
+    background: var(--bc-surface); color: var(--bc-text); font-weight: 700; font-size: .82rem; font-family: inherit; cursor: pointer;
+    white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ng-daybtn:hover { border-color: var(--bc-accent-2); }
+.ng-daybtn:focus-visible { outline: 2px solid var(--bc-accent-1); outline-offset: 1px; }
+.ng-daybtn.ng-sun { color: #dc2626; }
+.ng-daybtn.ng-on { background: var(--bc-accent-grad); color: #fff; border-color: transparent; }
+#ng-days .bc-table tbody tr:has(.ng-daybtn.ng-on) td { background: #ede9fe; }
+#ng-days .bc-table td:first-child { overflow: visible; max-width: none; }
+.ng-chips { display: flex; flex-wrap: wrap; gap: 4px; white-space: normal; min-width: 11rem; }
+.ng-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 50px; background: var(--bc-surface-2);
+    color: var(--bc-text-2); font-size: .76rem; font-weight: 600; white-space: nowrap; }
+tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
+.ng-search { flex: 1 1 200px; max-width: 320px; }
+.ng-clear { margin-left: .4rem; vertical-align: middle; }
+.ng-cust-name { font-weight: 600; }
+#ng-cust-table .bc-table td:first-child { white-space: normal; min-width: 9rem; max-width: 18rem; overflow-wrap: anywhere; }
+/* Bảng kênh nằm cạnh biểu đồ: chữ + lề gọn để đủ 5 cột không phải cuộn ngang. */
+#ng-kenh-table .bc-table { font-size: .86rem; }
+#ng-kenh-table .bc-table th, #ng-kenh-table .bc-table td { padding-left: .42rem; padding-right: .42rem; }
+@media (max-width: 480px) {
+    #ng-kenh-table .bc-table { font-size: .8rem; }
+    #ng-kenh-table .bc-table th { font-size: .66rem; letter-spacing: 0; }
+    #ng-kenh-table .bc-table th, #ng-kenh-table .bc-table td { padding-left: .24rem; padding-right: .24rem; }
+    #ng-kenh-table .ng-dot { margin-right: 4px; }
+}
