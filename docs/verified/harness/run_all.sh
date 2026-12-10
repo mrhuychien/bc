@@ -69,6 +69,16 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "═══ ui_san_xuat.mjs moc"; out=$(node ui_san_xuat.mjs http://127.0.0.1:8160 http://127.0.0.1:8161 moc 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'server.py 816[01]' || true
+	# Kinh doanh › Theo ngày: #/ngay hai vai trên seed hoá đơn riêng (DB bc_test_kd_ngay_ui, cổng 8164 / 8165) — mọi số trên
+	# màn = bc.api.kd.get_daily_report / get_orders thật; URL, lọc kênh, bấm ngày, lỗi, phản hồi chậm, ẩn mảng
+	pkill -f 'server.py 816[45]' || true; sleep 0.5
+	BC_TEST_DB=bc_test_kd_ngay_ui python3 -B seed_ui_ngay.py >/dev/null || fail=1
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_kd_ngay_ui python3 -B server.py 8164 > /tmp/bc-ui-ngay-v.log 2>&1 &)
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_kd_ngay_ui BC_UI_USER=Administrator python3 -B server.py 8165 > /tmp/bc-ui-ngay-a.log 2>&1 &)
+	sleep 1.5
+	echo "═══ ui_ngay.mjs"; out=$(node ui_ngay.mjs http://127.0.0.1:8164 http://127.0.0.1:8165 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	pkill -f 'server.py 816[45]' || true
 	# Trợ lý AI: #/tro-ly + #/ai (LLM giả, hàng đợi giả, chặn mạng) — 2 lượt seed riêng (fresh / stale)
 	for pass in fresh stale; do
 		pkill -f 'seed_ui_ai.py serve 812[89]' || true; sleep 0.5

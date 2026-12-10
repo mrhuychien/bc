@@ -1,5 +1,6 @@
 // Tab mở TRƯỚC deploy: lib/format.js + lib/lunar.js là bản cũ (chưa có salesBasisNote / isTetDay), view là bản mới.
 // Server chạy với BC_OLD_PUBLIC=<public/bc của bản cũ>. View phải hiện bình thường (không SyntaxError lúc link).
+// #/ngay (viết lại ở bc-p11-r1): lib/api.js cũ chưa có kd.dailyReport — view vẫn phải tải được báo cáo.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -19,6 +20,15 @@ for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/sx-tet', '/thoi-gian
     const ok = drawn && !t.includes('Lỗi tải trang') && !errors.some((e) => /export named|binding name|import not found/i.test(e));
     n++; if (!ok) bad++;
     console.log(ok ? '  ✓' : '  ✗', `tab cũ mở ${r}`, ok ? '' : (errors.join(' | ') || t.slice(0, 120)));
+    if (r === '/ngay') {
+        // lib/api.js cũ chưa có kd.dailyReport: view mới phải tự gọi được bc.api.kd.get_daily_report (hàm gọi chung đã có từ
+        // trước) và vẽ đủ ô số + bảng ngày + thẻ đơn hàng — không dừng ở banner, không còn lịch của màn cũ.
+        const full = await page.evaluate(() => !!document.querySelector('#ng-kpi .bc-stat') && !!document.querySelector('#ng-days-table [data-ng-day]')
+            && !!document.querySelector('#ng-orders') && !document.querySelector('#ng-cal') && typeof window.BC === 'object');
+        n++; if (!full || errors.length) bad++;
+        console.log(full && !errors.length ? '  ✓' : '  ✗', 'tab cũ mở /ngay: lib cũ chưa có kd.dailyReport → view tự gọi get_daily_report, vẽ đủ ô số + bảng ngày + thẻ đơn hàng',
+            full && !errors.length ? '' : (errors.join(' | ') || t.slice(0, 200)));
+    }
 }
 await browser.close();
 console.log(`${n - bad} đạt, ${bad} trượt`);

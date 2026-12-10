@@ -207,6 +207,47 @@ SCEN['/san-xuat'] = async (page) => {
     check('/san-xuat: dựng xong, không lỗi tải', t.includes('Báo cáo sản xuất') && !t.includes('Không tải được'), t.replace(/\s+/g, ' ').slice(0, 200));
 };
 
+// Kinh doanh › Theo ngày trên seed chung: màn mới (cùng khối với tab Theo ngày của app kd + thẻ Chi tiết đơn hàng của bc) dựng
+// xong, ô số = API, bấm ngày → khách + đơn hàng của ngày. Từng số / từng khối kiểm ở ui_ngay.mjs (seed_ui_ngay.py).
+SCEN['/ngay'] = async (page) => {
+    await page.waitForSelector('#ng-kpi .bc-stat', { timeout: 20000 });
+    await page.waitForFunction(() => !document.querySelector('.bc-main .bc-skeleton') && window.Chart
+        && window.Chart.getChart(document.getElementById('ng-stack')) && window.Chart.getChart(document.getElementById('ng-cum')), null, { timeout: 20000 });
+    const call = (m, a = {}) => page.evaluate(([x, y]) => fetch(`/api/method/${x}`, { method: 'POST', body: new URLSearchParams(y) })
+        .then((r) => r.json()).then((j) => j.message), [m, a]);
+    const d = await call('bc.api.kd.get_daily_report');
+    const want = await page.evaluate(async (t) => {
+        const f = await import('/assets/bc/bc/lib/format.js');
+        return [f.fmtMoney(t.sales), f.fmtMoney(t.returns), f.fmtMoney(t.net), f.fmtNum(t.orders), f.growthText(t.sales_growth_pct)];
+    }, d.totals);
+    const sq = (s) => (s || '').replace(/\s+/g, ' ').trim();
+    const k = sq(await page.textContent('#ng-kpi'));
+    const best = sq(await page.textContent('#ng-best'));
+    check(`Theo ngày: ô số Bán ra ${want[0]} (${want[4]}) · Trả về ${want[1]} · Thực bán ${want[2]}, ${want[3]} hoá đơn bán = API`, d.totals.sales > 0
+        && k.includes(`Bán ra tháng ${want[0]}`) && k.includes(want[4]) && k.includes(`Trả về ${want[1]}`) && k.includes(`Thực bán ${want[2]}`)
+        && best.includes(`${want[3]} hoá đơn bán`), `${k} | ${best}`);
+    const t = sq(await page.textContent('.bc-main'));
+    check('Theo ngày: đủ khối của tab Theo ngày (kd) + thẻ Chi tiết đơn hàng; không còn lịch tháng / âm lịch của màn cũ',
+        ['Bán ra theo ngày — phân tách kênh', 'Luỹ kế thực bán — tháng này vs', 'Chi tiết theo ngày', 'Khách hàng — cả tháng', 'Chi tiết đơn hàng',
+            'Bấm một ngày ở bảng Chi tiết theo ngày để xem đơn hàng'].every((x) => t.includes(x)) && !/âm lịch/i.test(t)
+        && !(await page.$('#ng-cal, #ng-month-kpi, #ng-day-kpi, #ng-line')), t.slice(0, 300));
+    const past = d.days.filter((r) => !r.future).length;
+    const rows = await page.$$eval('#ng-days-table tbody tr', (e) => e.length);
+    const pager = sq(await page.textContent('#ng-days-table .bc-pager-info').catch(() => ''));
+    check(`Theo ngày: bảng ngày ${past} ngày đã qua (10 dòng / trang), mới nhất trước`, rows === Math.min(10, past) && pager.endsWith(`${past} dòng`)
+        && await page.$eval('#ng-days-table [data-ng-day]', (b) => b.getAttribute('data-ng-day')) === d.meta.today, `${rows} ${pager}`);
+    const day = d.meta.today;
+    await page.click(`#ng-days-table [data-ng-day="${day}"]`);
+    await page.waitForFunction(() => !document.querySelector('#ng-orders .bc-skeleton') && document.querySelector('#ng-orders-body tbody tr'), null, { timeout: 15000 });
+    const o = await call('bc.api.kd.get_orders', { date: day });
+    const n = await page.$$eval('#ng-orders-body tbody tr', (e) => e.length);
+    const fd = `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+    check(`Theo ngày: bấm ${fd} → bảng khách của ngày + thẻ đơn hàng ${o.rows.length} hoá đơn`, o.rows.length > 0 && n === Math.min(10, o.rows.length)
+        && sq(await page.textContent('#ng-orders-title')) === `Chi tiết đơn hàng — ngày ${fd}/${day.slice(0, 4)}`
+        && sq(await page.textContent('#ng-cust-title')).startsWith(`Khách hàng ngày ${fd}`) && (await page.evaluate(() => location.hash)).endsWith(`d=${day}`), String(n));
+    check('Theo ngày: ghi chú trước VAT', t.includes('trước VAT'));
+};
+
 // Nhóm Kho trên seed chung (không có sổ kho): mọi màn phải dựng xong, không lỗi tải, không treo khung chờ.
 // Số liệu Kho kiểm riêng trên seed sổ kho (ui_kho_*.mjs, seed_ui_kho.py).
 for (const r of ['/ton-kho', '/han-dung', '/kiem-ke', '/nhap-tp']) {
