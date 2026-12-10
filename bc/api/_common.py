@@ -147,6 +147,11 @@ def run_cached(method: str, params: dict, fn, refresh=False):
 	return cached(cache_key(method, params), fn, refresh=refresh)
 
 
+def forget_cached(method: str, params: dict) -> None:
+	"""Bỏ MỘT bản cache (đúng khoá run_cached dùng) — cho method có nhiều khoá cùng đọc một dữ liệu gốc."""
+	frappe.cache().delete_value(cache_key(method, params))
+
+
 # ─── Năm tài chính (copy logic calculateDates() của dashboard KD v29) ──────────
 def fy_range(today=None) -> dict:
 	"""Năm TC chứa `today` + cùng kỳ năm trước (period-aligned) + cả năm trước.
@@ -352,6 +357,10 @@ def channel_map() -> dict[str, str]:
 		by_name = {g.name: g for g in groups}
 		for key, root in roots.items():
 			node = by_name.get(root)
+			if not node:
+				# Root ghi khác tên nhóm ở chữ hoa / dấu / dấu cách cuối (nhập bằng import hay SQL): pkd tra root bằng SQL
+				# nên vẫn ra nhóm — tra tên chuẩn theo đúng collation của DB để hai app xếp cùng kênh.
+				node = by_name.get(frappe.db.get_value("Customer Group", root, "name"))
 			if not node:
 				continue
 			for g in groups:

@@ -324,7 +324,9 @@ async function drawCharts(d, alive) {
                     callbacks: {
                         title: (items) => { const x = days[items[0]?.dataIndex]; return x ? `${dm(x.date)} (${THU[x.weekday] || ''})` : ''; },
                         label: (c) => `${c.dataset.label}: ${fmtMoney(c.parsed.y)}`,
-                        footer: (items) => `Tổng bán ra: ${fmtMoney(items.reduce((s, it) => s + (it.parsed.y || 0), 0))}`,
+                        // Ngày không kênh nào có số: bộ lọc trên bỏ hết dòng, tiêu đề (ngày) cũng rỗng → không vẽ ô chú thích
+                        // (để lại chân thì hiện một ô "Tổng bán ra: 0" trơ trọi không biết của ngày nào).
+                        footer: (items) => (items.length ? `Tổng bán ra: ${fmtMoney(items.reduce((s, it) => s + (it.parsed.y || 0), 0))}` : ''),
                     } } },
                 scales: {
                     x: { stacked: true, ticks: { maxRotation: 0, font: { size: 10 },
@@ -351,7 +353,10 @@ async function drawCharts(d, alive) {
                 title: (items) => `Ngày ${items[0]?.label}`,
                 label: (c) => `${c.dataset.label}: ${c.parsed.y === null || c.parsed.y === undefined ? '—' : fmtMoney(c.parsed.y)}`,
             } } },
-            scales: { x: { ticks: { maxRotation: 0, font: { size: 10 } } }, y: { ticks: { callback: (v) => fmtMoney(v) } } },
+            // Tháng chưa có số (mọi điểm = 0): không có hai mốc dưới thì Chart.js tự chọn trục −1..1 và nhãn làm tròn thành
+            // "-1 -1 -0 0 0 1 1" → trục từ 0, cao tối thiểu 1 triệu. Tháng có số từ 1 triệu trở lên không đổi gì.
+            scales: { x: { ticks: { maxRotation: 0, font: { size: 10 } } },
+                y: { beginAtZero: true, suggestedMax: 1000000, ticks: { callback: (v) => fmtMoney(v) } } },
         },
     }));
 }

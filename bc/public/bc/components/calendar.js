@@ -1,4 +1,4 @@
-// Lịch tháng dùng chung (KD ngày + SX Tết): thứ Hai đầu tuần, ô có ngày dương,
+// Lịch tháng (màn SX Tết — màn Theo ngày không còn dùng): thứ Hai đầu tuần, ô có ngày dương,
 // ngày âm (Hồ Ngọc Đức), 1–2 dòng giá trị; ô có dữ liệu bấm được; nút ◀ ● ▶.
 
 import { escapeHtml, isoOf, todayISO } from '../lib/format.js';

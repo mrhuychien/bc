@@ -804,6 +804,8 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .ng-clear { margin-left: .4rem; vertical-align: middle; }
 .ng-cust-name { font-weight: 600; }
 #ng-cust-table .bc-table td:first-child { white-space: normal; min-width: 9rem; max-width: 18rem; overflow-wrap: anywhere; }
+/* Thẻ đơn hàng: tên ghi trên hoá đơn (tên pháp nhân có khi rất dài) xuống dòng như bảng khách, không đẩy Giá trị / Loại / Giờ ra ngoài thẻ. */
+#ng-orders .bc-table td:nth-child(2) { white-space: normal; min-width: 9rem; max-width: 20rem; overflow-wrap: anywhere; }
 /* Bảng kênh nằm cạnh biểu đồ: chữ + lề gọn để đủ 5 cột không phải cuộn ngang. */
 #ng-kenh-table .bc-table { font-size: .86rem; }
 #ng-kenh-table .bc-table th, #ng-kenh-table .bc-table td { padding-left: .42rem; padding-right: .42rem; }
@@ -819,4 +821,10 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     #ng-kenh-table .bc-table th { font-size: .66rem; letter-spacing: 0; }
     #ng-kenh-table .bc-table th, #ng-kenh-table .bc-table td { padding-left: .24rem; padding-right: .24rem; }
     #ng-kenh-table .ng-dot { margin-right: 4px; }
+}
+/* Điện thoại hẹp (360 / 375 px): bảng kênh không có nút cuộn — thu chữ + lề để cột Tỷ trọng không bị cắt mất. */
+@media (max-width: 380px) {
+    #ng-kenh-table .bc-table { font-size: .74rem; }
+    #ng-kenh-table .bc-table th, #ng-kenh-table .bc-table td { padding-left: .12rem; padding-right: .12rem; }
+    #ng-kenh-table .ng-dot { width: 7px; height: 7px; margin-right: 3px; }
 }

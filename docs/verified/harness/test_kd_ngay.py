@@ -587,6 +587,29 @@ def tinh_tay(c):
 	c("PKD Settings chưa khai root nào: kênh theo từ khoá tên nhóm như mọi màn khác của bc (channel_of) — 'Siêu thị Co.op' → MT, "
 		"nhóm tên trung tính → Khác", kt == {"npp": 0.0, "mt": 6 * M, "dulich": 0.0, "showroom": 0.0, "khac": 15 * M}, kt)
 
+	print("D3. Root kênh ghi khác tên nhóm ở chữ hoa / dấu / dấu cách cuối; nhóm trên hoá đơn thừa dấu cách đầu")
+	from bc.api import kd
+	sai = {}
+	for root in ("kênh a", "KÊNH A", "Kênh A ", "Kenh A"):
+		xoa()
+		for n, p, lft, rgt in NHOM_A:
+			insert("Customer Group", name=n, customer_group_name=n, parent_customer_group=p, lft=lft, rgt=rgt)
+		# NPP: root lệch chữ; Du lịch: lệch cả chữ hoa lẫn dấu cách cuối; Showroom: không khớp nhóm nào (bỏ qua)
+		single("PKD Settings", kenh_npp=root, kenh_mt="Kênh B", kenh_dulich="kênh c ", kenh_showroom="Kênh Z")
+		don("2026-10-06", NPP_B, "KH-A1", 10 * M, name="HD-ROOT")
+		don("2026-10-06", MT, "KH-B1", 4 * M)
+		don("2026-10-07", DL, "KH-C1", 3 * M)
+		don("2026-10-07", SR, "KH-D1", 2 * M)
+		don("2026-10-08", " " + NPP_B, "KH-A2", 1 * M)      # nhóm ghi trên hoá đơn thừa dấu cách ĐẦU: không phải nhóm nào
+		kt = {x["key"]: x["sales"] for x in bao_cao()["channel_totals"]}
+		nhan = {r["name"]: r["channel"] for r in kd.get_orders("2026-10-06", refresh=1)["rows"]}.get("HD-ROOT")
+		lech_pkd = [vi_sai(channel=k)[:2] for k in LOC]
+		if kt != {"npp": 10 * M, "mt": 4 * M, "dulich": 3 * M, "showroom": 0.0, "khac": 3 * M} or nhan != "NPP" or any(lech_pkd):
+			sai[root] = (kt, nhan, lech_pkd)
+	c("root 'kênh a' / 'KÊNH A' / 'Kênh A ' / 'Kenh A' vẫn là nhóm Kênh A như pkd tra bằng SQL (NPP 10 triệu, Du lịch 3 triệu — "
+		"không rơi về Khác; thẻ đơn hàng ghi NPP); root không khớp nhóm nào → bỏ qua; nhóm hoá đơn thừa dấu cách đầu → Khác — "
+		"= pkd thật × 6 bộ lọc", not sai, sai)
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # E–G. Tham số, quyền, cache
@@ -665,8 +688,31 @@ def tham_so_quyen_cache(c):
 		a5 = bao_cao(refresh=0)
 		c("refresh=1 tính lại và ghi đè cache", (a4["meta"]["cached"], a4["totals"]["sales"], a5["meta"]["cached"],
 			a5["totals"]["sales"]) == (False, 99_150_000.5, True, 99_150_000.5), (a4["totals"]["sales"], a5["meta"]))
+		for k in LOC:
+			bao_cao(channel=k, refresh=0)              # cả 6 bộ lọc kênh đang có bản cache
+		don("2026-10-26", MT, "KH-B1", 2 * M)
+		r1 = bao_cao(channel="npp", refresh=1)         # bấm ↻ khi đang lọc NPP
+		kia = {k: bao_cao(channel=k, refresh=0) for k in LOC}
+		c("↻ ở MỘT bộ lọc kênh (refresh=1 khi lọc NPP) bỏ luôn bản cache của 5 bộ lọc kia cùng tháng: đổi bộ lọc ngay sau đó là "
+			"số mới (MT 61 triệu, mọi kênh 101.150.000,5), bảng kênh giống nhau ở cả 6 bộ lọc; bản NPP vừa tính được giữ",
+			[kia[k]["meta"]["cached"] for k in LOC] == [k == "npp" for k in LOC]
+			and (kia["mt"]["totals"]["sales"], kia[None]["totals"]["sales"]) == (61 * M, 101_150_000.5)
+			and all(kia[k]["channel_totals"] == r1["channel_totals"] for k in LOC)
+			and {x["key"]: x["sales"] for x in r1["channel_totals"]}["mt"] == 61 * M,
+			({str(k): (kia[k]["meta"]["cached"], kia[k]["totals"]["sales"]) for k in LOC},
+				{x["key"]: x["sales"] for x in kia["mt"]["channel_totals"]}))
 		s1 = bao_cao(2026, 9, refresh=0)
 		c("tháng khác là khoá khác", (s1["meta"]["cached"], s1["totals"]["sales"]) == (False, 57 * M))
+		bao_cao(channel="mt", refresh=1)
+		c("refresh=1 của tháng 10 chỉ bỏ bản cache của tháng 10: tháng 9 còn nguyên", bao_cao(2026, 9, refresh=0)["meta"]["cached"] is True)
+		don("2025-10-05", NPP_B, "KH-A1", 3 * M)
+		bao_cao(refresh=1)                             # bản 10/2026 mọi kênh mới nhất nằm trong cache
+		y1 = bao_cao(2025, 10, refresh=0)
+		c("NĂM khác là khoá khác: 10/2025 không nhận bản cache của 10/2026 (cùng tháng, cùng kênh, cùng hôm nay) — số của chính nó",
+			(y1["meta"]["cached"], y1["meta"]["start"], y1["meta"]["year"], y1["totals"]["sales"]) == (False, "2025-10-01", 2025, 3 * M)
+			and bao_cao(2025, 10, refresh=0)["meta"]["cached"] is True
+			and (bao_cao(refresh=0)["meta"]["start"], bao_cao(refresh=0)["totals"]["sales"]) == ("2026-10-01", 101_150_000.5),
+			(y1["meta"], y1["totals"]["sales"]))
 		hom_nay(2026, 10, 28)
 		b1 = bao_cao(refresh=0)
 		c("sang ngày mới (28/10): không dùng bản cache của hôm qua — đã qua 28 ngày", (b1["meta"]["cached"],

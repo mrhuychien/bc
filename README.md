@@ -25,7 +25,8 @@ qua desk API.
   lịch); app **pkd** đọc mềm bảng này (đè từng năm lên hằng số dự phòng của nó).
 - **Kênh**: NPP / MT / Du lịch / **Showroom** / Khác — theo 4 nhóm gốc trong PKD Settings (`kenh_*`,
   đọc từng field: pkd chưa có `kenh_showroom` thì chỉ mất Showroom), không có PKD Settings thì dò từ
-  khoá tên nhóm. Showroom chỉ hiện thẻ khi có số.
+  khoá tên nhóm. Showroom chỉ hiện thẻ khi có số. Root ghi khác tên nhóm ở chữ hoa / dấu / dấu cách cuối
+  (nhập bằng import hay SQL) vẫn ra đúng nhóm: bc tra tên chuẩn theo collation của DB, như pkd tra root.
 - **Sản xuất** = phiếu SẢN XUẤT nhập kho thành phẩm (`bc.api.sx.production_filter`): Manufacture (dòng
   thành phẩm — app sx ghi Work Order + Manufacture cho mã có BOM) + Material Receipt, TRỪ phiếu điều
   chỉnh của app sx (kiểm kê / bù sau kiểm kê có `custom_kiem_ke`; dọn lô / tồn âm theo `remarks`) + phiếu
@@ -57,21 +58,26 @@ Khối, từ trên xuống:
 1. **Thanh lọc** — Tháng (18 tháng gần nhất, tính theo ngày của máy chủ) và Kênh (Tất cả / NPP / MT / Du lịch / Showroom /
    Khác). Tháng, kênh, ngày đang chọn nằm trên URL (`#/ngay?m=2026-10&k=mt&d=2026-10-27`): gửi link là người nhận thấy đúng
    chỗ đang xem, nút ↻ tải lại đúng chỗ đó. Link có tháng ngoài 18 tháng thì tháng đó được thêm vào ô chọn; `k` / `d` sai bị
-   bỏ qua.
+   bỏ qua. Nút ↻ ở một bộ lọc kênh làm mới số của **mọi** bộ lọc kênh của tháng đang xem (đổi kênh ngay sau đó không gặp
+   lại số cũ); tháng khác vẫn giữ bản cache của nó tới khi hết hạn hoặc ↻ ở tháng đó.
 2. **Bốn ô số** — *Bán ra tháng* (tiền hàng chưa VAT của hoá đơn bán đã duyệt, không gồm hoá đơn số dư đầu kỳ) · *Trả về*
    (hoá đơn trả hàng, ghi số dương; tỷ lệ trả = trả về / bán ra; số hoá đơn trả) · *Thực bán* (= bán ra − trả về) · *Bán ra
    TB / ngày* (= bán ra / số ngày đã qua; tháng đang chạy có thêm "Ước cả tháng" = TB / ngày × số ngày của tháng, tháng đã
    qua ghi số ngày có bán).
 3. Dòng **ngày bán cao nhất** + số hoá đơn bán, số khách mua (khách chỉ có hoá đơn trả không tính), số ngày có bán.
 4. **Bán ra theo ngày — phân tách kênh**: cột chồng từng ngày theo kênh và bảng kênh (bán ra, trả về, thực bán, tỷ trọng).
-   Khối này **luôn đủ mọi kênh**, không theo ô Kênh — để còn so được tỷ trọng.
-5. **Luỹ kế thực bán**: tháng đang xem (tới ngày đã qua) và tháng trước theo cùng ngày-trong-tháng (nét đứt).
+   Khối này **luôn đủ mọi kênh**, không theo ô Kênh — để còn so được tỷ trọng. Rê vào một ngày thấy từng kênh có số và
+   "Tổng bán ra"; ngày không bán thì không hiện ô chú thích.
+5. **Luỹ kế thực bán**: tháng đang xem (tới ngày đã qua) và tháng trước theo cùng ngày-trong-tháng (nét đứt). Trục tiền
+   bắt đầu từ 0 (xuống dưới 0 chỉ khi luỹ kế âm vì trả về nhiều hơn bán).
 6. **Chi tiết theo ngày**: mỗi ngày đã qua một dòng, mới nhất trước (bán ra, trả về, thực bán, số hoá đơn, số khách, và từng
    kênh khi không lọc kênh). Bấm một ngày để chọn; bấm lại để bỏ chọn.
 7. **Khách hàng**: gộp theo khách, thực bán giảm dần — cả tháng, hoặc riêng ngày đang chọn ("× Xem cả tháng" để quay lại).
    Ô tìm không phân biệt dấu ("dong" ra "Đông"), tìm cả mã khách. Tên lấy theo hồ sơ khách hiện tại.
 8. **Chi tiết đơn hàng** (của bc): từng hoá đơn của ngày đang chọn — số hoá đơn (link mở Desk), khách (tên ghi trên hoá
-   đơn), kênh, giá trị (đơn trả màu đỏ, có dấu −), loại, giờ. Đang lọc kênh thì chỉ còn hoá đơn của kênh đó.
+   đơn; tên dài tự xuống dòng), kênh, giá trị (đơn trả màu đỏ, có dấu −), loại, giờ. Đang lọc kênh thì chỉ còn hoá đơn của
+   kênh đó. Hoá đơn ghi giờ đúng 00:00:00 hiện "—" ở cột Giờ (`get_orders` giữ nguyên bản cũ: nó trả chuỗi rỗng cho cả
+   giờ 0 lẫn không có giờ).
 
 Quy ước cần biết khi đọc số:
 
@@ -692,8 +698,8 @@ bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kên
 (so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 40 + 30 giao diện (vai quản trị + người xem), **Kho**: tồn kho
 120, hạn dùng 88, kiểm kê 73, nhập TP 135, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 111 (+ 115 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 14; **Báo cáo sản xuất** 163
-(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 102
-(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 647 (hai vai × desktop / điện thoại: mọi số trên màn = API);
+(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 106
+(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 762 (hai vai × desktop / điện thoại: mọi số trên màn = API; thêm điện thoại 360 / 375 px);
 giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 7. **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 58, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 274, luật

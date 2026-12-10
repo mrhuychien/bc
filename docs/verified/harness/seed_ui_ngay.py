@@ -6,7 +6,9 @@ BC_TEST_DB=bc_test_kd_ngay_ui python3 -B seed_ui_ngay.py
 - Tháng 10/2026 (tháng hiện tại, đã qua 27/31 ngày → bảng ngày 3 trang): đủ 5 kênh, hoá đơn trả, Chủ nhật có bán (04, 11),
   Chủ nhật không hoá đơn (18), Chủ nhật CHỈ có hoá đơn trả (25), ngày không hoá đơn (06, 13), hoá đơn ghi ngày sau hôm nay
   (29, 30 — có trong tổng tháng, không có trong bảng ngày), 15 khách (bảng khách 2 trang), ngày 27/10 có 16 hoá đơn (thẻ
-  đơn hàng 2 trang, có hoá đơn 08:05 — máy chủ trả giờ "8:05:"), hoá đơn opening / nháp / đã huỷ (không được hiện).
+  đơn hàng 2 trang, có hoá đơn 08:05 — máy chủ trả giờ "8:05:"), hoá đơn opening / nháp / đã huỷ (không được hiện); ngày
+  26/10 có một hoá đơn ghi tên pháp nhân RẤT DÀI (thẻ đơn hàng phải xuống dòng tên, không đẩy cột Giá trị / Loại / Giờ ra
+  ngoài thẻ).
 - Khách: tên có HTML (`<img onerror>` — phải hiện thành chữ), tên hồ sơ khác tên ghi trên hoá đơn (bảng khách theo hồ sơ,
   thẻ đơn hàng theo hoá đơn), khách không còn hồ sơ (hiện mã), khách chỉ có hoá đơn trả, nhóm khách ngoài mọi cây (→ Khác).
 - Tháng 9/2026 đủ tháng (kỳ so của tháng 10, luỹ kế tháng trước; có ngày 28–30 nằm ngoài kỳ so 27 ngày); tháng 8 chỉ có
@@ -19,6 +21,9 @@ import test_channel
 
 XSS = "Đại lý <img src=x onerror=window.__xss=1> Bắc Ninh"
 TEN_MOI, TEN_CU = "Siêu thị Đông Anh (tên mới)", "Siêu thị ĐA tên cũ"
+# Tên pháp nhân ghi trên hoá đơn ngày 26/10 của KH-M03 (hồ sơ khách vẫn là "BigC Thăng Long")
+TEN_DAI = ("CÔNG TY TNHH MỘT THÀNH VIÊN THƯƠNG MẠI DỊCH VỤ VÀ PHÂN PHỐI HÀNG TIÊU DÙNG BIGC THĂNG LONG — CHI NHÁNH "
+	"HÀ NỘI")
 NHOM_LA = "Nhóm ngoài cây"
 # (mã khách, tên trên hồ sơ khách | None = không còn hồ sơ, nhóm khách ghi trên hoá đơn)
 KHACH = [
@@ -46,7 +51,7 @@ def don(ngay, i, so_tien, tra=0, gio_="10:00:00", ds=1, mo="No", name=None):
 	"""Một Sales Invoice của khách thứ i; hoá đơn trả ghi ÂM như ERPNext."""
 	ma, ten, nhom = KHACH[i]
 	_n["i"] += 1
-	ten_hd = TEN_CU if ma == "KH-M02" else (ten or ma)
+	ten_hd = TEN_CU if ma == "KH-M02" else TEN_DAI if (ma, ngay) == ("KH-M03", "2026-10-26") else (ten or ma)
 	return insert("Sales Invoice", name=name or f"{'TR' if tra else 'HD'}-{ngay[2:4]}{ngay[5:7]}{ngay[8:10]}-{_n['i']:04d}",
 		docstatus=ds, posting_date=ngay, posting_time=gio_, customer=ma, customer_name=ten_hd, customer_group=nhom,
 		net_total=-so_tien if tra else so_tien, grand_total=(-so_tien if tra else so_tien) * 1.08, is_return=tra,

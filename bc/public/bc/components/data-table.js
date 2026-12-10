@@ -24,7 +24,7 @@ export function dataTable(opts) {
     const { rows = [], emptyMessage = 'Không có dữ liệu' } = opts;
     if (!rows.length) return emptyState({ icon: '📭', title: emptyMessage });
     const id = 'dt' + (++seq);
-    if (REG.size > 100) REG.delete(REG.keys().next().value);
+    if (REG.size > 100) REG.delete(oldestGone() ?? REG.keys().next().value);
     REG.set(id, {
         columns: opts.columns, rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
         sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
@@ -35,6 +35,14 @@ export function dataTable(opts) {
     applySort(st);
     st.page = Math.min(Math.max(0, Math.floor(Number(opts.page) || 0)), Math.ceil(st.rows.length / st.pageSize) - 1);
     return `<div class="bc-table-wrap" data-dt="${id}">${inner(id)}</div>`;
+}
+
+/** Bảng CŨ NHẤT đã rời trang. Registry chỉ giữ ~100 bảng; một màn vẽ lại bảng khác rất nhiều lần (gõ ô tìm, bấm từng ngày)
+ *  không được làm bảng dựng từ đầu và vẫn còn trên màn mất trạng thái — mất là nút phân trang / tiêu đề sắp xếp bấm không
+ *  ăn. Mọi bảng đều còn trên trang thì trả undefined (nơi gọi bỏ bảng cũ nhất như trước). */
+function oldestGone() {
+    for (const id of REG.keys()) if (!document.querySelector(`[data-dt="${id}"]`)) return id;
+    return undefined;
 }
 
 function sortVal(col, row) {

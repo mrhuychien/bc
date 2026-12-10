@@ -7,9 +7,13 @@
 //   hai biểu đồ = API; đổi tháng / kênh gửi đúng tham số + đồng bộ URL; bấm ngày → khách + đơn hàng, bấm lại / "× Xem cả
 //   tháng"; tìm không dấu; lọc kênh → ẩn cột "Theo kênh", đơn hàng chỉ còn kênh đó; đổi tháng bỏ chọn ngày; ↻ gửi refresh=1
 //   cho cả báo cáo lẫn đơn hàng; tháng trống; tên khách có HTML hiện thành chữ; không còn phần tử màn cũ; dấu build; không
-//   lỗi JS / HTTP; không cuộn ngang.
+//   lỗi JS / HTTP; không cuộn ngang; ô chú thích (tooltip) thật của hai biểu đồ, trục Y luỹ kế không lặp nhãn; tên rất dài
+//   trên hoá đơn xuống dòng trong thẻ đơn hàng; ô tìm và bảng khách cùng một bộ lọc sau khi đổi kênh; đổi kênh không tải lại
+//   đơn hàng; chọn / bỏ chọn ngày bằng bàn phím.
 //   Rồi (vai người xem): mở bằng URL có m / k / d (đúng, sai, ngoài 18 tháng, tháng chưa tới); API lỗi 500 cho báo cáo và
-//   cho đơn hàng; phản hồi chậm về sau không đè; quản trị ẩn mảng `ngay` → người xem mất menu + route + API 403.
+//   cho đơn hàng; phản hồi chậm về sau không đè; điện thoại hẹp 360 / 375 px (bảng kênh đủ cột); bảng ngày / bảng đơn hàng
+//   còn phân trang + sắp xếp sau hơn 100 lượt màn vẽ lại bảng khác; quản trị ẩn mảng `ngay` → người xem mất menu + route +
+//   API 403.
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
@@ -27,6 +31,7 @@ const REPORT_GLOB = `**/api/method/${REPORT}*`, ORDERS_GLOB = `**/api/method/${O
 // Trùng seed_ui_ngay.py
 const XSS = 'Đại lý <img src=x onerror=window.__xss=1> Bắc Ninh';
 const TEN_MOI = 'Siêu thị Đông Anh (tên mới)', TEN_CU = 'Siêu thị ĐA tên cũ';
+const TEN_DAI = 'CÔNG TY TNHH MỘT THÀNH VIÊN THƯƠNG MẠI DỊCH VỤ VÀ PHÂN PHỐI HÀNG TIÊU DÙNG BIGC THĂNG LONG — CHI NHÁNH HÀ NỘI';
 const KENH = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch'], ['showroom', 'Showroom'], ['khac', 'Khác']];
 const ON_BG = 'rgb(237, 233, 254)', RED = 'rgb(220, 38, 38)';
 
@@ -139,6 +144,16 @@ function installExpect() {
         x.cum = [{ label: `Tháng ${m.month}/${m.year}`, data: d.cum.cur },
             { label: `${m.prev_label} (cùng ngày)`, data: d.days.map((_, i) => (i < d.cum.prev.length ? d.cum.prev[i] : null)) }];
         x.sundays = d.days.map((r, i) => (r.weekday === 6 ? i : -1)).filter((i) => i >= 0);
+        // Ô chú thích: ngày đã qua có bán gần nhất, ngày đã qua KHÔNG bán gần nhất (nếu có), điểm luỹ kế cuối còn so được
+        const tot = (i) => x.stack.reduce((sum, k) => sum + (k.data[i] || 0), 0);
+        const past = d.days.map((_, i) => i).filter((i) => !d.days[i].future);
+        const iSale = past.filter((i) => tot(i) > 0).pop() ?? -1;
+        x.tipStack = { iSale, iZero: past.filter((i) => !tot(i)).pop() ?? -1, sale: iSale < 0 ? null : {
+            title: [`${dm(d.days[iSale].date)} (${THU[d.days[iSale].weekday]})`],
+            body: x.stack.filter((k) => k.data[iSale]).map((k) => `${k.label}: ${M(k.data[iSale])}`), footer: [`Tổng bán ra: ${M(tot(iSale))}`] } };
+        const iCum = Math.min(m.days_passed, d.cum.prev.length) - 1;
+        x.tipCum = { i: iCum, title: [`Ngày ${d.days[iCum].day}`], body: [`${x.cum[0].label}: ${M(d.cum.cur[iCum])}`, `${x.cum[1].label}: ${M(d.cum.prev[iCum])}`], footer: [] };
+        x.cumMin = Math.min(0, ...d.cum.cur.filter((v) => !nul(v)), ...d.cum.prev);
         return x;
     };
     window.__ngo = async (rows, label) => {
@@ -219,10 +234,23 @@ const readCharts = (page) => page.evaluate(() => {
             stack: c.data.datasets.map((s) => s.stack || ''), dash: c.data.datasets.map((s) => (s.borderDash || []).length > 0), fill: c.data.datasets.map((s) => !!s.fill),
             stacked: !!(o.scales?.x?.stacked && o.scales?.y?.stacked),
             tick: typeof o.scales?.x?.ticks?.color === 'function' ? c.data.labels.map((_, i) => o.scales.x.ticks.color({ index: i, tick: { value: i } })) : [],
-            footer: o.plugins?.tooltip?.callbacks?.footer ? o.plugins.tooltip.callbacks.footer([{ parsed: { y: 1000000 } }, { parsed: { y: 2500000 } }]) : '' };
+            footer: o.plugins?.tooltip?.callbacks?.footer ? o.plugins.tooltip.callbacks.footer([{ parsed: { y: 1000000 } }, { parsed: { y: 2500000 } }]) : '',
+            yt: (c.scales?.y?.ticks || []).map((t) => t.label) };
     };
     return { stack: g('ng-stack'), cum: g('ng-cum'), n: window.Chart ? Object.keys(window.Chart.instances).length : -1 };
 });
+/** Ô chú thích THẬT của biểu đồ khi rê tới cột / điểm thứ idx: kích hoạt qua API của Chart.js rồi đọc đúng các dòng nó sẽ vẽ
+ *  (bộ lọc dòng + mọi callback của view đều chạy); đọc xong tắt ô chú thích. */
+const readTip = (page, id, idx) => page.evaluate(([cid, i]) => {
+    const c = window.Chart ? window.Chart.getChart(document.getElementById(cid)) : null;
+    if (!c) return null;
+    c.tooltip.setActiveElements(c.data.datasets.map((_, k) => ({ datasetIndex: k, index: i })), { x: 0, y: 0 });
+    const t = c.tooltip;
+    const out = { title: [...(t.title || [])], body: (t.body || []).flatMap((b) => b.lines), footer: [...(t.footer || [])] };
+    c.tooltip.setActiveElements([], { x: 0, y: 0 });
+    c.update();
+    return out;
+}, [id, idx]);
 
 /** Lật bảng ngày tới trang có nút của ngày đó. */
 async function showDay(page, date) {
@@ -285,6 +313,20 @@ async function reportChecks(page, d, tag) {
         && J(ch.cum.labels) === J(x.labels) && J(ch.cum.sets) === J(x.cum) && J(ch.cum.fill) === '[true,false]' && J(ch.cum.dash) === '[false,true]'
         && ch.cum.w > 100 && ch.cum.h > 100, J(ch.cum).slice(0, 400));
     check(`${tag} chỉ còn ${x.stack.length ? 2 : 1} biểu đồ sống (biểu đồ cũ đã huỷ)`, ch.n === (x.stack.length ? 2 : 1), ch.n);
+    if (x.tipStack.sale) {
+        const tip = await readTip(page, 'ng-stack', x.tipStack.iSale);
+        check(`${tag} ô chú thích cột chồng: "${x.tipStack.sale.title[0]}" · ${x.tipStack.sale.body.length} kênh có số · "${x.tipStack.sale.footer[0]}"`, J(tip) === J(x.tipStack.sale), J(tip));
+    }
+    if (x.stack.length && x.tipStack.iZero >= 0) {
+        const tip = await readTip(page, 'ng-stack', x.tipStack.iZero);
+        check(`${tag} cột chồng, ngày ${x.labels[x.tipStack.iZero]} không bán: KHÔNG vẽ ô chú thích (không còn chân "Tổng bán ra: 0" trơ trọi không có ngày)`,
+            J(tip) === J({ title: [], body: [], footer: [] }), J(tip));
+    }
+    const tipCum = await readTip(page, 'ng-cum', x.tipCum.i);
+    check(`${tag} ô chú thích luỹ kế: "${x.tipCum.title[0]}" · ${x.tipCum.body.join(' · ')}`, J(tipCum) === J({ title: x.tipCum.title, body: x.tipCum.body, footer: x.tipCum.footer }), J(tipCum));
+    const yt = ch.cum?.yt || [];
+    check(`${tag} trục Y luỹ kế: nhãn không lặp, bắt đầu từ 0, không nhãn âm khi luỹ kế không âm (${yt[0]} … ${yt[yt.length - 1]})`, yt.length >= 2
+        && new Set(yt).size === yt.length && (x.cumMin < 0 || (yt[0] === '0' && !yt.some((l) => /^[-−]/.test(l)))), J(yt));
     const titles = await page.$$eval('#ng-body .bc-card-title', (e) => e.map((n) => n.textContent.replace(/\s+/g, ' ').trim()));
     check(`${tag} thứ tự khối như tab Theo ngày của kd + thẻ đơn hàng của bc`, titles.length === 5 && titles[0] === 'Bán ra theo ngày — phân tách kênh'
         && titles[1] === `Luỹ kế thực bán — tháng này vs ${m.prev_label}` && titles[2] === 'Chi tiết theo ngày' && titles[3].startsWith('Khách hàng')
@@ -485,6 +527,21 @@ async function scenario(page, base, mobile, role) {
     check(`${tag} 25/10 (Chủ nhật chỉ có hoá đơn trả): một dòng Trả đỏ có dấu −`, o25.rows?.length === 1 && o25.rows[0].cells[4] === 'Trả' && o25.rows[0].red
         && o25.rows[0].cells[3] === '−900.000', J(o25.rows));
 
+    // ── 26/10: một hoá đơn ghi tên pháp nhân RẤT DÀI → tên xuống dòng trong ô, không đẩy Giá trị / Loại / Giờ ra ngoài thẻ ──
+    await pick(page, '2026-10-26');
+    const o26 = await orderChecks(page, base, d, '2026-10-26', '', tag);
+    const box = await page.evaluate(() => {
+        const sc = document.querySelector('#ng-orders-body .bc-table-scroll');
+        const trs = [...document.querySelectorAll('#ng-orders-body tbody tr')];
+        const dai = trs.find((r) => r.children[1].textContent.length > 90), ngan = trs.find((r) => r.children[1].textContent.trim().length < 15);
+        const b = dai?.children[1].getBoundingClientRect(), gio = dai?.children[5].getBoundingClientRect(), s = sc.getBoundingClientRect();
+        return { over: sc.scrollWidth - sc.clientWidth, w: b ? Math.round(b.width) : -1, h: b ? Math.round(b.height) : -1,
+            h1: ngan ? Math.round(ngan.getBoundingClientRect().height) : -1, gioIn: !!gio && gio.right <= s.right + 1 && gio.left >= s.left };
+    });
+    check(mobile ? `${tag} đơn hàng 26/10, tên pháp nhân ${TEN_DAI.length} ký tự: tên xuống dòng, ô tên chỉ rộng ${box.w}px (không kéo bảng dài cả nghìn px)`
+        : `${tag} đơn hàng 26/10, tên pháp nhân ${TEN_DAI.length} ký tự: tên xuống dòng, bảng không phải cuộn ngang (tràn ${box.over}px), cột Giờ nằm trong thẻ`,
+        (o26.rows || []).some((r) => r.cells[1] === TEN_DAI) && box.h > box.h1 && box.h1 > 0 && (mobile ? box.w > 0 && box.w <= 220 : box.over <= 1 && box.gioIn), J(box));
+
     // ── Lọc kênh MT khi đang chọn ngày 27/10: giữ ngày, ẩn cột Theo kênh, đơn hàng chỉ còn MT ──
     await pick(page, '2026-10-27');
     rec.clear();
@@ -494,6 +551,8 @@ async function scenario(page, base, mobile, role) {
     check(`${tag} chọn kênh MT: get_daily_report year=2026 month=10 channel=mt; URL #/ngay?m=2026-10&k=mt&d=2026-10-27 (giữ ngày đang chọn)`,
         J(rec.of(REPORT)) === J([{ year: '2026', month: '10', channel: 'mt' }]) && (await hashOf(page)) === '#/ngay?m=2026-10&k=mt&d=2026-10-27'
         && J(await onDays(page)) === J(['2026-10-27:true']), `${J(rec.of(REPORT))} ${await hashOf(page)} ${J(await onDays(page))}`);
+    check(`${tag} đổi kênh khi đang chọn ngày: KHÔNG gọi lại get_orders — đơn hàng đã tải của ngày được lọc tại chỗ (${rec.of(ORDERS).length} lượt gọi)`,
+        !rec.of(ORDERS).length, J(rec.of(ORDERS)));
     const dmt = await rep(page, base, '2026-10', 'mt');
     check(`${tag} API lọc MT: tổng / ngày / khách theo MT, bảng kênh + phân tách kênh vẫn đủ mọi kênh`, dmt.meta.channel === 'mt' && dmt.totals.sales < d.totals.sales
         && J(dmt.channel_totals) === J(d.channel_totals) && J(dmt.channel_days) === J(d.channel_days) && dmt.customers.every((r) => r.channel === 'mt'), J(dmt.totals));
@@ -540,13 +599,16 @@ async function scenario(page, base, mobile, role) {
     // ── ↻ khi đang chọn ngày: cả báo cáo lẫn đơn hàng gửi refresh=1, giữ tháng + ngày (bảng mở đúng trang có ngày) ──
     await pick(page, '2026-09-05');
     rec.clear();
-    const resp = page.waitForResponse((r) => r.url().includes(ORDERS), { timeout: 20000 });
+    const resp = page.waitForResponse((r) => r.url().includes(REPORT), { timeout: 20000 });
     await page.click('#bc-btn-refresh');
     await resp;
     await waitMonth(page, '2026-09');
     await ordersIdle(page);
-    check(`${tag} nút ↻: get_daily_report year=2026 month=9 refresh=1 và get_orders date=2026-09-05 refresh=1`,
-        J(rec.of(REPORT)) === J([{ year: '2026', month: '9', refresh: '1' }]) && J(rec.of(ORDERS)) === J([{ date: '2026-09-05', refresh: '1' }]), J(rec.log));
+    for (let i = 0; i < 40 && !rec.of(ORDERS).length; i++) await page.waitForTimeout(50);   // chờ tối đa 2 giây rồi ĐẾM (không chờ trơ)
+    check(`${tag} nút ↻ tải lại BÁO CÁO: đúng một lượt get_daily_report year=2026 month=9 refresh=1`,
+        J(rec.of(REPORT)) === J([{ year: '2026', month: '9', refresh: '1' }]), J(rec.of(REPORT)));
+    check(`${tag} nút ↻ tải lại cả ĐƠN HÀNG của ngày đang chọn: đúng một lượt get_orders date=2026-09-05 refresh=1 (thấy ${rec.of(ORDERS).length} lượt)`,
+        J(rec.of(ORDERS)) === J([{ date: '2026-09-05', refresh: '1' }]), J(rec.of(ORDERS)));
     check(`${tag} sau ↻: vẫn tháng 9 + ngày 05/09, bảng ngày mở trang 3/3 (trang có ngày đang chọn)`, (await hashOf(page)) === '#/ngay?m=2026-09&d=2026-09-05'
         && J(await onDays(page)) === J(['2026-09-05:true']) && (await pager(page, '#ng-days-table')) === 'Trang 3/3 · 30 dòng'
         && await page.$eval('#ng-thang', (e) => e.value) === '2026-09', `${await hashOf(page)} ${await pager(page, '#ng-days-table')}`);
@@ -580,12 +642,43 @@ async function scenario(page, base, mobile, role) {
     await page.selectOption('#ng-thang', '2026-10');
     await waitMonth(page, '2026-10');
     check(`${tag} về tháng 10: URL #/ngay?m=2026-10, 4 ô số lại = API`, (await hashOf(page)) === '#/ngay?m=2026-10' && J(await readKpi(page)) === J((await exp(page, d)).kpi));
+
+    // ── Đổi kênh khi ô tìm đang có chữ: chữ trong ô và bảng khách phải cùng MỘT bộ lọc ──
+    await page.fill('#ng-q', 'pho');
+    await page.selectOption('#ng-kenh', 'npp');
+    await waitMonth(page, '2026-10');
+    const dnpp = await rep(page, base, '2026-10', 'npp');
+    const qv = await page.$eval('#ng-q', (e) => e.value);
+    const xq2 = await custChecks(page, dnpp, `${tag}[NPP, ô tìm "${qv}"]`, null, qv);   // bảng = lọc theo đúng chữ ĐANG hiện trong ô
+    check(`${tag} đổi kênh khi đang tìm "pho": ô tìm còn nguyên chữ và bảng khách vẫn lọc theo chữ đó (${xq2.cust.length}/${new Set(dnpp.customers.map((r) => r.customer)).size} khách NPP)`,
+        qv === 'pho' && xq2.cust.length > 0 && xq2.cust.length < new Set(dnpp.customers.map((r) => r.customer)).size, `ô tìm "${qv}"`);
+    await page.fill('#ng-q', '');
+    await page.selectOption('#ng-kenh', '');
+    await waitMonth(page, '2026-10');
+
+    // ── Bàn phím: ô ngày là NÚT thật — nhận tiêu điểm, Enter chọn, phím cách bỏ chọn ──
+    const nut = '#ng-days-table [data-ng-day="2026-10-27"]';
+    const kind = await page.$eval(nut, (e) => `${e.tagName}:${e.getAttribute('type')}`);
+    rec.clear();
+    await page.focus(nut);
+    const foc = await page.evaluate(() => document.activeElement?.getAttribute('data-ng-day') || document.activeElement?.tagName);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#ng-days-table .ng-on'), null, { timeout: 4000 }).catch(() => {});
+    await ordersIdle(page);
+    check(`${tag} bàn phím: ô ngày là <button type="button"> nhận được tiêu điểm; Enter chọn 27/10 (aria-pressed=true, URL có d) + đúng MỘT lượt get_orders`,
+        kind === 'BUTTON:button' && foc === '2026-10-27' && J(await onDays(page)) === J(['2026-10-27:true']) && J(rec.of(ORDERS)) === J([{ date: '2026-10-27' }])
+        && (await hashOf(page)) === '#/ngay?m=2026-10&d=2026-10-27', `${kind} | tiêu điểm ${foc} | ${J(await onDays(page))} | ${J(rec.of(ORDERS))}`);
+    await page.keyboard.press(' ');
+    await page.waitForFunction(() => !document.querySelector('#ng-days-table .ng-on'), null, { timeout: 4000 }).catch(() => {});
+    await ordersIdle(page);
+    check(`${tag} bàn phím: phím cách trên nút đang bật → bỏ chọn (đơn hàng về lời nhắc, URL bỏ d), không gọi thêm get_orders`, !(await onDays(page)).length
+        && await ordersEmpty(page) && (await hashOf(page)) === '#/ngay?m=2026-10' && rec.of(ORDERS).length === 1, `${J(await onDays(page))} ${await hashOf(page)} ${J(rec.of(ORDERS))}`);
 }
 
 // ─── Chạy ────────────────────────────────────────────────────────────────────
 const browser = await chromium.launch();
-async function ctxOf(mobile) {
-    const ctx = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+async function ctxOf(mobile, width = 390) {
+    const ctx = await browser.newContext(mobile ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true }
         : { viewport: { width: 1366, height: 900 } });
     await ctx.addInitScript(installExpect);
     return ctx;
@@ -817,6 +910,70 @@ for (const mobile of [false, true]) {
             && (await hashOf(S)) === '#/ngay?m=2026-09', `${await txt(S, '#ng-orders')} ${await hashOf(S)}`);
     } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
     await done(S, tag);
+}
+
+// ── Điện thoại hẹp: bảng kênh không có nút cuộn nên phải đủ 5 cột trong khung ──
+console.log('\n— Điện thoại hẹp 360 / 375 px');
+for (const width of [360, 375]) {
+    const tag = `[điện thoại ${width}]`;
+    const P = await (await ctxOf(true, width)).newPage();
+    try {
+        await P.goto(`${viewer}/bc#/ngay?m=2026-10`);
+        await waitMonth(P, '2026-10');
+        const x = await exp(P, await rep(P, viewer, '2026-10'));
+        const kenh = await P.$$eval('#ng-kenh-table tbody tr', cellsFn);
+        const box = await P.evaluate(() => {
+            const sc = document.querySelector('#ng-kenh-table .bc-table-scroll'), s = sc.getBoundingClientRect();
+            return { over: sc.scrollWidth - sc.clientWidth, cut: [...sc.querySelectorAll('th:last-child, td:last-child')].filter((c) => c.getBoundingClientRect().right > s.right + 1).length };
+        });
+        check(`${tag} bảng kênh đủ 5 cột trong khung: không phải cuộn ngang trong bảng (tràn ${box.over}px), cột Tỷ trọng không ô nào bị cắt; số = API`,
+            box.over <= 1 && !box.cut && !diff(kenh, x.kenh) && x.kenh.length === 5, `${J(box)} ${diff(kenh, x.kenh)}`);
+    } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
+    await done(P, tag);
+}
+
+// ── Bảng dựng MỘT lần (bảng ngày; bảng đơn hàng của ngày đang chọn) còn phân trang / sắp xếp sau hơn 100 lượt màn vẽ lại bảng khác ──
+console.log('\n— Bảng sống lâu');
+{
+    const errors = [];
+    const tag = '[bảng sống lâu]';
+    const { page: P } = await open(false, `${viewer}/bc#/ngay?m=2026-10&d=2026-10-27`, { errors });
+    try {
+        await waitMonth(P, '2026-10');
+        await ordersIdle(P);
+        const d = await rep(P, viewer, '2026-10');
+        const firstDay = () => P.$eval('#ng-days-table [data-ng-day]', (b) => b.getAttribute('data-ng-day'));
+        const next = async (root) => { await P.click(`${root} .bc-pager-btn[data-dir="1"]`, { timeout: 5000 }); return pager(P, root); };
+        // (a) 110 lượt gõ ô tìm — mỗi lượt màn dựng lại bảng khách
+        for (let i = 0; i < 110; i++) await P.fill('#ng-q', i % 2 ? 'n' : 'p');
+        const coDong = await P.$$eval('#ng-cust-table tbody tr', (t) => t.length);
+        await P.fill('#ng-q', '');
+        const p1 = await pager(P, '#ng-days-table');
+        const p2 = await next('#ng-days-table');
+        check(`${tag} sau 110 lượt gõ ô tìm (mỗi lượt vẽ lại bảng khách): nút "Sau ›" của bảng ngày vẫn sang trang 2`, coDong > 0 && p1 === 'Trang 1/3 · 27 dòng'
+            && p2 === 'Trang 2/3 · 27 dòng', `${p1} → ${p2}`);
+        const top = d.days.filter((r) => !r.future).reduce((a, b) => (b.returns > a.returns ? b : a));
+        await P.click('#ng-days-table th[data-key="returns"]');
+        check(`${tag} … bấm tiêu đề "Trả về" của bảng ngày vẫn sắp xếp: dòng đầu là ngày trả về nhiều nhất ${dm(top.date)} (không còn là 27/10), về trang 1`,
+            top.date !== '2026-10-27' && (await firstDay()) === top.date && (await pager(P, '#ng-days-table')) === 'Trang 1/3 · 27 dòng',
+            `${await firstDay()} ${await pager(P, '#ng-days-table')}`);
+        const o1 = await pager(P, '#ng-orders-body');
+        const o2 = await next('#ng-orders-body');
+        check(`${tag} … nút "Sau ›" của bảng đơn hàng (dựng từ lúc chọn ngày 27/10) vẫn sang trang 2`, o1 === 'Trang 1/2 · 16 dòng' && o2 === 'Trang 2/2 · 16 dòng', `${o1} → ${o2}`);
+        // (b) 64 lượt bấm ngày (hai ngày đầu bảng, xen kẽ) — mỗi lượt dựng lại bảng khách + bảng đơn hàng
+        const hai = await P.$$eval('#ng-days-table [data-ng-day]', (bs) => bs.slice(0, 2).map((b) => b.getAttribute('data-ng-day')));
+        for (let i = 0; i < 64; i++) {
+            await P.click(`#ng-days-table [data-ng-day="${hai[i % 2]}"]`);
+            await ordersIdle(P);
+        }
+        const bat = await onDays(P);                    // đọc khi ngày đang chọn còn nằm trên trang đang xem
+        const q1 = await next('#ng-days-table');
+        await P.click('#ng-days-table th[data-key="date"]');
+        check(`${tag} sau thêm 64 lượt bấm ngày (mỗi lượt vẽ lại bảng khách + bảng đơn hàng): bảng ngày vẫn sang trang 2 và sắp lại theo ngày (dòng đầu 27/10)`,
+            q1 === 'Trang 2/3 · 27 dòng' && (await firstDay()) === '2026-10-27' && J(bat) === J([`${hai[1]}:true`]), `${q1} ${await firstDay()} ${J(bat)}`);
+        await orderChecks(P, viewer, d, hai[1], '', tag);
+    } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
+    await done(P, tag, errors);
 }
 
 // ── Quản trị ẩn mảng → người xem mất menu, route, API 403; quản trị vẫn thấy ──

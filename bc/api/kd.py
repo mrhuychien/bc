@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """bc.api.kd — Báo cáo Kinh doanh tổng quát (port từ các Query Report "Dashboard KD *").
 
-Mọi method: _guard("<mảng>") dòng đầu, tham số `refresh`, trả {rows, meta}. Mốc thời gian
-do fy_range() tính ở Python (period-aligned: năm nay đến hôm nay vs cùng kỳ năm
-trước cùng số ngày). Doanh số loại opening; trả hàng = hoá đơn is_return=1 (giá trị
-âm trên ERPNext → đổi dấu thành số dương ở cột `returns`).
+Mọi method: _guard("<mảng>") dòng đầu, tham số `refresh`, trả {rows, meta} — riêng
+get_daily_report (màn Theo ngày) trả báo cáo tháng {meta, totals, days, channel_days,
+channel_totals, cum, customers}. Mốc thời gian do fy_range() tính ở Python
+(period-aligned: năm nay đến hôm nay vs cùng kỳ năm trước cùng số ngày; get_daily_report
+so tháng trước cùng số ngày). Doanh số loại opening; trả hàng = hoá đơn is_return=1
+(giá trị âm trên ERPNext → đổi dấu thành số dương ở cột `returns`).
 
 [VERIFY port] SQL dưới đây dựng theo mô tả cột của 15 report (SPEC bảng 3) vì phiên
 build không truy cập được site. Trước khi nghiệm thu chạy:
@@ -26,6 +28,7 @@ from bc.api._common import (
 	channel_map,
 	channel_of,
 	drop_hidden,
+	forget_cached,
 	fy_label,
 	fy_range,
 	growth,
@@ -426,6 +429,11 @@ def get_daily_report(year=None, month=None, channel=None, refresh=0):
 
 	# Khoá cache có kênh và "hôm nay": số đổi theo bộ lọc và theo số ngày đã qua.
 	params = {"y": year, "m": month, "k": channel or "", "d": iso(today)}
+	if cint(refresh):
+		# ↻ ở một bộ lọc kênh: bỏ luôn bản cache của các bộ lọc kênh khác cùng tháng — bản nào cũng mang khối phân tách
+		# kênh của cùng dữ liệu, để lại thì đổi bộ lọc ngay sau ↻ sẽ thấy bảng kênh cũ trái với bảng vừa xem.
+		for k in ("", *CHANNEL_LABELS):
+			forget_cached("kd.get_daily_report", {**params, "k": k})
 	return run_cached("kd.get_daily_report", params, build, refresh)
 
 
