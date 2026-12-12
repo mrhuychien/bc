@@ -631,6 +631,27 @@ async function scenario(page, base, mobile, role) {
         && J(await onDays(page)) === J(['2026-10-03:true']) && J(await onCal(page)) === J(['2026-10-03:true']), `${await pager(page, '#ng-days-table')} ${J(await onDays(page))}`);
     await page.click('#ng-cust [data-ng-clear]');
     await ordersIdle(page);
+    // Bảng ngày đang sắp theo "Bán ra": chọn trên lịch một ngày ở trang khác → lật tới trang có ngày đó nhưng GIỮ cách sắp
+    // (không quay về ngày giảm dần) và chỗ cuộn ngang của bảng
+    await page.click('#ng-days-table th[data-key="sales"]');
+    const bySales = d.days.filter((r) => !r.future).reverse().sort((a, b) => b.sales - a.sales);   // như data-table: sắp ổn định từ ngày giảm dần
+    const iLow = bySales.map((r, i) => ((r.sales || r.returns || r.orders || r.return_orders) && i >= 10 ? i : -1)).filter((i) => i >= 0).pop();
+    const low = bySales[iLow], pg = Math.floor(iLow / 10);
+    const l0 = await page.evaluate(() => { const sc = document.querySelector('#ng-days-table .bc-table-scroll'); sc.scrollLeft = 60; return sc.scrollLeft; });
+    await page.click(`#ng-cal [data-cal-date="${low.date}"]`);
+    await ordersIdle(page);
+    const sapXep = await page.evaluate(() => { const th = document.querySelector('#ng-days-table th.bc-sorted');
+        return { key: th?.dataset.key, ico: th?.querySelector('.bc-sort-ico')?.textContent, left: document.querySelector('#ng-days-table .bc-table-scroll').scrollLeft,
+            dates: [...document.querySelectorAll('#ng-days-table [data-ng-day]')].map((b) => b.getAttribute('data-ng-day')) }; });
+    check(`${tag} lịch: bảng ngày đang sắp theo "Bán ra" ▼, bấm ô ${dm(low.date)} (bán ít, trang ${pg + 1}) → bảng lật tới trang ${pg + 1}/3, VẪN sắp theo "Bán ra" ▼ (đúng thứ tự API), dòng ${dm(low.date)} bật, giữ chỗ cuộn ngang (${l0}px)`,
+        !!low && (await pager(page, '#ng-days-table')) === `Trang ${pg + 1}/3 · 27 dòng` && sapXep.key === 'sales' && sapXep.ico === '▼'
+        && J(sapXep.dates) === J(bySales.slice(pg * 10, pg * 10 + 10).map((r) => r.date)) && J(await onDays(page)) === J([`${low.date}:true`])
+        && Math.abs(sapXep.left - l0) <= 1, `${low?.date} ${await pager(page, '#ng-days-table')} ${J(sapXep)}`);
+    await page.click('#ng-cust [data-ng-clear]');
+    await ordersIdle(page);
+    await page.click('#ng-days-table th[data-key="date"]');
+    check(`${tag} … bấm tiêu đề "Ngày" → bảng về ngày giảm dần, trang 1/3, dòng đầu 27/10`, (await pager(page, '#ng-days-table')) === 'Trang 1/3 · 27 dòng'
+        && (await page.$eval('#ng-days-table [data-ng-day]', (b) => b.getAttribute('data-ng-day'))) === '2026-10-27', await pager(page, '#ng-days-table'));
 
     // ── Tìm khách không dấu (tên + mã) ──
     for (const [q, want] of [['pho', ['NPP Phố Hiến', 'Du lịch Phố Cổ', 'NPP Hải Phòng']], ['DONG', ['NPP Đông Đô', TEN_MOI, 'Co.op Mart Hà Đông']],
@@ -969,6 +990,10 @@ for (const [name, hash, want, mobile, fn] of [
         && await P.$eval('#ng-thang', (e) => e.value) === '2026-09'],
     ['m sai → tháng hiện tại', '#/ngay?m=abc&k=mt', '#/ngay?m=2026-10&k=mt', false, async (P, rec) => J(rec.of(REPORT)) === J([{ channel: 'mt' }])
         && await P.$eval('#ng-thang', (e) => e.value) === '2026-10' && (await txt(P, '#ng-ctx')).includes('kênh MT')],
+    ['chỉ có d năm 1999 (máy chủ không nhận) → bỏ qua', '#/ngay?d=1999-12-31', '#/ngay?m=2026-10', false, async (P, rec) => J(rec.of(REPORT)) === J([{}])
+        && !rec.of(ORDERS).length && !(await onDays(P)).length && await ordersEmpty(P) && (await P.$$eval('#ng-thang option', (o) => o.length)) === 18],
+    ['chỉ có d năm 2101 (máy chủ không nhận) → bỏ qua', '#/ngay?d=2101-01-01&k=npp', '#/ngay?m=2026-10&k=npp', true, async (P, rec) => J(rec.of(REPORT)) === J([{ channel: 'npp' }])
+        && !rec.of(ORDERS).length && !(await onDays(P)).length && await ordersEmpty(P) && (await P.$$eval('#ng-thang option', (o) => o.length)) === 18],
     ['Chủ nhật chỉ có trả, kênh Khác', '#/ngay?m=2026-10&k=khac&d=2026-10-25', '#/ngay?m=2026-10&k=khac&d=2026-10-25', true, async (P) => {
         const row = (await P.$$eval('#ng-days-table tbody tr', dayFn)).find((r) => r.date === '2026-10-25');
         return J(row?.cells) === J(['25/10 · CN', '—', '900k', '-900k', '0 · 1 trả', '0']) && (await txt(P, '#ng-orders-sub')) === 'Chỉ hoá đơn kênh Khác · 1/1 hoá đơn của ngày';
@@ -1132,6 +1157,39 @@ console.log('\n— Lịch: tháng sớm nhất');
         check(`${tag} gỡ khoá ◀ bằng JS rồi bấm → không gửi năm 1999, vẫn "Tháng 1/2000", không màn lỗi`, !rec.of(REPORT).length && (await hashOf(P)) === '#/ngay?m=2000-01'
             && (await readCal(P))?.head === 'Tháng 1/2000' && !(await txt(P, '#ng-body')).includes('Không tải được'), `${J(rec.of(REPORT))} ${await hashOf(P)}`);
     } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
+    await done(P, tag, errors);
+}
+
+// ── Chart.js tải chậm: tiêu điểm về nút ◀ NGAY khi lịch vẽ xong, và không bị giành lại khi biểu đồ tải xong sau đó ──
+console.log('\n— Lịch: Chart.js tải chậm');
+{
+    const errors = [];
+    const tag = '[lịch: Chart.js tải chậm]';
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const holdChart = async (route) => { await gate; await route.continue(); };
+    const { page: P, rec } = await open(false, `${viewer}/bc#/ngay?m=2026-10`, { errors, before: (pg) => pg.route('**/chart.umd.js*', holdChart) });
+    try {
+        await settle(P);
+        const coChart = await P.evaluate(() => !!window.Chart);
+        await P.focus('#ng-cal [data-cal-nav="-1"]');
+        rec.clear();
+        await P.keyboard.press('Enter');
+        await P.waitForFunction(() => !document.querySelector('.bc-main .bc-skeleton')
+            && (document.getElementById('ng-ctx')?.textContent || '').replace(/\s+/g, ' ').includes('Tháng 9/2026 ·'), null, { timeout: 20000 });
+        const f1 = await P.evaluate(() => document.activeElement?.getAttribute('data-cal-nav') ?? document.activeElement?.tagName);
+        check(`${tag} Enter trên ◀ khi Chart.js chưa tải xong: tháng 9 hiện số, tiêu điểm về ◀ NGAY (không chờ biểu đồ) (${f1})`, !coChart && f1 === '-1'
+            && J(rec.of(REPORT)) === J([{ year: '2026', month: '9' }]), `${coChart} ${f1} ${J(rec.of(REPORT))}`);
+        await P.focus('#ng-q');
+        await P.keyboard.type('pho');
+        release();
+        await waitCharts(P);
+        await P.waitForTimeout(400);
+        const f2 = await P.evaluate(() => [document.activeElement?.id || document.activeElement?.tagName, document.getElementById('ng-q')?.value]);
+        check(`${tag} … rồi gõ "pho" vào ô tìm khách; Chart.js tải xong sau đó KHÔNG giành tiêu điểm về ◀ (${J(f2)})`, J(f2) === J(['ng-q', 'pho'])
+            && (await hashOf(P)) === '#/ngay?m=2026-09', `${J(f2)} ${await hashOf(P)}`);
+    } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
+    release();
     await done(P, tag, errors);
 }
 

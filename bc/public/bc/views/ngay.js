@@ -35,6 +35,8 @@ const P2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFra
 const state = { ym: null, k: '', day: null, q: '', anchor: null, d: null, orders: null };
 let seq = 0;      // lượt tải báo cáo mới nhất — đổi bộ lọc nhanh thì phản hồi cũ về sau không đè phản hồi mới
 let ordSeq = 0;   // lượt tải đơn hàng mới nhất
+let navFocus = null;   // { seq, from }: lượt tải mở từ nút ◀ ● ▶ đang giữ tiêu điểm → paintCalendar trả tiêu điểm về nút đó
+const DAY_SORT = { key: 'date', dir: 'desc' };   // bảng ngày mặc định: ngày mới nhất trước
 
 const dash = '<span class="bc-muted">—</span>';
 const money = (v) => `<span title="${fmtMoneyFull(v)}">${fmtMoney(v)}</span>`;
@@ -197,6 +199,14 @@ function paintCalendar(isCurrent) {
     const prev = el.querySelector('[data-cal-nav="-1"]'), next = el.querySelector('[data-cal-nav="1"]');
     if (prev) prev.disabled = state.ym <= MIN_YM;
     if (next) next.disabled = state.ym >= anchorYm();
+    // Lượt tải mở từ nút ◀ ● ▶ đang giữ tiêu điểm: trả tiêu điểm NGAY khi lịch của đúng lượt đó vẽ xong (không chờ biểu đồ)
+    // và chỉ khi tiêu điểm còn "mồ côi" (nút cũ đã bị thay) — không giành lại nếu người dùng đã đặt tiêu điểm chỗ khác.
+    if (navFocus && navFocus.seq === seq) {
+        const from = navFocus.from;
+        navFocus = null;
+        const a = document.activeElement;
+        if (!a || a === document.body) (el.querySelector(`[data-cal-nav="${from}"]:not([disabled])`) || el.querySelector('[data-cal-nav="0"]'))?.focus();
+    }
     // Nút ◀ ● ▶: tự xử lý (không đưa onNav cho lịch) vì lịch tính ● theo đồng hồ máy NGƯỜI XEM, còn màn này neo theo tháng
     // hiện tại của MÁY CHỦ. #ng-cal được dựng mới mỗi lượt vẽ thân màn nên chỉ gắn một lần cho mỗi phần tử.
     if (el.dataset.ngNav) return;
@@ -210,21 +220,17 @@ function paintCalendar(isCurrent) {
 }
 
 /** ◀ ▶ lùi / tới một tháng, ● về tháng hiện tại của máy chủ; không sang tháng chưa tới, không lùi quá MIN_YM. Thân màn dựng
- *  lại cả khối nên tiêu điểm bàn phím mất theo nút vừa bấm → trả tiêu điểm về đúng nút đó (hoặc ● nếu nút đó vừa bị khoá) để
- *  người dùng bàn phím bấm tiếp được. */
-async function navMonth(target, isCurrent, from) {
+ *  lại cả khối nên tiêu điểm bàn phím mất theo nút vừa bấm → ghi lại nút đó cho lượt tải sắp mở (seq + 1); paintCalendar trả
+ *  tiêu điểm về nút đó (hoặc ● nếu nút đó vừa bị khoá) để người dùng bàn phím bấm tiếp được. */
+function navMonth(target, isCurrent, from) {
     const anchor = anchorYm();
     if (target > anchor) target = anchor;
     if (target < MIN_YM) target = MIN_YM;
     if (target === state.ym) return;
-    const hadFocus = !!document.activeElement?.closest?.('#ng-cal [data-cal-nav]');
+    navFocus = document.activeElement?.closest?.('#ng-cal [data-cal-nav]') ? { seq: seq + 1, from } : null;
     state.ym = target;
     fill('ng-thang', monthOptions());
-    const my = seq + 1;   // lượt tải mà load() sắp mở
-    await load(isCurrent, false);
-    if (!hadFocus || my !== seq || !isCurrent()) return;   // đã có lượt tải mới hơn / sang màn khác → không giành tiêu điểm
-    const btn = document.querySelector(`#ng-cal [data-cal-nav="${from}"]:not([disabled])`) || document.querySelector('#ng-cal [data-cal-nav="0"]');
-    btn?.focus();
+    load(isCurrent, false);
 }
 
 // ─── Bảng kênh (luôn đủ mọi kênh, không theo bộ lọc) ─────────────────────────
@@ -243,7 +249,7 @@ function channelTable(d) {
 // ─── Chi tiết theo ngày: chỉ ngày đã qua, mới nhất trước; bấm ngày → khách + đơn hàng ─
 function dayRows(d) { return (d.days || []).filter((x) => !x.future).slice().reverse(); }
 
-function daysTable(d) {
+function daysTable(d, sort = DAY_SORT) {
     const rows = dayRows(d);
     const columns = [
         { key: 'date', label: 'Ngày', align: 'left', render: (r) => {
@@ -266,10 +272,22 @@ function daysTable(d) {
                 `<span class="ng-chip">${dot(k)}${escapeHtml(chLabel(k))} ${fmtMoney(v)}</span>`).join('')}</span>`;
         } });
     }
-    // Mở bằng link có ngày (hoặc sau ↻): bảng mở đúng trang chứa ngày đang chọn.
-    const at = rows.findIndex((r) => r.date === state.day);
-    return dataTable({ rows, columns, sortKey: 'date', sortDir: 'desc', page: at > 0 ? Math.floor(at / PAGE) : 0,
+    // Mở bằng link có ngày (hoặc sau ↻, hoặc chọn trên lịch một ngày ở trang khác): bảng mở đúng trang chứa ngày đang chọn
+    // theo đúng thứ tự đang sắp — cùng cách so của components/data-table.js (chuỗi so theo 'vi', số trừ nhau, thiếu = −∞).
+    const k = sort.dir === 'asc' ? 1 : -1;
+    const val = (r) => r[sort.key] ?? -Infinity;
+    const at = rows.slice().sort((a, b) => {
+        const x = val(a), y = val(b);
+        return typeof x === 'string' || typeof y === 'string' ? String(x).localeCompare(String(y), 'vi') * k : (x - y) * k;
+    }).findIndex((r) => r.date === state.day);
+    return dataTable({ rows, columns, sortKey: sort.key, sortDir: sort.dir, page: at > 0 ? Math.floor(at / PAGE) : 0,
         emptyMessage: 'Chưa có ngày nào trong kỳ' });
+}
+
+/** Cách sắp người xem đang chọn ở bảng ngày (đọc từ tiêu đề do components/data-table.js vẽ: cột .bc-sorted + ▲ / ▼). */
+function daySort() {
+    const th = document.querySelector('#ng-days-table th.bc-sorted[data-key]');
+    return th ? { key: th.dataset.key, dir: th.querySelector('.bc-sort-ico')?.textContent === '▲' ? 'asc' : 'desc' } : DAY_SORT;
 }
 
 /** Tô ngày đang chọn TẠI CHỖ ở bảng ngày và trên lịch (không vẽ lại bảng → giữ nguyên trang đang xem); nền dòng do CSS
@@ -390,8 +408,14 @@ function pickDay(day, isCurrent) {
     state.day = state.day === day ? null : day;
     state.orders = null;
     syncUrl();
-    // Chọn trên lịch một ngày không nằm ở trang bảng ngày đang xem → vẽ lại bảng ngày ở trang có ngày đó (để dòng được tô).
-    if (state.day && state.d && !document.querySelector(`#ng-days [data-ng-day="${state.day}"]`)) fill('ng-days-table', daysTable(state.d));
+    // Chọn trên lịch một ngày không nằm ở trang bảng ngày đang xem → vẽ lại bảng ngày ở trang có ngày đó (để dòng được tô),
+    // giữ nguyên cách sắp người xem đã chọn và chỗ cuộn ngang của bảng.
+    if (state.day && state.d && !document.querySelector(`#ng-days [data-ng-day="${state.day}"]`)) {
+        const left = document.querySelector('#ng-days-table .bc-table-scroll')?.scrollLeft || 0;
+        fill('ng-days-table', daysTable(state.d, daySort()));
+        const sc = document.querySelector('#ng-days-table .bc-table-scroll');
+        if (sc) sc.scrollLeft = left;
+    }
     markSelectedDay();
     renderCust();
     if (state.day) document.getElementById('ng-cust')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -547,10 +571,11 @@ export async function render({ container, query, isCurrent = () => true }) {
     charts.destroy();
     const q = query || {};
     const day = validDay(q.d);
-    // Link cũ #/ngay?m=2026-10 vẫn mở đúng tháng; k / d sai → bỏ qua; chỉ có d → mở tháng của ngày đó.
-    state.ym = validYm(q.m) || (day ? day.slice(0, 7) : null);
+    // Link cũ #/ngay?m=2026-10 vẫn mở đúng tháng; k / d sai → bỏ qua; chỉ có d → mở tháng của ngày đó (d ngoài 2000–2100 coi
+    // như sai, như m: không gửi tháng máy chủ không nhận).
+    state.ym = validYm(q.m) || (day ? validYm(day.slice(0, 7)) : null);
     state.k = CHANNELS.some(([k]) => k && k === q.k) ? q.k : '';
-    state.day = day && day.startsWith(state.ym) ? day : null;
+    state.day = day && state.ym && day.startsWith(state.ym) ? day : null;
     state.q = '';
     state.d = null;
     state.orders = null;
@@ -569,8 +594,8 @@ export async function render({ container, query, isCurrent = () => true }) {
     const body = document.getElementById('ng-body');
     document.getElementById('ng-thang').addEventListener('change', (e) => { state.ym = validYm(e.target.value) || state.ym; load(isCurrent, false); });
     document.getElementById('ng-kenh').addEventListener('change', (e) => { state.k = e.target.value; load(isCurrent, true); });
-    // Gắn MỘT lần lên #ng-body (sống suốt lượt dựng màn): bấm ngày ở bảng, "× Xem cả tháng", gõ tìm khách (ô lịch và nút
-    // ◀ ● ▶ do components/calendar.js tự bắt trên #ng-cal).
+    // Gắn MỘT lần lên #ng-body (sống suốt lượt dựng màn): bấm ngày ở bảng, "× Xem cả tháng", gõ tìm khách (ô lịch do
+    // components/calendar.js bắt trên #ng-cal; nút ◀ ● ▶ do paintCalendar tự bắt).
     body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-ng-day]');
         if (b) { pickDay(b.getAttribute('data-ng-day'), isCurrent); return; }
