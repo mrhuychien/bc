@@ -67,10 +67,13 @@ Khối, từ trên xuống:
    qua ghi số ngày có bán).
 3. Dòng **ngày bán cao nhất** + số hoá đơn bán, số khách mua (khách chỉ có hoá đơn trả không tính), số ngày có bán.
 4. **Lịch doanh số** (của bc): lịch tháng thứ Hai đầu tuần, mỗi ô có ngày dương, ngày âm và **bán ra của ngày** (theo ô
-   Kênh; ngày chỉ có hoá đơn trả ghi 0). Ô tím đậm = ngày đạt từ 70% ngày bán cao nhất tháng; rê chuột thấy bán ra, trả về,
-   thực bán, số hoá đơn. Ô có số bấm được — chọn ngày y như bấm ở bảng ngày (bấm lại để bỏ chọn); ngày chưa tới và ngày
-   không có hoá đơn là ô trơn. Nút ◀ ▶ lùi / tới một tháng, ● về tháng hiện tại **của máy chủ**; đang ở tháng hiện tại thì
-   ▶ khoá (không sang tháng chưa tới). Trên điện thoại đơn vị (tr / tỷ) xuống dòng dưới số để số không bị cắt.
+   Kênh; ngày chỉ có hoá đơn trả, hoặc chỉ có hoá đơn 0 đ, ghi 0). Ô tím đậm = ngày đạt từ 70% ngày bán cao nhất trong các
+   ngày đã qua; rê chuột thấy bán ra, trả về, thực bán, số hoá đơn. Ô có số bấm được — chọn ngày y như bấm ở bảng ngày (bấm
+   lại để bỏ chọn; bảng ngày tự lật tới trang có ngày đó); ngày chưa tới và ngày không có hoá đơn là ô trơn (vẫn được viền
+   khi đang chọn ngày đó ở bảng ngày). Vòng "hôm nay" theo ngày **của máy chủ**. Nút ◀ ▶ lùi / tới một tháng, ● về tháng
+   hiện tại **của máy chủ**; ▶ khoá ở tháng hiện tại (không sang tháng chưa tới), ◀ khoá ở 1/2000 (máy chủ không nhận năm
+   trước 2000); bấm bằng bàn phím thì tiêu điểm ở lại nút vừa bấm. Trên điện thoại đơn vị (tr / tỷ) xuống dòng dưới số để
+   số không bị cắt (tab mở trước deploy cần F5 mới có kiểu chữ này).
 5. **Bán ra theo ngày — phân tách kênh**: cột chồng từng ngày theo kênh và bảng kênh (bán ra, trả về, thực bán, tỷ trọng).
    Khối này **luôn đủ mọi kênh**, không theo ô Kênh — để còn so được tỷ trọng. Rê vào một ngày thấy từng kênh có số và
    "Tổng bán ra"; ngày không bán thì không hiện ô chú thích.
@@ -706,7 +709,7 @@ bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kên
 120, hạn dùng 88, kiểm kê 73, nhập TP 135, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 111 (+ 115 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 14; **Báo cáo sản xuất** 163
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 106
-(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 915 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng);
+(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 995 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, payload biên của lịch, tháng 1/2000);
 giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 7. **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 58, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 274, luật

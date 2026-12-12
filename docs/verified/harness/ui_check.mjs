@@ -232,7 +232,7 @@ SCEN['/ngay'] = async (page) => {
     check(`Theo ngày: lịch tháng (${calDays} ô ngày, ${calHas} ô có số) + đủ khối của tab Theo ngày (kd) + thẻ Chi tiết đơn hàng; không còn thẻ Tổng tháng / biểu đồ đường của màn cũ`,
         ['Lịch doanh số', 'Bán ra theo ngày — phân tách kênh', 'Luỹ kế thực bán — tháng này vs', 'Chi tiết theo ngày', 'Khách hàng — cả tháng', 'Chi tiết đơn hàng',
             'Bấm một ngày trên lịch hoặc ở bảng Chi tiết theo ngày để xem đơn hàng'].every((x) => t.includes(x)) && calDays === d.days.length
-        && calHas === d.days.filter((r) => !r.future && (r.sales || r.returns)).length && calHas > 0
+        && calHas === d.days.filter((r) => !r.future && (r.sales || r.returns || r.orders || r.return_orders)).length && calHas > 0
         && !(await page.$('#ng-month-kpi, #ng-day-kpi, #ng-line')), t.slice(0, 300));
     const past = d.days.filter((r) => !r.future).length;
     const rows = await page.$$eval('#ng-days-table tbody tr', (e) => e.length);
