@@ -36,7 +36,6 @@ const state = { ym: null, k: '', day: null, q: '', anchor: null, d: null, orders
 let seq = 0;      // lượt tải báo cáo mới nhất — đổi bộ lọc nhanh thì phản hồi cũ về sau không đè phản hồi mới
 let ordSeq = 0;   // lượt tải đơn hàng mới nhất
 let navFocus = null;   // { seq, from }: lượt tải mở từ nút ◀ ● ▶ đang giữ tiêu điểm → paintCalendar trả tiêu điểm về nút đó
-const DAY_SORT = { key: 'date', dir: 'desc' };   // bảng ngày mặc định: ngày mới nhất trước
 
 const dash = '<span class="bc-muted">—</span>';
 const money = (v) => `<span title="${fmtMoneyFull(v)}">${fmtMoney(v)}</span>`;
@@ -249,7 +248,7 @@ function channelTable(d) {
 // ─── Chi tiết theo ngày: chỉ ngày đã qua, mới nhất trước; bấm ngày → khách + đơn hàng ─
 function dayRows(d) { return (d.days || []).filter((x) => !x.future).slice().reverse(); }
 
-function daysTable(d, sort = DAY_SORT) {
+function daysTable(d) {
     const rows = dayRows(d);
     const columns = [
         { key: 'date', label: 'Ngày', align: 'left', render: (r) => {
@@ -272,22 +271,25 @@ function daysTable(d, sort = DAY_SORT) {
                 `<span class="ng-chip">${dot(k)}${escapeHtml(chLabel(k))} ${fmtMoney(v)}</span>`).join('')}</span>`;
         } });
     }
-    // Mở bằng link có ngày (hoặc sau ↻, hoặc chọn trên lịch một ngày ở trang khác): bảng mở đúng trang chứa ngày đang chọn
-    // theo đúng thứ tự đang sắp — cùng cách so của components/data-table.js (chuỗi so theo 'vi', số trừ nhau, thiếu = −∞).
-    const k = sort.dir === 'asc' ? 1 : -1;
-    const val = (r) => r[sort.key] ?? -Infinity;
-    const at = rows.slice().sort((a, b) => {
-        const x = val(a), y = val(b);
-        return typeof x === 'string' || typeof y === 'string' ? String(x).localeCompare(String(y), 'vi') * k : (x - y) * k;
-    }).findIndex((r) => r.date === state.day);
-    return dataTable({ rows, columns, sortKey: sort.key, sortDir: sort.dir, page: at > 0 ? Math.floor(at / PAGE) : 0,
+    // Mở bằng link có ngày (hoặc sau ↻): bảng mở đúng trang chứa ngày đang chọn.
+    const at = rows.findIndex((r) => r.date === state.day);
+    return dataTable({ rows, columns, sortKey: 'date', sortDir: 'desc', page: at > 0 ? Math.floor(at / PAGE) : 0,
         emptyMessage: 'Chưa có ngày nào trong kỳ' });
 }
 
-/** Cách sắp người xem đang chọn ở bảng ngày (đọc từ tiêu đề do components/data-table.js vẽ: cột .bc-sorted + ▲ / ▼). */
-function daySort() {
-    const th = document.querySelector('#ng-days-table th.bc-sorted[data-key]');
-    return th ? { key: th.dataset.key, dir: th.querySelector('.bc-sort-ico')?.textContent === '▲' ? 'asc' : 'desc' } : DAY_SORT;
+/** Ngày chọn trên lịch không nằm ở trang bảng ngày đang xem → lật bảng tới trang có ngày đó bằng chính nút trang của
+ *  components/data-table.js (về trang 1 rồi "Sau ›" tới khi thấy): giữ nguyên thứ tự đang hiện — cách sắp người xem đã chọn,
+ *  kể cả thứ tự các dòng bằng nhau — và chỗ cuộn ngang của bảng (nút trang của bảng đưa cuộn ngang về đầu). */
+function showDayRow(day) {
+    const root = document.getElementById('ng-days-table');
+    const has = () => !!root.querySelector(`[data-ng-day="${day}"]`);
+    if (!root || has()) return;
+    const left = root.querySelector('.bc-table-scroll')?.scrollLeft || 0;
+    const btn = (dir) => root.querySelector(`.bc-pager-btn[data-dir="${dir}"]:not([disabled])`);
+    for (let i = 0, b; i < 50 && (b = btn(-1)); i++) b.click();
+    for (let i = 0, b; i < 50 && !has() && (b = btn(1)); i++) b.click();
+    const sc = root.querySelector('.bc-table-scroll');
+    if (sc) sc.scrollLeft = left;
 }
 
 /** Tô ngày đang chọn TẠI CHỖ ở bảng ngày và trên lịch (không vẽ lại bảng → giữ nguyên trang đang xem); nền dòng do CSS
@@ -405,19 +407,17 @@ async function showOrders(isCurrent) {
 /** Bấm một ngày trên lịch / ở bảng ngày (bấm lại = bỏ chọn): tô ô + dòng tại chỗ, bảng khách theo ngày, thẻ đơn hàng tải
  *  đơn của ngày. */
 function pickDay(day, isCurrent) {
+    // "× Xem cả tháng" nằm trong tiêu đề thẻ khách, bị vẽ lại → bấm bằng bàn phím thì tiêu điểm rơi về đầu trang.
+    const clearing = !!document.activeElement?.closest?.('[data-ng-clear]');
     state.day = state.day === day ? null : day;
     state.orders = null;
     syncUrl();
-    // Chọn trên lịch một ngày không nằm ở trang bảng ngày đang xem → vẽ lại bảng ngày ở trang có ngày đó (để dòng được tô),
-    // giữ nguyên cách sắp người xem đã chọn và chỗ cuộn ngang của bảng.
-    if (state.day && state.d && !document.querySelector(`#ng-days [data-ng-day="${state.day}"]`)) {
-        const left = document.querySelector('#ng-days-table .bc-table-scroll')?.scrollLeft || 0;
-        fill('ng-days-table', daysTable(state.d, daySort()));
-        const sc = document.querySelector('#ng-days-table .bc-table-scroll');
-        if (sc) sc.scrollLeft = left;
-    }
+    if (state.day) showDayRow(state.day);   // để dòng của ngày được tô
     markSelectedDay();
     renderCust();
+    // … đặt tiêu điểm lên tiêu đề thẻ (không lên ô tìm: điện thoại sẽ bật bàn phím), Tab tiếp là tới ô tìm khách.
+    const title = clearing && document.getElementById('ng-cust-title');
+    if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
     if (state.day) document.getElementById('ng-cust')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return showOrders(isCurrent);
 }

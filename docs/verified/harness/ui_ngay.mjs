@@ -652,6 +652,27 @@ async function scenario(page, base, mobile, role) {
     await page.click('#ng-days-table th[data-key="date"]');
     check(`${tag} … bấm tiêu đề "Ngày" → bảng về ngày giảm dần, trang 1/3, dòng đầu 27/10`, (await pager(page, '#ng-days-table')) === 'Trang 1/3 · 27 dòng'
         && (await page.$eval('#ng-days-table [data-ng-day]', (b) => b.getAttribute('data-ng-day'))) === '2026-10-27', await pager(page, '#ng-days-table'));
+    // Sắp "Bán ra" rồi "Trả về" (đa số ngày trả về 0 → các dòng bằng nhau giữ thứ tự "Bán ra" như data-table sắp tại chỗ): chọn
+    // trên lịch một ngày ở trang khác → trang đích hiện đúng thứ tự người xem đang thấy, không xếp lại các dòng bằng nhau theo ngày
+    await page.click('#ng-days-table th[data-key="sales"]');
+    await page.click('#ng-days-table th[data-key="returns"]');
+    const ngayGiam = d.days.filter((r) => !r.future).reverse();
+    const chuoi = ngayGiam.slice().sort((a, b) => b.sales - a.sales).sort((a, b) => b.returns - a.returns);   // thứ tự người xem đang thấy
+    const xepLai = ngayGiam.slice().sort((a, b) => b.returns - a.returns);                                    // nếu dựng lại bảng từ ngày giảm dần
+    const iT = chuoi.map((r, i) => ((r.sales || r.returns || r.orders || r.return_orders) && i >= 10 ? i : -1)).filter((i) => i >= 0).pop();
+    const dich = chuoi[iT], pT = Math.floor(iT / 10);
+    const trang1 = await page.$$eval('#ng-days-table [data-ng-day]', (bs) => bs.map((b) => b.getAttribute('data-ng-day')));
+    await page.click(`#ng-cal [data-cal-date="${dich.date}"]`);
+    await ordersIdle(page);
+    const trangT = await page.$$eval('#ng-days-table [data-ng-day]', (bs) => bs.map((b) => b.getAttribute('data-ng-day')));
+    const muon = chuoi.slice(pT * 10, pT * 10 + 10).map((r) => r.date);
+    check(`${tag} lịch: bảng sắp "Bán ra" rồi "Trả về", bấm ô ${dm(dich.date)} (trang ${pT + 1}) → trang ${pT + 1} giữ đúng thứ tự đang thấy (các ngày trả về 0 vẫn theo "Bán ra", không bị xếp lại theo ngày)`,
+        J(trang1) === J(chuoi.slice(0, 10).map((r) => r.date)) && J(trangT) === J(muon) && J(muon) !== J(xepLai.slice(pT * 10, pT * 10 + 10).map((r) => r.date))
+        && (await pager(page, '#ng-days-table')) === `Trang ${pT + 1}/3 · 27 dòng` && J(await onDays(page)) === J([`${dich.date}:true`]),
+        `${dich.date} ${J(trang1)} ${J(trangT)} ${J(muon)} ${await pager(page, '#ng-days-table')}`);
+    await page.click('#ng-cust [data-ng-clear]');
+    await ordersIdle(page);
+    await page.click('#ng-days-table th[data-key="date"]');
 
     // ── Tìm khách không dấu (tên + mã) ──
     for (const [q, want] of [['pho', ['NPP Phố Hiến', 'Du lịch Phố Cổ', 'NPP Hải Phòng']], ['DONG', ['NPP Đông Đô', TEN_MOI, 'Co.op Mart Hà Đông']],
@@ -915,6 +936,19 @@ async function scenario(page, base, mobile, role) {
         focCal === '2026-10-20' && J(sauEnter) === J([J(['2026-10-20:true']), '#/ngay?m=2026-10&d=2026-10-20', J([{ date: '2026-10-20' }])])
         && !(await onCal(page)).length && (await hashOf(page)) === '#/ngay?m=2026-10' && rec.of(ORDERS).length === 1 && await ordersEmpty(page),
         `tiêu điểm ${focCal} | ${J(sauEnter)} | ${J(await onCal(page))} ${await hashOf(page)}`);
+    // Bàn phím trên "× Xem cả tháng": nút nằm trong tiêu đề thẻ khách và bị vẽ lại → tiêu điểm sang tiêu đề thẻ (không rơi về
+    // đầu trang, không sang ô tìm), Tab tiếp tới ô tìm khách
+    await pick(page, '2026-10-27');
+    await page.focus('#ng-cust [data-ng-clear]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('#ng-cust [data-ng-clear]'), null, { timeout: 4000 }).catch(() => {});
+    await ordersIdle(page);
+    const fx = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+    await page.keyboard.press('Tab');
+    const fx2 = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+    check(`${tag} bàn phím: Enter trên "× Xem cả tháng" → bỏ chọn (URL bỏ d), tiêu điểm sang tiêu đề thẻ khách (${fx}), Tab tiếp tới ô tìm khách (${fx2})`,
+        fx === 'ng-cust-title' && fx2 === 'ng-q' && (await hashOf(page)) === '#/ngay?m=2026-10' && !(await onDays(page)).length && await ordersEmpty(page),
+        `${fx} ${fx2} ${await hashOf(page)}`);
 }
 
 // ─── Chạy ────────────────────────────────────────────────────────────────────
