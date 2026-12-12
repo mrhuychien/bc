@@ -1007,12 +1007,12 @@ async function ctxOf(mobile, width = 390) {
     return ctx;
 }
 /** Mở một URL của màn ở trang MỚI (tải cả trang, không phải đổi hash). */
-async function open(mobile, url, { errors = null, before = null } = {}) {
+async function open(mobile, url, { errors = null, before = null, waitUntil = 'load' } = {}) {
     const page = await (await ctxOf(mobile)).newPage();
     if (errors) watch(page, errors);
     const rec = record(page);
     if (before) await before(page);
-    await page.goto(url);
+    await page.goto(url, { waitUntil });
     return { page, rec };
 }
 const done = async (page, tag, errors) => {
@@ -1279,7 +1279,9 @@ console.log('\n— Lịch: Chart.js tải chậm');
     let release;
     const gate = new Promise((r) => { release = r; });
     const holdChart = async (route) => { await gate; await route.continue(); };
-    const { page: P, rec } = await open(false, `${viewer}/bc#/ngay?m=2026-10`, { errors, before: (pg) => pg.route('**/chart.umd.js*', holdChart) });
+    // Chart.js chèn động: màn vẽ xong trước sự kiện "load" thì "load" phải chờ chính tệp đang bị giữ → chỉ chờ DOMContentLoaded
+    const { page: P, rec } = await open(false, `${viewer}/bc#/ngay?m=2026-10`, { errors, waitUntil: 'domcontentloaded',
+        before: (pg) => pg.route('**/chart.umd.js*', holdChart) });
     try {
         await settle(P);
         const coChart = await P.evaluate(() => !!window.Chart);
