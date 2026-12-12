@@ -775,6 +775,14 @@ a.sh-now-tile:hover { box-shadow: var(--bc-shadow-md); }
 .ng-best { font-size: .86rem; color: var(--bc-text-2); margin: .75rem 0 .9rem; }
 .ng-best b { color: var(--bc-text); }
 .ng-card { scroll-margin-top: calc(var(--bc-header-h) + 10px); }
+/* Lịch tháng của màn Theo ngày: ▶ khoá ở tháng hiện tại (không sang tháng chưa tới) */
+.ng-cal .bc-cal-btn:disabled { opacity: .35; cursor: default; }
+.ng-cal-note { margin-top: .55rem; }
+/* Số trong ô không bị cắt "…": ô hẹp thì đơn vị (tr / tỷ) xuống dòng dưới số */
+.ng-cal .bc-cal-val { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.12; }
+.ng-cal .ng-cal-u { font-size: .82em; font-weight: 700; }
+@media (max-width: 480px) { .ng-cal .bc-cal-cell { padding: 3px; } .ng-cal .bc-cal-val { font-size: .7rem; } .ng-cal .ng-cal-u { display: block; } }
+@media (max-width: 380px) { .ng-cal .bc-cal-cell { padding: 3px 2px; } .ng-cal .bc-cal-lunar { font-size: .5rem; } }
 .ng-hint { margin: -.35rem 0 .6rem; }
 .ng-sum { font-size: .82rem; color: var(--bc-text-2); margin-bottom: .6rem; }
 .ng-sum:empty { display: none; }

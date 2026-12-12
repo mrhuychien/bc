@@ -1,12 +1,13 @@
-// Kiểm màn #/ngay (Kinh doanh › Theo ngày — cùng số và cùng khối với tab "Theo ngày" của app kd, giữ thẻ "Chi tiết đơn
-// hàng" của bc) thật: import map + view thật + bc.api.kd.get_daily_report / get_orders thật trên MariaDB (seed_ui_ngay.py).
+// Kiểm màn #/ngay (Kinh doanh › Theo ngày — cùng số và cùng khối với tab "Theo ngày" của app kd, giữ lịch tháng và thẻ
+// "Chi tiết đơn hàng" của bc) thật: import map + view thật + bc.api.kd.get_daily_report / get_orders thật trên MariaDB (seed_ui_ngay.py).
 // Hai server cùng DB: vai người xem (BC Viewer) và vai quản trị.
 // node ui_ngay.mjs <viewerBase> <adminBase>
 //   Mỗi vai × desktop 1366px + điện thoại 390px: mọi số trên màn = payload API (định dạng bằng lib/format.js thật) — dòng
-//   ngữ cảnh, 4 ô số, dòng 🏆, bảng kênh, bảng ngày MỌI trang, bảng khách cả tháng + theo ngày, đơn hàng của ngày; dữ liệu
+//   ngữ cảnh, 4 ô số, dòng 🏆, LỊCH THÁNG (mọi ô: ngày dương + âm, bán ra của ngày, ô đậm; bấm ô / bàn phím = chọn ngày;
+//   nút ◀ ● ▶ đổi tháng theo tháng của máy chủ), bảng kênh, bảng ngày MỌI trang, bảng khách cả tháng + theo ngày, đơn hàng của ngày; dữ liệu
 //   hai biểu đồ = API; đổi tháng / kênh gửi đúng tham số + đồng bộ URL; bấm ngày → khách + đơn hàng, bấm lại / "× Xem cả
 //   tháng"; tìm không dấu; lọc kênh → ẩn cột "Theo kênh", đơn hàng chỉ còn kênh đó; đổi tháng bỏ chọn ngày; ↻ gửi refresh=1
-//   cho cả báo cáo lẫn đơn hàng; tháng trống; tên khách có HTML hiện thành chữ; không còn phần tử màn cũ; dấu build; không
+//   cho cả báo cáo lẫn đơn hàng; tháng trống; tên khách có HTML hiện thành chữ; không còn các khối khác của màn cũ; dấu build; không
 //   lỗi JS / HTTP; không cuộn ngang; ô chú thích (tooltip) thật của hai biểu đồ, trục Y luỹ kế không lặp nhãn; tên rất dài
 //   trên hoá đơn xuống dòng trong thẻ đơn hàng; ô tìm và bảng khách cùng một bộ lọc sau khi đổi kênh; đổi kênh không tải lại
 //   đơn hàng; chọn / bỏ chọn ngày bằng bàn phím.
@@ -154,6 +155,15 @@ function installExpect() {
         const iCum = Math.min(m.days_passed, d.cum.prev.length) - 1;
         x.tipCum = { i: iCum, title: [`Ngày ${d.days[iCum].day}`], body: [`${x.cum[0].label}: ${M(d.cum.cur[iCum])}`, `${x.cum[1].label}: ${M(d.cum.prev[iCum])}`], footer: [] };
         x.cumMin = Math.min(0, ...d.cum.cur.filter((v) => !nul(v)), ...d.cum.prev);
+        // Lịch tháng: ô có số = ngày đã qua có bán / có trả, số = BÁN RA, ô đậm = ≥ 70% ngày cao nhất; âm lịch theo lib/lunar.js thật
+        const lun = await import('/assets/bc/bc/lib/lunar.js');
+        const qua = d.days.filter((r) => !r.future);
+        const mx = Math.max(0, ...qua.map((r) => r.sales || 0));
+        x.cal = { title: `Lịch doanh số${m.channel ? ` — kênh ${lab[m.channel]}` : ''}`, head: `Tháng ${m.month}/${m.year}`, lead: d.days[0].weekday,
+            all: d.days.map((r) => ({ day: String(r.day), lunar: lun.lunarLabel(r.day, m.month, m.year, r.day === 1) })),
+            cells: qua.filter((r) => r.sales || r.returns).map((r) => ({ date: r.date, val: M(r.sales), hot: mx > 0 && r.sales >= 0.7 * mx,
+                title: `Bán ra ${f.fmtMoneyFull(r.sales)} · Trả về ${f.fmtMoneyFull(r.returns)} · Thực bán ${f.fmtMoneyFull(r.net)} · ${N(r.orders)} HĐ bán`
+                    + `${r.return_orders ? ` · ${N(r.return_orders)} HĐ trả` : ''}` })) };
         return x;
     };
     window.__ngo = async (rows, label) => {
@@ -253,6 +263,57 @@ const readTip = (page, id, idx) => page.evaluate(([cid, i]) => {
 }, [id, idx]);
 
 /** Lật bảng ngày tới trang có nút của ngày đó. */
+/** Lịch tháng trên màn: tiêu đề thẻ, tháng, thứ, số ô trống đầu tháng, mọi ô ngày (dương + âm), ô có số (bấm được), ô
+ *  đang chọn, nút ◀ ● ▶. Chưa có lịch → null. */
+const readCal = (page) => page.evaluate(() => {
+    const root = document.getElementById('ng-cal');
+    if (!root || !root.querySelector('.bc-cal-grid')) return null;
+    const sq = (s) => (s || '').replace(/\s+/g, ' ').trim();
+    const kids = [...root.querySelectorAll('.bc-cal-grid > *')];
+    const cells = kids.filter((k) => k.classList.contains('bc-cal-cell'));
+    const days = cells.filter((c) => !c.classList.contains('bc-empty-cell'));
+    const has = days.filter((c) => c.hasAttribute('data-cal-date'));
+    const inside = (c) => {   // số nằm trọn trong ô, không bị cắt "…"
+        const v = c.querySelector('.bc-cal-val'), r = document.createRange();
+        r.selectNodeContents(v);
+        const a = r.getBoundingClientRect(), b = c.getBoundingClientRect();
+        return a.width > 0 && a.left >= b.left && a.right <= b.right + 0.5 && a.bottom <= b.bottom + 0.5 && v.scrollWidth <= v.clientWidth + 1;
+    };
+    const on = days.filter((c) => c.classList.contains('bc-selected'));
+    return {
+        title: sq(document.querySelector('#ng-cal-card .bc-card-title')?.textContent), note: sq(document.querySelector('#ng-cal-card .ng-cal-note')?.textContent),
+        head: sq(root.querySelector('.bc-cal-title')?.textContent), dows: kids.filter((k) => k.classList.contains('bc-cal-dow')).map((k) => sq(k.textContent)),
+        lead: cells.findIndex((c) => !c.classList.contains('bc-empty-cell')),
+        all: days.map((c) => ({ day: sq(c.querySelector('.bc-cal-day')?.textContent), lunar: sq(c.querySelector('.bc-cal-lunar')?.textContent) })),
+        cells: has.map((c) => ({ date: c.getAttribute('data-cal-date'), val: sq(c.querySelector('.bc-cal-val')?.textContent), hot: c.classList.contains('bc-hot'),
+            title: c.getAttribute('title') || '' })),
+        tags: [...new Set(has.map((c) => `${c.tagName}:${c.getAttribute('type')}`))],
+        plain: days.filter((c) => !c.hasAttribute('data-cal-date')).map((c) => c.tagName + (c.querySelector('.bc-cal-val') ? '+số' : '')),
+        cut: has.filter((c) => !inside(c)).map((c) => c.getAttribute('data-cal-date')),
+        hotBg: has.filter((c) => c.classList.contains('bc-hot')).every((c) => getComputedStyle(c).backgroundImage.includes('gradient')),
+        sel: on.map((c) => `${c.getAttribute('data-cal-date')}:${c.getAttribute('aria-pressed')}`),
+        selLine: on.map((c) => `${getComputedStyle(c).outlineStyle} ${getComputedStyle(c).outlineColor}`),
+        pressed: has.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.getAttribute('data-cal-date')),
+        nav: [...root.querySelectorAll('[data-cal-nav]')].map((b) => `${b.getAttribute('data-cal-nav')}:${b.disabled}`),
+        unit: [...new Set([...root.querySelectorAll('.ng-cal-u')].map((u) => getComputedStyle(u).display))],
+    };
+});
+const onCal = async (page) => (await readCal(page))?.sel || [];
+/** Lịch = API: khung lịch (tháng, thứ, ô trống, ngày dương + âm của mọi ô) và các ô có số. */
+async function calChecks(page, d, x, tag) {
+    const c = await readCal(page);
+    const m = d.meta, w = x.cal;
+    check(`${tag} lịch "${w.title}": ${w.head}, thứ Hai đầu tuần, ${w.lead} ô trống trước ngày 1, đủ ${m.days_total} ô ngày — ngày dương + ngày âm mọi ô đúng (ngày 1 ghi "${w.all[0].lunar}")`,
+        !!c && c.title === w.title && c.head === w.head && J(c.dows) === J(['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']) && c.lead === w.lead
+        && c.all.length === m.days_total && !diff(c.all, w.all), c ? `${c.title} | ${c.head} | ${J(c.dows)} | ${c.lead} | ${diff(c.all, w.all)}` : 'không có lịch');
+    if (!c) return null;
+    check(`${tag} lịch: ${w.cells.length} ô có số = API (số trong ô = BÁN RA của ngày; ${w.cells.filter((r) => r.hot).length} ô tím đậm = ngày ≥ 70% ngày cao nhất; chú thích khi rê chuột)`,
+        !diff(c.cells, w.cells) && c.hotBg, diff(c.cells, w.cells));
+    check(`${tag} lịch: chỉ ô có số là nút bấm; ${c.plain.length} ô còn lại (ngày chưa tới / không hoá đơn) là ô trơn không số; số không ô nào bị cắt`,
+        (w.cells.length ? J(c.tags) === J(['BUTTON:button']) : !c.tags.length) && c.plain.every((t) => t === 'DIV') && c.plain.length === m.days_total - w.cells.length
+        && !c.cut.length, `${J(c.tags)} ${J([...new Set(c.plain)])} bị cắt: ${J(c.cut)}`);
+    return c;
+}
 async function showDay(page, date) {
     if (await page.$(`#ng-days-table [data-ng-day="${date}"]`)) return true;
     await firstPage(page, '#ng-days-table');
@@ -328,9 +389,10 @@ async function reportChecks(page, d, tag) {
     check(`${tag} trục Y luỹ kế: nhãn không lặp, bắt đầu từ 0, không nhãn âm khi luỹ kế không âm (${yt[0]} … ${yt[yt.length - 1]})`, yt.length >= 2
         && new Set(yt).size === yt.length && (x.cumMin < 0 || (yt[0] === '0' && !yt.some((l) => /^[-−]/.test(l)))), J(yt));
     const titles = await page.$$eval('#ng-body .bc-card-title', (e) => e.map((n) => n.textContent.replace(/\s+/g, ' ').trim()));
-    check(`${tag} thứ tự khối như tab Theo ngày của kd + thẻ đơn hàng của bc`, titles.length === 5 && titles[0] === 'Bán ra theo ngày — phân tách kênh'
-        && titles[1] === `Luỹ kế thực bán — tháng này vs ${m.prev_label}` && titles[2] === 'Chi tiết theo ngày' && titles[3].startsWith('Khách hàng')
-        && titles[4].startsWith('Chi tiết đơn hàng'), J(titles));
+    check(`${tag} thứ tự khối: lịch của bc, rồi các khối như tab Theo ngày của kd, cuối là thẻ đơn hàng của bc`, titles.length === 6 && titles[0] === x.cal.title
+        && titles[1] === 'Bán ra theo ngày — phân tách kênh' && titles[2] === `Luỹ kế thực bán — tháng này vs ${m.prev_label}` && titles[3] === 'Chi tiết theo ngày'
+        && titles[4].startsWith('Khách hàng') && titles[5].startsWith('Chi tiết đơn hàng'), J(titles));
+    await calChecks(page, d, x, tag);
     return x;
 }
 
@@ -378,7 +440,7 @@ async function orderChecks(page, base, d, date, k, tag) {
 }
 
 async function ordersEmpty(page) {
-    return (await txt(page, '#ng-orders-title')) === 'Chi tiết đơn hàng' && (await txt(page, '#ng-orders-body')).includes('Bấm một ngày ở bảng Chi tiết theo ngày để xem đơn hàng')
+    return (await txt(page, '#ng-orders-title')) === 'Chi tiết đơn hàng' && (await txt(page, '#ng-orders-body')).includes('Bấm một ngày trên lịch hoặc ở bảng Chi tiết theo ngày để xem đơn hàng')
         && !(await page.$('#ng-orders-body table'));
 }
 const noXss = (page) => page.evaluate(() => window.__xss === undefined && !document.querySelector('.bc-main img[src="x"]'));
@@ -411,7 +473,7 @@ async function scenario(page, base, mobile, role) {
         banner === 'Doanh số theo ngày Bán ra · trả về · thực bán từng ngày — theo kênh & khách hàng' && (await page.title()).startsWith('Theo ngày')
         && squash(await page.$eval('#bc-sidebar a[data-route="/ngay"]', (e) => e.textContent).catch(() => '')) === 'Theo ngày', banner);
     const build = await page.evaluate(() => window.BC?.build);
-    check(`${tag} dấu build shell = www/bc.py = bc-p11-r1`, SHELL_BUILD === 'bc-p11-r1' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
+    check(`${tag} dấu build shell = www/bc.py = bc-p11-r2`, SHELL_BUILD === 'bc-p11-r2' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
     const first = rec.of(REPORT);
     check(`${tag} mở #/ngay: MỘT lượt get_daily_report không tham số (máy chủ chọn tháng hiện tại), chưa gọi get_orders, không gọi get_daily của màn cũ`,
         first.length === 1 && !Object.keys(first[0]).length && !rec.of(ORDERS).length && !rec.of('bc.api.kd.get_daily').length, J(rec.log));
@@ -437,11 +499,19 @@ async function scenario(page, base, mobile, role) {
         && d.totals.buyers === 14 && d.totals.sales_growth_pct > 0, J(d.totals));
     await reportChecks(page, d, tag);
     await custChecks(page, d, tag);
-    check(`${tag} chưa chọn ngày nào: thẻ "Chi tiết đơn hàng" nhắc "Bấm một ngày ở bảng Chi tiết theo ngày để xem đơn hàng"`, await ordersEmpty(page)
+    check(`${tag} chưa chọn ngày nào: thẻ "Chi tiết đơn hàng" nhắc "Bấm một ngày trên lịch hoặc ở bảng Chi tiết theo ngày để xem đơn hàng"`, await ordersEmpty(page)
         && !(await onDays(page)).length, await txt(page, '#ng-orders'));
+    const cal0 = await readCal(page);
+    check(`${tag} lịch nằm ngay dưới dòng tổng, trên biểu đồ; 1/10/2026 = 21/8 âm, 9/10 = 29, 10/10 = mùng 1 tháng 9 âm ("1/9"); chưa ô nào được chọn; `
+        + 'đang ở tháng hiện tại của máy chủ → nút ▶ khoá', !!cal0 && cal0.all[0].lunar === '21/8' && cal0.all[8].lunar === '29' && cal0.all[9].lunar === '1/9'
+        && !cal0.sel.length && !cal0.pressed.length && J(cal0.nav) === J(['-1:false', '0:false', '1:true']) && cal0.note.startsWith('Số trong ô = bán ra của ngày')
+        && await page.evaluate(() => { const c = document.getElementById('ng-cal-card'); return c?.previousElementSibling?.id === 'ng-best' && !!c.nextElementSibling?.querySelector('#ng-stack-wrap'); }),
+        cal0 ? J([cal0.all[0], cal0.all[8], cal0.all[9], cal0.sel, cal0.nav, cal0.note]) : 'không có lịch');
+    check(`${tag} lịch ${mobile ? 'trên điện thoại: đơn vị (tr / tỷ) xuống dòng dưới số' : 'trên desktop: số và đơn vị cùng một dòng'}`,
+        J(cal0?.unit) === J([mobile ? 'block' : 'inline']), J(cal0?.unit));
     const main = await txt(page, '.bc-main');
-    check(`${tag} KHÔNG còn phần tử màn cũ (#ng-cal, #ng-month-kpi, #ng-day-kpi, #ng-line, chữ "Âm lịch")`,
-        !(await page.$('#ng-cal, #ng-month-kpi, #ng-day-kpi, #ng-line, .ng-cal, .ng-cell')) && !/âm lịch/i.test(main), main.slice(0, 200));
+    check(`${tag} KHÔNG còn các khối khác của màn cũ (#ng-month-kpi, #ng-day-kpi, #ng-line, thẻ "Tổng tháng", nhãn "Âm lịch")`,
+        !(await page.$('#ng-month-kpi, #ng-day-kpi, #ng-line')) && !/âm lịch|tổng tháng/i.test(main), main.slice(0, 200));
     check(`${tag} ghi chú cách tính doanh số cuối trang`, main.includes('Doanh số = tiền hàng trước VAT (net_total)'), main.slice(-200));
     const styles = await page.evaluate(() => {
         const c = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).color : ''; };
@@ -465,6 +535,9 @@ async function scenario(page, base, mobile, role) {
         return [on ? getComputedStyle(on.children[1]).backgroundColor : '', off ? getComputedStyle(off.children[1]).backgroundColor : ''];
     });
     check(`${tag} ngày đang chọn: đúng một nút bật (aria-pressed), cả dòng tô nền`, J(await onDays(page)) === J(['2026-10-27:true']) && bg[0] === ON_BG && bg[1] !== ON_BG, `${J(await onDays(page))} ${J(bg)}`);
+    const cal27 = await readCal(page);
+    check(`${tag} … và ô 27 trên lịch được tô theo (viền cam, aria-pressed=true), lịch không vẽ lại số`, J(cal27.sel) === J(['2026-10-27:true']) && J(cal27.pressed) === J(['2026-10-27'])
+        && J(cal27.selLine) === J(['solid rgb(245, 158, 11)']) && J(cal27.cells) === J(cal0.cells), `${J(cal27.sel)} ${J(cal27.selLine)}`);
     await page.waitForFunction(() => { const r = document.getElementById('ng-cust')?.getBoundingClientRect(); return r && r.top >= 40 && r.top < 120; },
         null, { timeout: 5000 }).catch(() => {});
     const top = await page.evaluate(() => Math.round(document.getElementById('ng-cust').getBoundingClientRect().top));
@@ -484,9 +557,39 @@ async function scenario(page, base, mobile, role) {
     // ── "× Xem cả tháng" → bỏ chọn ──
     await page.click('#ng-cust [data-ng-clear]');
     await ordersIdle(page);
-    check(`${tag} "× Xem cả tháng": bỏ chọn ngày, bảng khách về cả tháng, thẻ đơn hàng về lời nhắc, URL bỏ d`, !(await onDays(page)).length
-        && (await txt(page, '#ng-cust-title')) === 'Khách hàng — cả tháng' && await ordersEmpty(page) && (await hashOf(page)) === '#/ngay?m=2026-10', await hashOf(page));
+    check(`${tag} "× Xem cả tháng": bỏ chọn ngày (bảng ngày lẫn lịch), bảng khách về cả tháng, thẻ đơn hàng về lời nhắc, URL bỏ d`, !(await onDays(page)).length
+        && !(await onCal(page)).length && (await txt(page, '#ng-cust-title')) === 'Khách hàng — cả tháng' && await ordersEmpty(page)
+        && (await hashOf(page)) === '#/ngay?m=2026-10', await hashOf(page));
     await custChecks(page, d, tag);
+
+    // ── LỊCH: bấm ô = chọn ngày như bấm ở bảng ngày; bấm ô khác thay ngày; ô trơn không làm gì; bấm lại = bỏ chọn ──
+    rec.clear();
+    await page.click('#ng-cal [data-cal-date="2026-10-27"]');
+    await ordersIdle(page);
+    check(`${tag} lịch: bấm ô 27/10 (ô tím đậm) → MỘT lượt get_orders date=2026-10-27, không tải lại báo cáo, URL thêm d=2026-10-27, chỉ ô 27 được tô`,
+        J(rec.of(ORDERS)) === J([{ date: '2026-10-27' }]) && !rec.of(REPORT).length && (await hashOf(page)) === '#/ngay?m=2026-10&d=2026-10-27'
+        && J(await onCal(page)) === J(['2026-10-27:true']), `${J(rec.log)} ${await hashOf(page)} ${J(await onCal(page))}`);
+    await page.waitForFunction(() => { const r = document.getElementById('ng-cust')?.getBoundingClientRect(); return r && r.top >= 40 && r.top < 120; },
+        null, { timeout: 5000 }).catch(() => {});
+    const topCal = await page.evaluate(() => Math.round(document.getElementById('ng-cust').getBoundingClientRect().top));
+    check(`${tag} lịch: bấm ô → cuộn tới thẻ khách (mép trên cách đỉnh ${topCal}px); dòng 27/10 ở bảng ngày cũng bật, thẻ đơn hàng là của ngày 27/10`, topCal >= 40 && topCal < 120
+        && J(await onDays(page)) === J(['2026-10-27:true']) && (await txt(page, '#ng-orders-title')) === 'Chi tiết đơn hàng — ngày 27/10/2026', `${topCal} ${J(await onDays(page))}`);
+    await page.click('#ng-cal [data-cal-date="2026-10-20"]');
+    await ordersIdle(page);
+    check(`${tag} lịch: bấm ô 20/10 khi đang chọn 27/10 → chỉ còn ô 20 được tô (lịch lẫn bảng ngày), URL d=2026-10-20`, J(await onCal(page)) === J(['2026-10-20:true'])
+        && J(await onDays(page)) === J(['2026-10-20:true']) && (await hashOf(page)) === '#/ngay?m=2026-10&d=2026-10-20', `${J(await onCal(page))} ${J(await onDays(page))} ${await hashOf(page)}`);
+    await custChecks(page, d, tag, '2026-10-20');
+    await orderChecks(page, base, d, '2026-10-20', '', tag);
+    const trong = d.days.find((r) => !r.future && !r.sales && !r.returns);
+    rec.clear();
+    for (const n of [30, trong.day]) await page.locator('#ng-cal .bc-cal-cell').filter({ has: page.locator(`.bc-cal-day:text-is("${n}")`) }).click();
+    await page.waitForTimeout(250);
+    check(`${tag} lịch: bấm ô trơn (30/10 chưa tới, ${dm(trong.date)} không hoá đơn) không làm gì — không gọi API, vẫn đang chọn 20/10`, !rec.of(ORDERS).length
+        && !rec.of(REPORT).length && J(await onCal(page)) === J(['2026-10-20:true']) && (await hashOf(page)) === '#/ngay?m=2026-10&d=2026-10-20', `${J(rec.log)} ${await hashOf(page)}`);
+    await page.click('#ng-cal [data-cal-date="2026-10-20"]');
+    await ordersIdle(page);
+    check(`${tag} lịch: bấm lại ô 20/10 → bỏ chọn (không ô nào tô, khách cả tháng, đơn hàng về lời nhắc, URL bỏ d)`, !(await onCal(page)).length && !(await onDays(page)).length
+        && await ordersEmpty(page) && (await txt(page, '#ng-cust-title')) === 'Khách hàng — cả tháng' && (await hashOf(page)) === '#/ngay?m=2026-10', await hashOf(page));
 
     // ── Tìm khách không dấu (tên + mã) ──
     for (const [q, want] of [['pho', ['NPP Phố Hiến', 'Du lịch Phố Cổ', 'NPP Hải Phòng']], ['DONG', ['NPP Đông Đô', TEN_MOI, 'Co.op Mart Hà Đông']],
@@ -643,6 +746,48 @@ async function scenario(page, base, mobile, role) {
     await waitMonth(page, '2026-10');
     check(`${tag} về tháng 10: URL #/ngay?m=2026-10, 4 ô số lại = API`, (await hashOf(page)) === '#/ngay?m=2026-10' && J(await readKpi(page)) === J((await exp(page, d)).kpi));
 
+    // ── LỊCH: nút ◀ ● ▶ đổi tháng (● = tháng hiện tại của MÁY CHỦ; ▶ khoá ở tháng hiện tại; giữ bộ lọc kênh) ──
+    await pick(page, '2026-10-27');
+    rec.clear();
+    await page.click('#ng-cal [data-cal-nav="-1"]');
+    const luc = [await hashOf(page), await page.$eval('#ng-thang', (e) => e.value)];
+    await waitMonth(page, '2026-09');
+    await ordersIdle(page);
+    const c9 = await readCal(page);
+    check(`${tag} lịch ◀ khi đang chọn 27/10: get_daily_report year=2026 month=9, bỏ chọn ngày và đổi ô Tháng NGAY (lúc đang tải: ${luc.join(' · ')}), lịch sang "Tháng 9/2026", nút ▶ mở`,
+        J(rec.of(REPORT)) === J([{ year: '2026', month: '9' }]) && !rec.of(ORDERS).length && J(luc) === J(['#/ngay?m=2026-09', '2026-09'])
+        && (await hashOf(page)) === '#/ngay?m=2026-09' && c9?.head === 'Tháng 9/2026' && J(c9.nav) === J(['-1:false', '0:false', '1:false']) && !c9.sel.length
+        && await ordersEmpty(page), `${J(rec.log)} ${J(luc)} ${c9?.head} ${J(c9?.nav)}`);
+    await calChecks(page, d9, await exp(page, d9), `${tag}[T9 qua ◀]`);
+    await page.click('#ng-cal [data-cal-nav="-1"]');
+    await waitMonth(page, '2026-08');
+    const clientYm = await page.evaluate(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; });
+    rec.clear();
+    await page.click('#ng-cal [data-cal-nav="0"]');
+    await waitMonth(page, '2026-10');
+    check(`${tag} lịch ●: từ tháng 8 về thẳng tháng hiện tại của MÁY CHỦ (10/2026) dù đồng hồ trình duyệt đang là ${clientYm} — get_daily_report year=2026 month=10`,
+        clientYm !== '2026-10' && J(rec.of(REPORT)) === J([{ year: '2026', month: '10' }]) && (await hashOf(page)) === '#/ngay?m=2026-10'
+        && await page.$eval('#ng-thang', (e) => e.value) === '2026-10', `${clientYm} ${J(rec.of(REPORT))} ${await hashOf(page)}`);
+    rec.clear();
+    const khoa = await page.$eval('#ng-cal [data-cal-nav="1"]', (b) => b.disabled);
+    await page.click('#ng-cal [data-cal-nav="1"]', { force: true, timeout: 2000 }).catch(() => {});
+    await page.click('#ng-cal [data-cal-nav="0"]');
+    await page.waitForTimeout(300);
+    check(`${tag} lịch ở tháng hiện tại: nút ▶ khoá (không sang tháng chưa tới); bấm ▶ / ● không gửi gì, vẫn "Tháng 10/2026"`, khoa && !rec.of(REPORT).length
+        && (await hashOf(page)) === '#/ngay?m=2026-10' && (await readCal(page))?.head === 'Tháng 10/2026', `${khoa} ${J(rec.of(REPORT))} ${await hashOf(page)}`);
+    await page.selectOption('#ng-kenh', 'mt');
+    await waitMonth(page, '2026-10');
+    rec.clear();
+    await page.click('#ng-cal [data-cal-nav="-1"]');
+    await waitMonth(page, '2026-09');
+    await page.click('#ng-cal [data-cal-nav="1"]');
+    await waitMonth(page, '2026-10');
+    check(`${tag} lịch ◀ rồi ▶ khi đang lọc kênh MT: báo cáo tháng 9 rồi tháng 10 đều giữ channel=mt; URL #/ngay?m=2026-10&k=mt; ▶ khoá lại`,
+        J(rec.of(REPORT)) === J([{ year: '2026', month: '9', channel: 'mt' }, { year: '2026', month: '10', channel: 'mt' }])
+        && (await hashOf(page)) === '#/ngay?m=2026-10&k=mt' && (await readCal(page))?.nav[2] === '1:true', `${J(rec.of(REPORT))} ${await hashOf(page)}`);
+    await page.selectOption('#ng-kenh', '');
+    await waitMonth(page, '2026-10');
+
     // ── Đổi kênh khi ô tìm đang có chữ: chữ trong ô và bảng khách phải cùng MỘT bộ lọc ──
     await page.fill('#ng-q', 'pho');
     await page.selectOption('#ng-kenh', 'npp');
@@ -673,6 +818,22 @@ async function scenario(page, base, mobile, role) {
     await ordersIdle(page);
     check(`${tag} bàn phím: phím cách trên nút đang bật → bỏ chọn (đơn hàng về lời nhắc, URL bỏ d), không gọi thêm get_orders`, !(await onDays(page)).length
         && await ordersEmpty(page) && (await hashOf(page)) === '#/ngay?m=2026-10' && rec.of(ORDERS).length === 1, `${J(await onDays(page))} ${await hashOf(page)} ${J(rec.of(ORDERS))}`);
+    // Bàn phím trên lịch: ô có số là nút thật — Enter chọn, phím cách bỏ chọn
+    const o20 = '#ng-cal [data-cal-date="2026-10-20"]';
+    rec.clear();
+    await page.focus(o20);
+    const focCal = await page.evaluate(() => document.activeElement?.getAttribute('data-cal-date') || document.activeElement?.tagName);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#ng-cal .bc-selected'), null, { timeout: 4000 }).catch(() => {});
+    await ordersIdle(page);
+    const sauEnter = [J(await onCal(page)), await hashOf(page), J(rec.of(ORDERS))];
+    await page.keyboard.press(' ');
+    await page.waitForFunction(() => !document.querySelector('#ng-cal .bc-selected'), null, { timeout: 4000 }).catch(() => {});
+    await ordersIdle(page);
+    check(`${tag} bàn phím trên lịch: ô 20/10 nhận tiêu điểm, Enter chọn (URL có d, một lượt get_orders), phím cách bỏ chọn (URL bỏ d, không gọi thêm)`,
+        focCal === '2026-10-20' && J(sauEnter) === J([J(['2026-10-20:true']), '#/ngay?m=2026-10&d=2026-10-20', J([{ date: '2026-10-20' }])])
+        && !(await onCal(page)).length && (await hashOf(page)) === '#/ngay?m=2026-10' && rec.of(ORDERS).length === 1 && await ordersEmpty(page),
+        `tiêu điểm ${focCal} | ${J(sauEnter)} | ${J(await onCal(page))} ${await hashOf(page)}`);
 }
 
 // ─── Chạy ────────────────────────────────────────────────────────────────────
@@ -727,6 +888,8 @@ console.log('\n— Mở bằng URL có m / k / d');
         check('[URL m+k+d] hai ô chọn đúng tháng + kênh; bảng ngày mở trang 2/3 có 09/10 đang bật', await P.$eval('#ng-thang', (e) => e.value) === '2026-10'
             && await P.$eval('#ng-kenh', (e) => e.value) === 'npp' && (await pager(P, '#ng-days-table')) === 'Trang 2/3 · 27 dòng'
             && J(await onDays(P)) === J(['2026-10-09:true']), `${await pager(P, '#ng-days-table')} ${J(await onDays(P))}`);
+        check('[URL m+k+d] lịch mở sẵn ô 09/10 đang chọn, tiêu đề thẻ "Lịch doanh số — kênh NPP"', J(await onCal(P)) === J(['2026-10-09:true'])
+            && (await readCal(P))?.title === 'Lịch doanh số — kênh NPP', J(await onCal(P)));
         await custChecks(P, dn, '[URL m+k+d]', '2026-10-09');
         await orderChecks(P, viewer, dn, '2026-10-09', 'npp', '[URL m+k+d]');
         await reportChecks(P, dn, '[URL m+k+d]');
@@ -737,10 +900,11 @@ for (const [name, hash, want, mobile, fn] of [
     ['k + d sai → bỏ qua', '#/ngay?m=2026-10&k=xyz&d=2026-13-45', '#/ngay?m=2026-10', true, async (P, rec) => await P.$eval('#ng-kenh', (e) => e.value) === ''
         && J(rec.of(REPORT)) === J([{ year: '2026', month: '10' }]) && !rec.of(ORDERS).length && !(await onDays(P)).length && await ordersEmpty(P)],
     ['chỉ có d → mở tháng của ngày đó', '#/ngay?d=2026-09-12', '#/ngay?m=2026-09&d=2026-09-12', false, async (P, rec) => J(rec.of(REPORT)) === J([{ year: '2026', month: '9' }])
-        && J(rec.of(ORDERS)) === J([{ date: '2026-09-12' }]) && J(await onDays(P)) === J(['2026-09-12:true'])
+        && J(rec.of(ORDERS)) === J([{ date: '2026-09-12' }]) && J(await onDays(P)) === J(['2026-09-12:true']) && J(await onCal(P)) === J(['2026-09-12:true'])
         && (await txt(P, '#ng-orders-title')) === 'Chi tiết đơn hàng — ngày 12/09/2026' && (await txt(P, '#ng-cust-title')).startsWith('Khách hàng ngày 12/09')],
     ['d khác tháng với m → bỏ d', '#/ngay?m=2026-10&d=2026-09-12', '#/ngay?m=2026-10', true, async (P, rec) => !rec.of(ORDERS).length && !(await onDays(P)).length && await ordersEmpty(P)],
-    ['d là ngày chưa tới → bỏ d', '#/ngay?m=2026-10&d=2026-10-29', '#/ngay?m=2026-10', false, async (P, rec) => !rec.of(ORDERS).length && !(await onDays(P)).length && await ordersEmpty(P)],
+    ['d là ngày chưa tới → bỏ d', '#/ngay?m=2026-10&d=2026-10-29', '#/ngay?m=2026-10', false, async (P, rec) => !rec.of(ORDERS).length && !(await onDays(P)).length
+        && !(await onCal(P)).length && await ordersEmpty(P)],
     ['m không đệm số 0', '#/ngay?m=2026-9', '#/ngay?m=2026-09', true, async (P, rec) => J(rec.of(REPORT)) === J([{ year: '2026', month: '9' }])
         && await P.$eval('#ng-thang', (e) => e.value) === '2026-09'],
     ['m sai → tháng hiện tại', '#/ngay?m=abc&k=mt', '#/ngay?m=2026-10&k=mt', false, async (P, rec) => J(rec.of(REPORT)) === J([{ channel: 'mt' }])
@@ -792,8 +956,8 @@ for (const mobile of [false, true]) {
         const dz = await rep(P, viewer, '2026-11', 'npp');
         const body = await txt(P, '#ng-body');
         check(`${tag} API tháng 11/2026: days_passed 0 (dù có hoá đơn ghi trước ngày)`, dz.meta.days_passed === 0 && dz.days.every((r) => r.future), J(dz.meta));
-        check(`${tag} màn chỉ báo "Tháng 11/2026 chưa bắt đầu": không ô số / biểu đồ / bảng / thẻ đơn hàng`, body === '🗓️ Tháng 11/2026 chưa bắt đầu'
-            && !(await P.$('#ng-kpi, #ng-best, #ng-days, #ng-cust, #ng-orders, #ng-body canvas, #ng-body table')), body);
+        check(`${tag} màn chỉ báo "Tháng 11/2026 chưa bắt đầu": không ô số / lịch / biểu đồ / bảng / thẻ đơn hàng`, body === '🗓️ Tháng 11/2026 chưa bắt đầu'
+            && !(await P.$('#ng-kpi, #ng-best, #ng-cal, #ng-days, #ng-cust, #ng-orders, #ng-body canvas, #ng-body table')), body);
         const opts = await P.$$eval('#ng-thang option', (o) => o.map((x) => [x.value, x.selected]));
         check(`${tag} ô Tháng có thêm 2026-11 (đang chọn, xếp đầu), ô Kênh giữ NPP; ngày trên link bị bỏ, không gọi get_orders`, opts.length === 19
             && J(opts[0]) === J(['2026-11', true]) && await P.$eval('#ng-kenh', (e) => e.value) === 'npp' && (await hashOf(P)) === '#/ngay?m=2026-11&k=npp'
@@ -802,6 +966,37 @@ for (const mobile of [false, true]) {
         await waitMonth(P, '2026-10');
         const dn = await rep(P, viewer, '2026-10', 'npp');
         check(`${tag} chọn lại tháng 10 → có số (kênh NPP giữ nguyên)`, J(await readKpi(P)) === J((await exp(P, dn)).kpi) && (await hashOf(P)) === '#/ngay?m=2026-10&k=npp');
+    } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
+    await done(P, tag, errors);
+}
+
+// ── Đồng hồ máy người xem lệch một tháng so với máy chủ: lịch vẫn neo theo tháng hiện tại của MÁY CHỦ (10/2026) ──
+console.log('\n— Đồng hồ trình duyệt lệch tháng');
+for (const [when, label] of [['2026-09-15T10:00:00', 'chậm một tháng (15/09/2026)'], ['2026-11-15T10:00:00', 'nhanh một tháng (15/11/2026)']]) {
+    const errors = [];
+    const tag = `[đồng hồ trình duyệt ${label}]`;
+    const { page: P, rec } = await open(false, `${viewer}/bc#/ngay`, { errors, before: (pg) => pg.clock.setFixedTime(new Date(when)) });
+    try {
+        await settle(P);
+        await waitCharts(P);
+        const c = await readCal(P);
+        const nowYm = await P.evaluate(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; });
+        check(`${tag} mở #/ngay: lịch + ô Tháng vẫn là tháng 10/2026 của máy chủ (đồng hồ trình duyệt ${nowYm}), nút ▶ khoá`, nowYm === when.slice(0, 7)
+            && c?.head === 'Tháng 10/2026' && c.nav[2] === '1:true' && (await hashOf(P)) === '#/ngay?m=2026-10'
+            && await P.$eval('#ng-thang', (e) => e.value) === '2026-10' && (await P.$$eval('#ng-thang option', (o) => o[0].value)) === '2026-10', `${nowYm} ${c?.head} ${await hashOf(P)}`);
+        rec.clear();
+        await P.click('#ng-cal [data-cal-nav="0"]');
+        await P.click('#ng-cal [data-cal-nav="1"]', { force: true, timeout: 2000 }).catch(() => {});
+        await P.waitForTimeout(400);
+        check(`${tag} bấm ● / ▶ khi đang ở tháng hiện tại của máy chủ: không đi đâu (không nhảy sang tháng ${Number(when.slice(5, 7))} theo đồng hồ trình duyệt)`,
+            !rec.of(REPORT).length && (await hashOf(P)) === '#/ngay?m=2026-10' && (await readCal(P))?.head === 'Tháng 10/2026', `${J(rec.of(REPORT))} ${await hashOf(P)}`);
+        await P.click('#ng-cal [data-cal-nav="-1"]');
+        await waitMonth(P, '2026-09');
+        rec.clear();
+        await P.click('#ng-cal [data-cal-nav="0"]');
+        await waitMonth(P, '2026-10');
+        check(`${tag} ◀ sang tháng 9 rồi ●: về tháng 10/2026 của máy chủ`, J(rec.of(REPORT)) === J([{ year: '2026', month: '10' }]) && (await hashOf(P)) === '#/ngay?m=2026-10'
+            && (await readCal(P))?.nav[2] === '1:true', `${J(rec.of(REPORT))} ${await hashOf(P)}`);
     } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
     await done(P, tag, errors);
 }
@@ -928,6 +1123,11 @@ for (const width of [360, 375]) {
         });
         check(`${tag} bảng kênh đủ 5 cột trong khung: không phải cuộn ngang trong bảng (tràn ${box.over}px), cột Tỷ trọng không ô nào bị cắt; số = API`,
             box.over <= 1 && !box.cut && !diff(kenh, x.kenh) && x.kenh.length === 5, `${J(box)} ${diff(kenh, x.kenh)}`);
+        const c = await readCal(P);
+        check(`${tag} lịch: ${x.cal.cells.length} ô có số = API, số không ô nào bị cắt "…" (đơn vị xuống dòng dưới số), lịch nằm trọn trong thẻ`,
+            !!c && !diff(c.cells, x.cal.cells) && !c.cut.length && J(c.unit) === J(['block'])
+            && await P.evaluate(() => { const g = document.querySelector('#ng-cal .bc-cal-grid').getBoundingClientRect(), k = document.getElementById('ng-cal-card').getBoundingClientRect();
+                return g.left >= k.left && g.right <= k.right + 0.5; }), c ? `${diff(c.cells, x.cal.cells)} bị cắt: ${J(c.cut)} ${J(c.unit)}` : 'không có lịch');
     } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
     await done(P, tag);
 }

@@ -49,9 +49,10 @@ qua desk API.
 ## Kinh doanh › Theo ngày (`#/ngay`)
 
 Doanh số từng ngày của một tháng — **cùng số và cùng thứ tự khối với tab "Theo ngày" của app kd**
-(`pkd.api.daily.get_daily_sales`), cộng thẻ **Chi tiết đơn hàng** của bc. Cả màn đọc một lượt
-`bc.api.kd.get_daily_report(year, month, channel)`; thẻ đơn hàng gọi `bc.api.kd.get_orders(date)` khi bấm một ngày. Màn cũ
-(lịch tháng kèm ngày âm, KPI tháng / ngày, biểu đồ đường) đã bỏ; `bc.api.kd.get_daily` vẫn còn vì Trợ lý AI đang đọc.
+(`pkd.api.daily.get_daily_sales`), cộng hai khối của bc: **lịch tháng** (dương + âm lịch, mỗi ô ghi bán ra của ngày) và thẻ
+**Chi tiết đơn hàng**. Cả màn đọc một lượt `bc.api.kd.get_daily_report(year, month, channel)`; thẻ đơn hàng gọi
+`bc.api.kd.get_orders(date)` khi bấm một ngày. Các khối khác của màn cũ (thẻ Tổng tháng, KPI của ngày, biểu đồ đường) đã bỏ;
+`bc.api.kd.get_daily` vẫn còn vì Trợ lý AI đang đọc.
 
 Khối, từ trên xuống:
 
@@ -65,16 +66,21 @@ Khối, từ trên xuống:
    TB / ngày* (= bán ra / số ngày đã qua; tháng đang chạy có thêm "Ước cả tháng" = TB / ngày × số ngày của tháng, tháng đã
    qua ghi số ngày có bán).
 3. Dòng **ngày bán cao nhất** + số hoá đơn bán, số khách mua (khách chỉ có hoá đơn trả không tính), số ngày có bán.
-4. **Bán ra theo ngày — phân tách kênh**: cột chồng từng ngày theo kênh và bảng kênh (bán ra, trả về, thực bán, tỷ trọng).
+4. **Lịch doanh số** (của bc): lịch tháng thứ Hai đầu tuần, mỗi ô có ngày dương, ngày âm và **bán ra của ngày** (theo ô
+   Kênh; ngày chỉ có hoá đơn trả ghi 0). Ô tím đậm = ngày đạt từ 70% ngày bán cao nhất tháng; rê chuột thấy bán ra, trả về,
+   thực bán, số hoá đơn. Ô có số bấm được — chọn ngày y như bấm ở bảng ngày (bấm lại để bỏ chọn); ngày chưa tới và ngày
+   không có hoá đơn là ô trơn. Nút ◀ ▶ lùi / tới một tháng, ● về tháng hiện tại **của máy chủ**; đang ở tháng hiện tại thì
+   ▶ khoá (không sang tháng chưa tới). Trên điện thoại đơn vị (tr / tỷ) xuống dòng dưới số để số không bị cắt.
+5. **Bán ra theo ngày — phân tách kênh**: cột chồng từng ngày theo kênh và bảng kênh (bán ra, trả về, thực bán, tỷ trọng).
    Khối này **luôn đủ mọi kênh**, không theo ô Kênh — để còn so được tỷ trọng. Rê vào một ngày thấy từng kênh có số và
    "Tổng bán ra"; ngày không bán thì không hiện ô chú thích.
-5. **Luỹ kế thực bán**: tháng đang xem (tới ngày đã qua) và tháng trước theo cùng ngày-trong-tháng (nét đứt). Trục tiền
+6. **Luỹ kế thực bán**: tháng đang xem (tới ngày đã qua) và tháng trước theo cùng ngày-trong-tháng (nét đứt). Trục tiền
    bắt đầu từ 0 (xuống dưới 0 chỉ khi luỹ kế âm vì trả về nhiều hơn bán).
-6. **Chi tiết theo ngày**: mỗi ngày đã qua một dòng, mới nhất trước (bán ra, trả về, thực bán, số hoá đơn, số khách, và từng
+7. **Chi tiết theo ngày**: mỗi ngày đã qua một dòng, mới nhất trước (bán ra, trả về, thực bán, số hoá đơn, số khách, và từng
    kênh khi không lọc kênh). Bấm một ngày để chọn; bấm lại để bỏ chọn.
-7. **Khách hàng**: gộp theo khách, thực bán giảm dần — cả tháng, hoặc riêng ngày đang chọn ("× Xem cả tháng" để quay lại).
+8. **Khách hàng**: gộp theo khách, thực bán giảm dần — cả tháng, hoặc riêng ngày đang chọn ("× Xem cả tháng" để quay lại).
    Ô tìm không phân biệt dấu ("dong" ra "Đông"), tìm cả mã khách. Tên lấy theo hồ sơ khách hiện tại.
-8. **Chi tiết đơn hàng** (của bc): từng hoá đơn của ngày đang chọn — số hoá đơn (link mở Desk), khách (tên ghi trên hoá
+9. **Chi tiết đơn hàng** (của bc): từng hoá đơn của ngày đang chọn — số hoá đơn (link mở Desk), khách (tên ghi trên hoá
    đơn; tên dài tự xuống dòng), kênh, giá trị (đơn trả màu đỏ, có dấu −), loại, giờ. Đang lọc kênh thì chỉ còn hoá đơn của
    kênh đó. Hoá đơn ghi giờ đúng 00:00:00 hiện "—" ở cột Giờ (`get_orders` giữ nguyên bản cũ: nó trả chuỗi rỗng cho cả
    giờ 0 lẫn không có giờ).
@@ -86,12 +92,13 @@ Quy ước cần biết khi đọc số:
   trưởng chia cho trị tuyệt đối của kỳ trước; kỳ trước bằng 0 thì hiện "—".
 - **Tổng tháng** cộng mọi hoá đơn của tháng, kể cả hoá đơn ghi ngày sau hôm nay; ngày bán cao nhất, luỹ kế và bảng ngày chỉ
   xét ngày đã qua — vì vậy tổng tháng có thể lớn hơn điểm cuối của đường luỹ kế.
-- **Ô Kênh** lọc ô số, dòng ngày cao nhất, luỹ kế, bảng ngày, bảng khách và thẻ đơn hàng; riêng khối phân tách kênh (mục 4)
+- **Ô Kênh** lọc ô số, dòng ngày cao nhất, lịch, luỹ kế, bảng ngày, bảng khách và thẻ đơn hàng; riêng khối phân tách kênh (mục 5)
   và cột "Theo kênh" thì không (cột này ẩn khi đang lọc). Kênh của hoá đơn theo nhóm khách ghi trên hoá đơn (mục Kênh ở trên).
-- Tháng chưa bắt đầu chỉ hiện "Tháng m/yyyy chưa bắt đầu".
+- Tháng chưa bắt đầu chỉ hiện "Tháng m/yyyy chưa bắt đầu" (không có lịch; đổi tháng bằng ô Tháng).
+- Mở màn **chưa chọn ngày nào** (như kd): thẻ đơn hàng nhắc bấm một ngày trên lịch hoặc ở bảng ngày.
 
 Màn này không thêm bảng hay field nào: deploy chỉ cần `bench build --app bc && bench restart` (**không cần `migrate`**).
-Sau deploy `BC.build` phải là `bc-p11-r1`; tab mở từ trước deploy nên F5 (xem mục Cài đặt / deploy).
+Sau deploy `BC.build` phải là `bc-p11-r2`; tab mở từ trước deploy nên F5 (xem mục Cài đặt / deploy).
 
 ## Công nợ (`#/cong-no`, `#/phai-tra`)
 
@@ -662,7 +669,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p11-r1` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p11-r2` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -699,7 +706,7 @@ bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kên
 120, hạn dùng 88, kiểm kê 73, nhập TP 135, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 111 (+ 115 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 14; **Báo cáo sản xuất** 163
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 106
-(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 764 (hai vai × desktop / điện thoại: mọi số trên màn = API; thêm điện thoại 360 / 375 px);
+(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 915 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng);
 giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 7. **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 58, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 274, luật
@@ -717,7 +724,7 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p11-r1`** (màn Kinh doanh › Theo ngày viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
+Dấu build hiện tại **`bc-p11-r2`** (màn Kinh doanh › Theo ngày có lại lịch tháng kèm bán ra từng ngày; `bc-p11-r1`: màn này viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
 chưa nhập kho" theo mốc tính nợ vào hộp của sx — D230): sau `bench build` + `restart`, gõ `BC.build` trong
 Console của `/bc` phải ra đúng chuỗi này (khác là trình duyệt / CDN còn shell cũ). View tải kèm `?v=<assetVersion>` đổi
 mỗi lần mở trang nên trang mở mới luôn lấy view mới; riêng **tab đã mở trước deploy** (hoặc CDN bỏ qua query string) còn giữ

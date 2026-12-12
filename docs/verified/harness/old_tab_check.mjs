@@ -22,11 +22,12 @@ for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/sx-tet', '/thoi-gian
     console.log(ok ? '  ✓' : '  ✗', `tab cũ mở ${r}`, ok ? '' : (errors.join(' | ') || t.slice(0, 120)));
     if (r === '/ngay') {
         // lib/api.js cũ chưa có kd.dailyReport: view mới phải tự gọi được bc.api.kd.get_daily_report (hàm gọi chung đã có từ
-        // trước) và vẽ đủ ô số + bảng ngày + thẻ đơn hàng — không dừng ở banner, không còn lịch của màn cũ.
+        // trước) và vẽ đủ ô số + lịch tháng (components/calendar.js + lib/lunar.js cũ) + bảng ngày + thẻ đơn hàng — không dừng ở banner.
         const full = await page.evaluate(() => !!document.querySelector('#ng-kpi .bc-stat') && !!document.querySelector('#ng-days-table [data-ng-day]')
-            && !!document.querySelector('#ng-orders') && !document.querySelector('#ng-cal') && typeof window.BC === 'object');
+            && !!document.querySelector('#ng-orders') && document.querySelectorAll('#ng-cal .bc-cal-cell:not(.bc-empty-cell)').length >= 28
+            && !!document.querySelector('#ng-cal .bc-cal-lunar') && typeof window.BC === 'object');
         n++; if (!full || errors.length) bad++;
-        console.log(full && !errors.length ? '  ✓' : '  ✗', 'tab cũ mở /ngay: lib cũ chưa có kd.dailyReport → view tự gọi get_daily_report, vẽ đủ ô số + bảng ngày + thẻ đơn hàng',
+        console.log(full && !errors.length ? '  ✓' : '  ✗', 'tab cũ mở /ngay: lib cũ chưa có kd.dailyReport → view tự gọi get_daily_report, vẽ đủ ô số + lịch tháng + bảng ngày + thẻ đơn hàng',
             full && !errors.length ? '' : (errors.join(' | ') || t.slice(0, 200)));
     }
 }

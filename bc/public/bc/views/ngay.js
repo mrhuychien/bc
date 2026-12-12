@@ -1,8 +1,9 @@
-// #/ngay — Doanh số theo ngày của một tháng, cùng số và cùng thứ tự khối với tab "Theo ngày" của app kd. Một lượt gọi
-// bc.api.kd.get_daily_report(year, month, channel) cho 4 ô số, biểu đồ cột chồng theo kênh + bảng kênh, luỹ kế thực bán so
-// tháng trước, bảng từng ngày và bảng khách hàng; bấm một ngày → bảng khách lọc theo ngày đó và thẻ "Chi tiết đơn hàng" tải
-// bc.api.kd.get_orders(date). Tháng + kênh + ngày đang chọn đồng bộ lên URL (#/ngay?m=2026-10&k=npp&d=2026-10-27) để chia
-// sẻ link và để nút ↻ của khung tải lại đúng chỗ đang xem.
+// #/ngay — Doanh số theo ngày của một tháng, cùng số và cùng thứ tự khối với tab "Theo ngày" của app kd, thêm hai khối của
+// bc: LỊCH THÁNG (dương + âm lịch, mỗi ô ghi bán ra của ngày) và thẻ "Chi tiết đơn hàng". Một lượt gọi
+// bc.api.kd.get_daily_report(year, month, channel) cho 4 ô số, lịch, biểu đồ cột chồng theo kênh + bảng kênh, luỹ kế thực
+// bán so tháng trước, bảng từng ngày và bảng khách hàng; bấm một ngày (trên lịch hoặc ở bảng ngày) → bảng khách lọc theo
+// ngày đó và thẻ "Chi tiết đơn hàng" tải bc.api.kd.get_orders(date). Tháng + kênh + ngày đang chọn đồng bộ lên URL
+// (#/ngay?m=2026-10&k=npp&d=2026-10-27) để chia sẻ link và để nút ↻ của khung tải lại đúng chỗ đang xem.
 
 import * as api from '../lib/api.js';
 import { fill } from '../lib/dom.js';
@@ -11,6 +12,7 @@ import { escapeHtml, fmtDate, fmtMoney, fmtMoneyFull, fmtNum, fmtPct, growthClas
 import * as fmt from '../lib/format.js';
 import { loadChartLib, chartRegistry } from '../lib/chart.js';
 import { statCard } from '../components/stat-card.js';
+import { renderCalendar } from '../components/calendar.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
@@ -23,6 +25,7 @@ const THU = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];  // weekday của máy c
 const SUNDAY = 6;
 const MONTHS = 18;     // ô chọn: 18 tháng gần nhất
 const PAGE = 10;       // số dòng một trang của components/data-table.js
+const HOT = 0.7;       // ô lịch tím đậm: bán ra của ngày ≥ 70% ngày cao nhất tháng
 const P2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });  // tỷ lệ trả: 2 số lẻ
 
 // ym: tháng đang xem "YYYY-MM" (null = chưa biết → máy chủ lấy tháng hiện tại của nó); k: kênh ('' = tất cả);
@@ -80,9 +83,13 @@ function fetchReport(year, month, channel) {
 // ─── Thanh lọc + URL ─────────────────────────────────────────────────────────
 // 18 tháng gần nhất tính từ tháng hiện tại của MÁY CHỦ (chưa có phản hồi nào thì theo máy người xem); tháng đang xem
 // nằm ngoài (link cũ, tháng chưa tới) → thêm vào danh sách chứ không lặng lẽ đổi sang tháng khác.
-function monthOptions() {
+function anchorYm() {
     const now = new Date();
-    const anchor = state.anchor || ymOf(now.getFullYear(), now.getMonth() + 1);
+    return state.anchor || ymOf(now.getFullYear(), now.getMonth() + 1);
+}
+
+function monthOptions() {
+    const anchor = anchorYm();
     const sel = state.ym || anchor;
     const list = [];
     for (let i = 0; i < MONTHS; i++) list.push(shiftYm(anchor, -i));
@@ -131,6 +138,69 @@ function bestHtml(d) {
     return `<div class="ng-best" id="ng-best">${head}${fmtNum(t.orders)} hoá đơn bán · ${fmtNum(t.buyers)} khách mua · ${fmtNum(t.selling_days)} ngày có bán</div>`;
 }
 
+// ─── Lịch tháng: mỗi ô ghi BÁN RA của ngày (theo bộ lọc kênh); bấm ô = chọn ngày như bấm ở bảng ngày ─
+/** "42,2 tr" → số + đơn vị nhỏ tách bằng dấu cách ngắt được: ô hẹp (điện thoại) thì đơn vị tự xuống dòng, số không bị
+ *  cắt thành "42,…". fmtMoney chỉ ra chữ số, dấu phẩy / chấm và "tr" / "tỷ" / "k" nên không cần escape. */
+function calVal(v) {
+    const [num, unit] = fmtMoney(v).split(' ');
+    return unit ? `${num} <span class="ng-cal-u">${unit}</span>` : num;
+}
+
+/** Ô có số = ngày đã qua có bán hoặc có trả; ngày chưa tới / không có hoá đơn là ô trơn, không bấm được. */
+function calCells(d) {
+    const past = (d.days || []).filter((x) => !x.future);
+    const max = Math.max(0, ...past.map((x) => x.sales || 0));
+    const cells = {};
+    for (const r of past) {
+        if (!r.sales && !r.returns) continue;
+        cells[r.date] = { v1: calVal(r.sales), hot: max > 0 && r.sales >= HOT * max,
+            title: `Bán ra ${fmtMoneyFull(r.sales)} · Trả về ${fmtMoneyFull(r.returns)} · Thực bán ${fmtMoneyFull(r.net)} · ${fmtNum(r.orders)} HĐ bán`
+                + `${r.return_orders ? ` · ${fmtNum(r.return_orders)} HĐ trả` : ''}` };
+    }
+    return cells;
+}
+
+/** Tô ô lịch của ngày đang chọn tại chỗ (không vẽ lại lịch). */
+function markCalDay() {
+    document.querySelectorAll('#ng-cal [data-cal-date]').forEach((c) => {
+        const on = c.getAttribute('data-cal-date') === state.day;
+        c.classList.toggle('bc-selected', on);
+        c.setAttribute('aria-pressed', String(on));
+    });
+}
+
+function paintCalendar(isCurrent) {
+    const el = document.getElementById('ng-cal');
+    const d = state.d;
+    if (!el || !d) return;
+    renderCalendar(el, { year: d.meta.year, month: d.meta.month, cells: calCells(d), selected: state.day,
+        onSelect: (iso) => pickDay(iso, isCurrent) });
+    markCalDay();
+    // Không sang tháng chưa tới: đang xem tháng hiện tại của máy chủ thì khoá nút ▶.
+    const next = el.querySelector('[data-cal-nav="1"]');
+    if (next) next.disabled = state.ym >= anchorYm();
+    // Nút ◀ ● ▶: tự xử lý (không đưa onNav cho lịch) vì lịch tính ● theo đồng hồ máy NGƯỜI XEM, còn màn này neo theo tháng
+    // hiện tại của MÁY CHỦ. #ng-cal được dựng mới mỗi lượt vẽ thân màn nên chỉ gắn một lần cho mỗi phần tử.
+    if (el.dataset.ngNav) return;
+    el.dataset.ngNav = '1';
+    el.addEventListener('click', (e) => {
+        const nav = e.target.closest('[data-cal-nav]');
+        if (!nav) return;
+        const step = Number(nav.dataset.calNav);
+        navMonth(step ? shiftYm(state.ym, step) : anchorYm(), isCurrent);
+    });
+}
+
+/** ◀ ▶ lùi / tới một tháng, ● về tháng hiện tại của máy chủ; không bao giờ sang tháng chưa tới. */
+function navMonth(target, isCurrent) {
+    const anchor = anchorYm();
+    if (target > anchor) target = anchor;
+    if (target === state.ym) return;
+    state.ym = target;
+    fill('ng-thang', monthOptions());
+    load(isCurrent, false);
+}
+
 // ─── Bảng kênh (luôn đủ mọi kênh, không theo bộ lọc) ─────────────────────────
 function channelTable(d) {
     return dataTable({ rows: d.channel_totals || [], scrollButtons: false, emptyMessage: 'Chưa có số theo kênh',
@@ -176,13 +246,15 @@ function daysTable(d) {
         emptyMessage: 'Chưa có ngày nào trong kỳ' });
 }
 
-/** Tô ngày đang chọn TẠI CHỖ (không vẽ lại bảng → giữ nguyên trang đang xem); nền dòng do CSS :has(.ng-on) lo. */
+/** Tô ngày đang chọn TẠI CHỖ ở bảng ngày và trên lịch (không vẽ lại bảng → giữ nguyên trang đang xem); nền dòng do CSS
+ *  :has(.ng-on) lo. */
 function markSelectedDay() {
     document.querySelectorAll('#ng-days [data-ng-day]').forEach((b) => {
         const on = b.getAttribute('data-ng-day') === state.day;
         b.classList.toggle('ng-on', on);
         b.setAttribute('aria-pressed', String(on));
     });
+    markCalDay();
 }
 
 // ─── Khách hàng: gộp theo khách (cả tháng hoặc ngày đang chọn), tìm không dấu ─
@@ -269,7 +341,7 @@ async function showOrders(isCurrent) {
     fill('ng-orders-title', day ? `Chi tiết đơn hàng — ngày ${escapeHtml(fmtDate(day))}` : 'Chi tiết đơn hàng');
     if (!day) {
         fill('ng-orders-sub', '');
-        fill('ng-orders-body', emptyState({ icon: '🧾', title: 'Bấm một ngày ở bảng Chi tiết theo ngày để xem đơn hàng' }));
+        fill('ng-orders-body', emptyState({ icon: '🧾', title: 'Bấm một ngày trên lịch hoặc ở bảng Chi tiết theo ngày để xem đơn hàng' }));
         return;
     }
     if (state.orders?.date === day) { paintOrders(); return; }
@@ -286,7 +358,8 @@ async function showOrders(isCurrent) {
     }
 }
 
-/** Bấm một ngày (bấm lại = bỏ chọn): tô dòng tại chỗ, bảng khách theo ngày, thẻ đơn hàng tải đơn của ngày. */
+/** Bấm một ngày trên lịch / ở bảng ngày (bấm lại = bỏ chọn): tô ô + dòng tại chỗ, bảng khách theo ngày, thẻ đơn hàng tải
+ *  đơn của ngày. */
 function pickDay(day, isCurrent) {
     state.day = state.day === day ? null : day;
     state.orders = null;
@@ -367,13 +440,17 @@ function card(title, inner, id = '') {
         <div class="bc-card-head"><div class="bc-card-title">${title}</div></div>${inner}</div>`;
 }
 
-function renderBody(body, d) {
+function renderBody(body, d, isCurrent) {
     const m = d.meta;
     if (!m.days_passed) {   // tháng chưa bắt đầu: không ô số / biểu đồ / bảng
         body.innerHTML = emptyState({ icon: '🗓️', title: `Tháng ${m.month}/${m.year} chưa bắt đầu` });
         return;
     }
+    const kenh = m.channel ? ` — kênh ${escapeHtml(chLabel(m.channel))}` : '';
     body.innerHTML = `${ctxHtml(d)}${kpisHtml(d)}${bestHtml(d)}
+        ${card(`Lịch doanh số${kenh}`, `<div class="ng-cal" id="ng-cal"></div>
+            <div class="bc-note ng-cal-note">Số trong ô = <b>bán ra</b> của ngày · ô tím đậm = ngày đạt từ 70% ngày bán cao nhất tháng ·
+                bấm một ngày để xem khách hàng và đơn hàng của ngày đó (bấm lại để bỏ chọn).</div>`, 'ng-cal-card')}
         ${card('Bán ra theo ngày — phân tách kênh', `<div class="ng-split">
             <div><div class="bc-chart-wrap" id="ng-stack-wrap"><canvas id="ng-stack"></canvas></div>
                 <div class="bc-note">Biểu đồ &amp; bảng kênh luôn đủ mọi kênh (không theo bộ lọc) để so sánh tỷ trọng.</div></div>
@@ -394,6 +471,7 @@ function renderBody(body, d) {
             <div class="ng-sum" id="ng-orders-sub"></div>
             <div id="ng-orders-body"></div>
         </div>`;
+    paintCalendar(isCurrent);
     renderCust();
 }
 
@@ -425,7 +503,7 @@ async function load(isCurrent, keepDay) {
     fill('ng-thang', monthOptions());
     if (state.day && !(d.days || []).some((x) => x.date === state.day && !x.future)) { state.day = null; state.orders = null; }
     syncUrl();
-    renderBody(body, d);
+    renderBody(body, d, isCurrent);
     if (!d.meta.days_passed) return;
     // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
     const drawn = drawCharts(d, alive).catch((e) => {
@@ -463,7 +541,8 @@ export async function render({ container, query, isCurrent = () => true }) {
     const body = document.getElementById('ng-body');
     document.getElementById('ng-thang').addEventListener('change', (e) => { state.ym = validYm(e.target.value) || state.ym; load(isCurrent, false); });
     document.getElementById('ng-kenh').addEventListener('change', (e) => { state.k = e.target.value; load(isCurrent, true); });
-    // Gắn MỘT lần lên #ng-body (sống suốt lượt dựng màn): bấm ngày, "× Xem cả tháng", gõ tìm khách.
+    // Gắn MỘT lần lên #ng-body (sống suốt lượt dựng màn): bấm ngày ở bảng, "× Xem cả tháng", gõ tìm khách (ô lịch và nút
+    // ◀ ● ▶ do components/calendar.js tự bắt trên #ng-cal).
     body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-ng-day]');
         if (b) { pickDay(b.getAttribute('data-ng-day'), isCurrent); return; }

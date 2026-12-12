@@ -227,10 +227,13 @@ SCEN['/ngay'] = async (page) => {
         && k.includes(`Bán ra tháng ${want[0]}`) && k.includes(want[4]) && k.includes(`Trả về ${want[1]}`) && k.includes(`Thực bán ${want[2]}`)
         && best.includes(`${want[3]} hoá đơn bán`), `${k} | ${best}`);
     const t = sq(await page.textContent('.bc-main'));
-    check('Theo ngày: đủ khối của tab Theo ngày (kd) + thẻ Chi tiết đơn hàng; không còn lịch tháng / âm lịch của màn cũ',
-        ['Bán ra theo ngày — phân tách kênh', 'Luỹ kế thực bán — tháng này vs', 'Chi tiết theo ngày', 'Khách hàng — cả tháng', 'Chi tiết đơn hàng',
-            'Bấm một ngày ở bảng Chi tiết theo ngày để xem đơn hàng'].every((x) => t.includes(x)) && !/âm lịch/i.test(t)
-        && !(await page.$('#ng-cal, #ng-month-kpi, #ng-day-kpi, #ng-line')), t.slice(0, 300));
+    const calDays = await page.$$eval('#ng-cal .bc-cal-cell:not(.bc-empty-cell)', (e) => e.length);
+    const calHas = await page.$$eval('#ng-cal [data-cal-date]', (e) => e.length);
+    check(`Theo ngày: lịch tháng (${calDays} ô ngày, ${calHas} ô có số) + đủ khối của tab Theo ngày (kd) + thẻ Chi tiết đơn hàng; không còn thẻ Tổng tháng / biểu đồ đường của màn cũ`,
+        ['Lịch doanh số', 'Bán ra theo ngày — phân tách kênh', 'Luỹ kế thực bán — tháng này vs', 'Chi tiết theo ngày', 'Khách hàng — cả tháng', 'Chi tiết đơn hàng',
+            'Bấm một ngày trên lịch hoặc ở bảng Chi tiết theo ngày để xem đơn hàng'].every((x) => t.includes(x)) && calDays === d.days.length
+        && calHas === d.days.filter((r) => !r.future && (r.sales || r.returns)).length && calHas > 0
+        && !(await page.$('#ng-month-kpi, #ng-day-kpi, #ng-line')), t.slice(0, 300));
     const past = d.days.filter((r) => !r.future).length;
     const rows = await page.$$eval('#ng-days-table tbody tr', (e) => e.length);
     const pager = sq(await page.textContent('#ng-days-table .bc-pager-info').catch(() => ''));
