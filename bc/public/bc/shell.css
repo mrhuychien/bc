@@ -777,6 +777,8 @@ a.sh-now-tile:hover { box-shadow: var(--bc-shadow-md); }
 .ng-card { scroll-margin-top: calc(var(--bc-header-h) + 10px); }
 /* Lịch tháng của màn Theo ngày: ▶ khoá ở tháng hiện tại (không sang tháng chưa tới) */
 .ng-cal .bc-cal-btn:disabled { opacity: .35; cursor: default; }
+/* Ô trơn đang là ngày chọn: bấm được để bỏ chọn */
+.ng-cal div.bc-cal-cell.bc-selected { cursor: pointer; }
 /* "Hôm nay" (theo máy chủ) rơi vào ô tím đậm: thêm viền trắng bên trong để vẫn phân biệt với các ô đậm khác */
 .ng-cal .bc-cal-cell.bc-today.bc-hot { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .95), 0 0 0 2px var(--bc-accent-glow); }
 .ng-cal-note { margin-top: .55rem; }

@@ -35,7 +35,7 @@ const P2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFra
 const state = { ym: null, k: '', day: null, q: '', anchor: null, d: null, orders: null };
 let seq = 0;      // lượt tải báo cáo mới nhất — đổi bộ lọc nhanh thì phản hồi cũ về sau không đè phản hồi mới
 let ordSeq = 0;   // lượt tải đơn hàng mới nhất
-let navFocus = null;   // { seq, from }: lượt tải mở từ nút ◀ ● ▶ đang giữ tiêu điểm → paintCalendar trả tiêu điểm về nút đó
+let navFrom = null;   // { seq, from, focus, top, y }: lượt tải mở từ nút ◀ ● ▶ của lịch → paintCalendar đặt lại chỗ + tiêu điểm
 
 const dash = '<span class="bc-muted">—</span>';
 const money = (v) => `<span title="${fmtMoneyFull(v)}">${fmtMoney(v)}</span>`;
@@ -198,35 +198,49 @@ function paintCalendar(isCurrent) {
     const prev = el.querySelector('[data-cal-nav="-1"]'), next = el.querySelector('[data-cal-nav="1"]');
     if (prev) prev.disabled = state.ym <= MIN_YM;
     if (next) next.disabled = state.ym >= anchorYm();
-    // Lượt tải mở từ nút ◀ ● ▶ đang giữ tiêu điểm: trả tiêu điểm NGAY khi lịch của đúng lượt đó vẽ xong (không chờ biểu đồ)
-    // và chỉ khi tiêu điểm còn "mồ côi" (nút cũ đã bị thay) — không giành lại nếu người dùng đã đặt tiêu điểm chỗ khác.
-    if (navFocus && navFocus.seq === seq) {
-        const from = navFocus.from;
-        navFocus = null;
+    // Lượt tải mở từ nút ◀ ● ▶ của lịch (đúng lượt này), ngay khi lịch vẽ xong (không chờ biểu đồ): (1) thẻ lịch về đúng chỗ
+    // trên màn hình như lúc bấm — trừ khi người xem đã tự cuộn trong lúc chờ; (2) tiêu điểm về nút vừa bấm (hoặc ● nếu nút
+    // đó vừa bị khoá), chỉ khi tiêu điểm còn "mồ côi" (nút cũ đã bị thay) — không giành lại nếu người dùng đã đặt chỗ khác.
+    if (navFrom && navFrom.seq === seq) {
+        const { from, focus, top, y } = navFrom;
+        navFrom = null;
+        const card = document.getElementById('ng-cal-card');
+        if (card && top !== null && Math.abs(window.scrollY - y) < 2) window.scrollBy(0, card.getBoundingClientRect().top - top);
         const a = document.activeElement;
-        if (!a || a === document.body) (el.querySelector(`[data-cal-nav="${from}"]:not([disabled])`) || el.querySelector('[data-cal-nav="0"]'))?.focus();
+        if (focus && (!a || a === document.body)) {
+            (el.querySelector(`[data-cal-nav="${from}"]:not([disabled])`) || el.querySelector('[data-cal-nav="0"]'))?.focus({ preventScroll: true });
+        }
     }
     // Nút ◀ ● ▶: tự xử lý (không đưa onNav cho lịch) vì lịch tính ● theo đồng hồ máy NGƯỜI XEM, còn màn này neo theo tháng
     // hiện tại của MÁY CHỦ. #ng-cal được dựng mới mỗi lượt vẽ thân màn nên chỉ gắn một lần cho mỗi phần tử.
     if (el.dataset.ngNav) return;
     el.dataset.ngNav = '1';
     el.addEventListener('click', (e) => {
+        // Ô trơn đang là ngày chọn (chọn ở bảng ngày một ngày không hoá đơn, hoặc lọc kênh làm ô mất số): bấm = bỏ chọn, đúng
+        // như chú thích dưới lịch "bấm lại để bỏ chọn" (ô có số do components/calendar.js lo).
+        const plain = e.target.closest('[data-ng-date]:not([data-cal-date])');
+        if (plain && state.day && plain.getAttribute('data-ng-date') === state.day) { pickDay(state.day, isCurrent); return; }
         const nav = e.target.closest('[data-cal-nav]');
         if (!nav || nav.disabled) return;
         const step = Number(nav.dataset.calNav);
-        navMonth(step ? shiftYm(state.ym, step) : anchorYm(), isCurrent, nav.dataset.calNav);
+        navMonth(step ? shiftYm(state.ym, step) : null, isCurrent, nav.dataset.calNav);
     });
 }
 
-/** ◀ ▶ lùi / tới một tháng, ● về tháng hiện tại của máy chủ; không sang tháng chưa tới, không lùi quá MIN_YM. Thân màn dựng
- *  lại cả khối nên tiêu điểm bàn phím mất theo nút vừa bấm → ghi lại nút đó cho lượt tải sắp mở (seq + 1); paintCalendar trả
- *  tiêu điểm về nút đó (hoặc ● nếu nút đó vừa bị khoá) để người dùng bàn phím bấm tiếp được. */
+/** ◀ ▶ (target = tháng đích) lùi / tới một tháng: không sang tháng chưa tới, không lùi quá MIN_YM. ● (target = null) LUÔN hỏi
+ *  máy chủ tháng hiện tại của NÓ (không gửi năm / tháng) — tab để mở qua nửa đêm sang tháng mới bấm ● vẫn tới đúng tháng mới,
+ *  không bị neo ở tháng của lượt tải trước. Thân màn dựng lại cả khối → ghi chỗ thẻ lịch trên màn hình và nút vừa bấm cho
+ *  lượt tải sắp mở (seq + 1) để paintCalendar đặt lại. */
 function navMonth(target, isCurrent, from) {
-    const anchor = anchorYm();
-    if (target > anchor) target = anchor;
-    if (target < MIN_YM) target = MIN_YM;
-    if (target === state.ym) return;
-    navFocus = document.activeElement?.closest?.('#ng-cal [data-cal-nav]') ? { seq: seq + 1, from } : null;
+    if (target !== null) {
+        const anchor = anchorYm();
+        if (target > anchor) target = anchor;
+        if (target < MIN_YM) target = MIN_YM;
+        if (target === state.ym) return;
+    }
+    const card = document.getElementById('ng-cal-card');
+    navFrom = { seq: seq + 1, from, focus: !!document.activeElement?.closest?.('#ng-cal [data-cal-nav]'),
+        top: card ? card.getBoundingClientRect().top : null, y: window.scrollY };
     state.ym = target;
     fill('ng-thang', monthOptions());
     load(isCurrent, false);
@@ -535,9 +549,13 @@ async function load(isCurrent, keepDay) {
     const my = ++seq;
     const alive = () => my === seq && isCurrent();
     if (!keepDay) { state.day = null; state.orders = null; ordSeq++; }
-    if (state.ym) syncUrl();
+    syncUrl();
+    // Đổi tháng bằng ◀ ● ▶ của lịch: giữ chiều cao thân màn trong lúc chờ — khung chờ ngắn hơn nhiều, trang co lại thì trình
+    // duyệt kéo trang lên và lịch trôi khỏi chỗ người xem đang nhìn.
+    const keepH = navFrom?.seq === my ? body.offsetHeight : 0;
     charts.destroy();   // huỷ biểu đồ cũ TRƯỚC khi khung chờ thay canvas
     body.innerHTML = `${skeletonGrid(4, 110)}<div class="bc-mt-3">${skeleton(300)}</div>`;
+    body.style.minHeight = keepH ? `${keepH}px` : '';
     const [y, mo] = state.ym ? state.ym.split('-').map(Number) : [undefined, undefined];
     let d;
     try {
@@ -546,6 +564,7 @@ async function load(isCurrent, keepDay) {
     } catch (err) {
         if (!alive()) return;
         state.d = null;
+        body.style.minHeight = '';
         body.innerHTML = errorState(err, 'Không tải được doanh số theo ngày');
         return;
     }
@@ -555,6 +574,7 @@ async function load(isCurrent, keepDay) {
     fill('ng-thang', monthOptions());
     if (state.day && !(d.days || []).some((x) => x.date === state.day && !x.future)) { state.day = null; state.orders = null; }
     syncUrl();
+    body.style.minHeight = '';   // cùng lượt với vẽ thân mới → trang không co lại giữa chừng
     renderBody(body, d, isCurrent);
     if (!d.meta.days_passed) return;
     // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
