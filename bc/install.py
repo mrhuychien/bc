@@ -11,10 +11,17 @@ import frappe
 # Mùng 1 Tết (dương lịch) — chỉ là giá trị khởi tạo; về sau quản trị sửa trong
 # BC Settings, code KHÔNG đọc bảng này (mọi nơi đọc từ BC Settings.tet_dates).
 # Theo âm lịch Việt Nam (UTC+7) — có năm lệch lịch Trung Quốc (UTC+8) một ngày, vd 2030: 02/02 chứ không phải 03/02.
-# docs/verified/harness/lunar_check.mjs đối chiếu từng năm với lib/lunar.js; sửa giá trị đã seed → thêm patch (v0_3).
+# Đã đối chiếu từng năm với lib/lunar.js (docs/verified/harness/lunar_check.mjs) và với phép tính thiên văn độc lập
+# (test_seed_tet.py). Năm liền nhau, không bỏ năm nào: mùa Tết cần cả năm đang xét lẫn năm trước.
+# seed_settings() thêm năm còn thiếu ở MỖI lần bench migrate (không ghi đè dòng đã có) → nối dài bảng không cần patch;
+# chỉ SỬA giá trị đã seed mới phải thêm patch (vd bc.patches.v0_3.tet_2030).
 SEED_TET_DATES = {  # năm: (tháng, ngày) mùng 1 Tết dương lịch
 	2023: (1, 22), 2024: (2, 10), 2025: (1, 29), 2026: (2, 17),
 	2027: (2, 6), 2028: (1, 26), 2029: (2, 13), 2030: (2, 2),
+	2031: (1, 23), 2032: (2, 11), 2033: (1, 31), 2034: (2, 19),
+	2035: (2, 8), 2036: (1, 28), 2037: (2, 15), 2038: (2, 4),
+	2039: (1, 24), 2040: (2, 12), 2041: (2, 1), 2042: (1, 22),
+	2043: (2, 10), 2044: (1, 30), 2045: (2, 17),
 }
 
 

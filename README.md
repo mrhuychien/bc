@@ -705,7 +705,9 @@ chỉ đọc trên MariaDB của bench thật.
 
 Bộ thử chạy SQL thật trên MariaDB với schema sinh từ DocType JSON của ERPNext v16 + các app (không cần
 bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 30 (code ketoan thật cho MT), ATTP 15 (so vi sai với `tong_quan`
-/ `so_lieu` của sx thật), ngày Tết 6 + 14 (bảng ngày Tết mặc định khớp âm lịch Việt Nam từng năm), patch 12, vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
+/ `so_lieu` của sx thật), ngày Tết 6 + 32 (bảng ngày Tết mặc định 2023–2045 liền một dãy, khớp âm lịch Việt Nam từng
+năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 12,
+vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
 (so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 40 + 30 giao diện (vai quản trị + người xem), **Kho**: tồn kho
 120, hạn dùng 88, kiểm kê 73, nhập TP 135, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 111 (+ 115 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 14; **Báo cáo sản xuất** 163
@@ -740,7 +742,16 @@ mới của `shell.css` cho tới khi F5; tab đã mở Theo ngày từ trước
 thì màn Báo cáo sản xuất báo "chưa có số liệu".
 
 Sau khi cài: mở `/app/bc-settings`, kiểm tra nhóm hàng + bảng ngày Tết (đã seed
-2023–2030, theo âm lịch Việt Nam), gán role **BC Viewer** cho người xem.
+2023–2045, theo âm lịch Việt Nam), gán role **BC Viewer** cho người xem.
+
+**Ngày Tết tới 2045.** Bảng mặc định (`SEED_TET_DATES` trong `bc/install.py`) đi liền 2023–2045, từng năm đã đối chiếu
+với `lib/lunar.js` và với một phép tính thiên văn độc lập (giờ Việt Nam, UTC+7). Mỗi lần `bench migrate`, bc tự thêm vào
+BC Settings › Ngày Tết những năm của bảng mà site còn thiếu — site đang dừng ở 2030 nhận 2031–2045 ở lần migrate kế tiếp,
+không cần patch; dòng đã có (kể cả dòng quản trị đã tự sửa) giữ nguyên, không ghi đè. BC Settings đang không lưu được (vd
+một năm có hai dòng) thì migrate không thêm năm nào, lỗi nằm ở Error Log "bc after_migrate: seed BC Settings". bc không có
+ngày Tết dự phòng: thiếu năm thì phần Tết của báo cáo báo "Chưa khai báo ngày Tết …" (khoảng 60 ngày sau Tết cuối của
+bảng) — trước đó quản trị thêm năm mới trên Desk hoặc nối dài bảng mặc định (chỉ SỬA giá trị đã seed mới cần patch,
+xem Tết 2030 dưới đây).
 
 **Tết 2030.** Bảng seed cũ ghi mùng 1 Tết 2030 là 03/02 (ngày của lịch Trung Quốc); âm lịch Việt Nam là **02/02/2030**.
 `bench migrate` chạy patch `bc.patches.v0_3.tet_2030` một lần: đổi dòng 2030 của BC Settings › Ngày Tết sang 02/02 nếu nó

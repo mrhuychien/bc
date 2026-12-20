@@ -7,7 +7,8 @@ cd "$(dirname "$0")"
 python3 -B extract_cf.py >/dev/null
 fail=0
 for t in test_sx.py test_channel.py test_cn.py test_attp.py test_tet_source.py test_vc.py test_ns.py test_sections.py \
-		test_kho_ton.py test_kho_han.py test_kho_kk.py test_kho_nhap.py test_kho_nen.py test_sx_hop.py test_patches.py; do
+		test_kho_ton.py test_kho_han.py test_kho_kk.py test_kho_nhap.py test_kho_nen.py test_sx_hop.py test_patches.py \
+		test_seed_tet.py; do
 	echo "═══ $t"; python3 -B "$t" | tail -1 || fail=1
 	python3 -B "$t" >/dev/null 2>&1 || fail=1
 done
