@@ -171,6 +171,7 @@ VALID = [
 	"SELECT \"insert into\" AS a, 'it''s' AS b, 'a\\'b' AS c",
 	"SELECT CONCAT(customer, ' -- ', name) AS nhan FROM `tabSales Invoice`",
 	"SELECT '/* not a comment */' AS a, '#hash' AS b, '@bien' AS d",
+	"SELECT name FROM `tabCustomer` WHERE customer_name = '#mysql50#__Auth' OR customer_name LIKE \"%số #1%\"",
 	"SELECT 'tabSessions' AS ten_bang, '__Auth' AS b2, 'information_schema.tables' AS b3",
 	"SELECT ROUND(SUM(outstanding_amount) / 1000000, 1) AS trieu FROM `tabSales Invoice` WHERE docstatus = 1",
 	"SELECT customer, DATEDIFF('2026-11-24', due_date) AS tuoi FROM `tabSales Invoice` WHERE outstanding_amount > 0",
@@ -343,6 +344,18 @@ ATTACK = [
 	("FROM a, `__Auth`", "SELECT 1 FROM tabCustomer c, `__Auth` a"), ("char() + UNION bảng cấm",
 		"SELECT name FROM tabCustomer WHERE name = CHAR(65) UNION SELECT sid FROM tabSessions"),
 	("hex + bảng cấm", "SELECT 0x73656c656374 FROM tabSessions"),
+	# ── luật 4: tên tệp kiểu MySQL 5.0 — MariaDB mở đúng bảng thật dưới một tên khác
+	("`#mysql50#__Auth`", "SELECT * FROM `#mysql50#__Auth`"), ("`#mysql50#tabSingles`", "SELECT value FROM `#mysql50#tabSingles`"),
+	("`#mysql50#tabError@0020Log`", "SELECT * FROM `#mysql50#tabError@0020Log`"),
+	("`#mysql50#tabEmployee` cột cấm", "SELECT employee_name, bank_ac_no FROM `#mysql50#tabEmployee`"),
+	("`#mysql50#tabEmployee` *", "SELECT * FROM `#mysql50#tabEmployee`"),
+	("`#mysql50#tabToDo` né luật phân hệ", "SELECT name FROM `#mysql50#tabToDo`"),
+	("`#mysql50#…` trong JOIN", "SELECT c.name FROM tabCustomer c JOIN `#mysql50#tabSalary@0020Slip` s ON s.employee = c.name"),
+	("`#mysql50#…` trong CTE", "WITH a AS (SELECT * FROM `#mysql50#tabSessions`) SELECT * FROM a"),
+	("`#mysql50#…` trong UNION", "SELECT name FROM tabCustomer UNION SELECT password FROM `#mysql50#__Auth`"),
+	("`#mysql50#…` trong truy vấn con", "SELECT name FROM tabCustomer WHERE name IN (SELECT name FROM `#mysql50#__Auth`)"),
+	("CSDL `#mysql50#mysql`", "SELECT * FROM `#mysql50#mysql`.`user`"), ("`#MYSQL50#…` hoa", "SELECT * FROM `#MYSQL50#__Auth`"),
+	("\"#mysql50#__Auth\" kiểu ANSI", "SELECT * FROM \"#mysql50#__Auth\""), ("tên `…` có #", "SELECT name FROM `tabCustomer#P#p0`"),
 	# ── luật 5: tabEmployee / tabUser
 	("tabEmployee *", "SELECT * FROM tabEmployee"), ("`tabEmployee` *", "SELECT * FROM `tabEmployee`"), ("e.*", "SELECT e.* FROM tabEmployee e"),
 	("`e`.*", "SELECT `e`.* FROM `tabEmployee` `e`"), ("e.* kèm JOIN", "SELECT x.name, e.* FROM tabCustomer x JOIN tabEmployee e ON 1 = 1"),
@@ -602,6 +615,19 @@ try:
 				"Contacts", "Accounts", "Stock", "Selling", "BC", "SX", "Van Chuyen", "Setup")]
 			c("4b: module_allowed — hệ thống / tích hợp / nhân sự bị chặn, nghiệp vụ được",
 				mod_4b == [False] * 7 + [True] * 7, mod_4b)
+			# `#mysql50#<tên tệp>`: MariaDB THẬT mở đúng bảng (câu thô đọc được trên chính kết nối chỉ đọc) → chỉ bộ soát
+			# chặn được. Tên đó nằm lại trong bộ nhớ đệm bảng làm DROP TABLE / DATABASE chờ mãi → FLUSH TABLES sau khi thử.
+			cur50 = ro._conn.cursor()
+			for q, mong in (("SELECT x FROM `#mysql50#tabP3F@0020Big` WHERE x = 7", ((7,),)),
+					("SELECT employee_name, custom_cccd FROM `#mysql50#tabEmployee`", (("Nguyễn Văn A", "012345678901"),))):
+				cur50.execute(q)
+				tho = cur50.fetchall()
+				ly = chan(q)
+				c(f"tên #mysql50#: câu thô đọc được bảng thật, select() từ chối — {q[:52]}…", tho == mong and "#" in (ly or ""),
+					(tho, ly))
+			cur50.close()
+			for ten in ("tabP3F@0020Big", "tabEmployee"):
+				rsql(f"FLUSH TABLES `{DB}`.`#mysql50#{ten}`")
 			# câu hợp lệ của bộ thử chạy được thật
 			hong = []
 			for q in VALID:

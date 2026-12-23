@@ -601,7 +601,8 @@ lấy được.
   `tab…` trong câu phải là bảng của một DocType có trên site, và DocType đó không thuộc phân hệ hệ thống / thư / tích
   hợp / địa chỉ liên hệ / nhân sự (Core, Desk, Email, Integrations, Website, Automation, Custom, Printing, Social,
   Workflow, Portal, Telephony, Contacts, HR, Payroll, app `ns`, MISA Integration) — bảng mới của các phân hệ đó bị
-  chặn mà không cần kể tên; `get_schema` theo cùng luật. Câu bị chặn → lý do ngắn cho mô
+  chặn mà không cần kể tên; `get_schema` theo cùng luật. Tên trong dấu `` ` `` có ký tự `#` bị chặn (`` `#mysql50#…` `` là
+  cách MariaDB mở một bảng dưới tên khác, né mọi luật theo tên). Câu bị chặn → lý do ngắn cho mô
   hình, mô hình viết lại câu khác. Chạy dạng `SET STATEMENT max_statement_time=10 FOR SELECT * FROM (<câu>) AS _t LIMIT
   …`: ≤ 200 dòng, ≤ 40.000 ký tự. Ô chuỗi được che tên khách / NCC và tên người (không phân biệt hoa thường — `UPPER(tên)`
   cũng che) **rồi mới** cắt 200 ký tự (cắt trước thì tên nằm ở chỗ cắt lọt một nửa); cột người
@@ -717,7 +718,7 @@ giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước 
 928, mã giả khách / NCC 58, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 274, luật
 tĩnh 65, giao diện hai màn 268 + 183 (lượt "đã cũ"); P2: nền dùng chung 123, cửa gọi OpenAI 140, phản biện 84, nhóm
-Kiểm soát 98, chỉ số lệch chuẩn 69, bản tin tuần / tháng 157, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 141, máy hỏi đáp 183, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 65. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
+Kiểm soát 98, chỉ số lệch chuẩn 69, bản tin tuần / tháng 157, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 143, máy hỏi đáp 183, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 65. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
 `docs/verified/harness/run_all.sh` (xem README trong thư mục đó).
 
 ## Cài đặt / deploy

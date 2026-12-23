@@ -22,6 +22,9 @@ Luật (spec §2.2):
    phụ của Employee). So không phân biệt hoa thường, viết trần hay trong `…`. Tên bảng nằm trong chuỗi '…' không phải
    tham chiếu bảng; riêng chuỗi "…" (MariaDB có chế độ ANSI_QUOTES biến "…" thành tên) bằng đúng tên bảng cấm thì
    vẫn chặn.
+   Tên `…` có ký tự # bị chặn ngay ở bộ tách từ: `#mysql50#__Auth`, `#mysql50#tabError@0020Log` (dạng tên tệp của
+   MySQL 5.0) được MariaDB mở thành ĐÚNG bảng thật nhưng không giống tên nào trong luật 3, 4, 4b, 5. Tên DocType và
+   tên cột của Frappe không bao giờ có #.
 5. tabEmployee / tabUser: câu có nhắc bảng này thì không được dùng '*' (trừ COUNT(*)), không NATURAL JOIN, và mọi
    tên cột của bảng đó ngoài ALLOWED_COLUMNS bị chặn ở mọi vị trí (SELECT, WHERE, ORDER BY, trong hàm, USING…). Cột
    viết kèm bí danh (e.x): bí danh của Employee / User → x phải nằm trong danh sách cho phép; bí danh chắc chắn của
@@ -261,6 +264,8 @@ def tach(sql: str) -> list:
 			ten = "".join(buf)
 			if not ten.strip():
 				raise _Loi("tên rỗng trong dấu `")
+			if "#" in ten:   # `#mysql50#tab…`: MariaDB mở bảng thật dưới một tên khác (xem luật 4)
+				raise _Loi("tên trong dấu ` không được có ký tự #")
 			out.append(_Tu("i", ten))
 			i = k + 1
 			continue
@@ -309,7 +314,7 @@ def tach(sql: str) -> list:
 def _bang_cam(ten: str) -> bool:
 	"""Tên (đã chữ thường) là bảng cấm theo luật 4."""
 	t = ten.strip()
-	if t.startswith("__"):
+	if t.startswith(("__", "#mysql50#")):
 		return True
 	if t in BANG_CAM:
 		return True
