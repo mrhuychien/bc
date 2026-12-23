@@ -111,6 +111,9 @@ def get_installed_apps(*a, **k):
 
 
 # ─── DB ────────────────────────────────────────────────────────────────────
+_KHONG_TRUYEN = object()  # như EmptyQueryValues của Frappe
+
+
 class _DB:
 	def __init__(self):
 		self.conn = None
@@ -125,14 +128,21 @@ class _DB:
 			self.connect()
 		return self.conn.cursor()
 
-	def sql(self, query, values=None, as_dict=False, as_list=False, pluck=False, debug=False, **kw):
+	def sql(self, query, values=_KHONG_TRUYEN, as_dict=False, as_list=False, pluck=False, debug=False, **kw):
 		cur = self._cur()
 		self.queries.append(query)
-		# Frappe v16 chuyển values qua pymysql y hệt (pyformat %(k)s / %s; tuple → (a,b)).
-		if values in (None, (), {}):
+		# Như Frappe v16 (database.py, đã thử trên site thật): KHÔNG truyền values → chạy nguyên câu; có truyền → ghép
+		# tham số, kể cả () / {} (ký tự % trong câu phải viết %%); giá trị lẻ → (values,). Hệ quả: truyền thẳng None với
+		# câu không có chỗ điền là LỖI trên site thật — bộ giả phải lỗi y như vậy.
+		if values is _KHONG_TRUYEN:
 			cur.execute(query)
 		else:
-			cur.execute(query, values)
+			if not isinstance(values, (tuple, list, dict)):
+				values = (values,)
+			try:
+				cur.execute(query, values)
+			except TypeError as e:  # mysqlclient báo ProgrammingError cho lỗi ghép tham số
+				raise pymysql.err.ProgrammingError(str(e)) from e
 		rows = cur.fetchall() if cur.description else ()
 		if pluck:
 			return [r[0] for r in rows]
@@ -143,7 +153,7 @@ class _DB:
 			return [list(r) for r in rows]
 		return tuple(rows)
 
-	def sql_list(self, query, values=None, **kw):
+	def sql_list(self, query, values=(), **kw):
 		return [r[0] for r in self.sql(query, values)]
 
 	def escape(self, s, percent=True):

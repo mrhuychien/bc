@@ -361,7 +361,7 @@ def _catalog() -> dict:
 		if dt not in ix:
 			return []
 		try:
-			return [r[0] for r in frappe.db.sql(sql, params) if r[0]]
+			return [r[0] for r in frappe.db.sql(sql, params or {}) if r[0]]  # {} chứ không None: Frappe ghép (None,)
 		except Exception as ex:  # noqa: BLE001 — thiếu cột (bản Frappe cũ): route loại này thành "Trang khác"
 			_log(f"catalog {dt}", ex)
 			return []
