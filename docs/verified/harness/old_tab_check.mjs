@@ -10,7 +10,7 @@ const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/sx-tet', '/thoi-gian-thuc']) {
+for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/sx-tet', '/thoi-gian-thuc', '/hoat-dong']) {
     errors.length = 0;
     await page.goto(`${base}/bc#${r}`);
     await page.waitForTimeout(2500);
@@ -20,6 +20,16 @@ for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/sx-tet', '/thoi-gian
     const ok = drawn && !t.includes('Lỗi tải trang') && !errors.some((e) => /export named|binding name|import not found/i.test(e));
     n++; if (!ok) bad++;
     console.log(ok ? '  ✓' : '  ✗', `tab cũ mở ${r}`, ok ? '' : (errors.join(' | ') || t.slice(0, 120)));
+    if (r === '/thoi-gian-thuc' || r === '/hoat-dong') {
+        // Hoạt động nhân viên: khối mới trên Thời gian thực và màn #/hoat-dong chỉ dùng export CÓ SẴN của lib/ — với lib cũ vẫn
+        // vẽ xong số (khối có dòng tóm tắt từ get_live; màn có ô số + bảng nhân viên), không kẹt ở khung chờ.
+        const sel = r === '/hoat-dong' ? '#hd-kpis .bc-stat' : '#lv-hd #lv-hd-sum b';
+        const full = await page.waitForFunction((x) => document.querySelectorAll(x).length > 0
+            && (x !== '#hd-kpis .bc-stat' || !!document.querySelector('#hd-people-table [data-hd-uid], #hd-people-table .bc-empty')), sel, { timeout: 10000 }).then(() => true, () => false);
+        n++; if (!full || errors.length) bad++;
+        console.log(full && !errors.length ? '  ✓' : '  ✗', r === '/hoat-dong' ? 'tab cũ mở /hoat-dong: lib cũ → ô số + bảng nhân viên vẽ đủ'
+            : 'tab cũ mở /thoi-gian-thuc: lib cũ → khối "Nhân viên trên ERPNext" vẽ số từ get_live', full && !errors.length ? '' : (errors.join(' | ') || t.slice(0, 200)));
+    }
     if (r === '/ngay') {
         // lib/api.js cũ chưa có kd.dailyReport: view mới phải tự gọi được bc.api.kd.get_daily_report (hàm gọi chung đã có từ
         // trước) và vẽ đủ ô số + lịch tháng (components/calendar.js + lib/lunar.js cũ) + bảng ngày + thẻ đơn hàng — không dừng ở banner.

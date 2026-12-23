@@ -15,6 +15,9 @@ done
 # Kinh doanh › Theo ngày: số tính tay + so vi sai với pkd.api.daily.get_daily_sales THẬT (180 kịch bản ngẫu nhiên có hạt giống)
 echo "═══ test_kd_ngay.py"; out=$(BC_TEST_DB=bc_test_kd_ngay python3 -B test_kd_ngay.py 2>&1); rc=$?
 echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+# Hoạt động nhân viên: bc.api.hoat_dong.get_live / get_day trên MariaDB thật, DB riêng (bộ thử dựng chỉ mục creation như v16)
+echo "═══ test_hoat_dong.py"; out=$(BC_TEST_DB=bc_test_hd python3 -B test_hoat_dong.py 2>&1); rc=$?
+echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Trợ lý AI: mỗi bộ thử một DB riêng; LLM giả, không bộ nào ra mạng
 for t in render redact llm store rules_kd rules_kho rules_cn rules_vc rules_ns he_thong api pipeline tinh \
 		p2_nen openai review ks kpi brief p2_e2e chat sql qa p3_e2e; do
@@ -80,6 +83,16 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "═══ ui_ngay.mjs"; out=$(node ui_ngay.mjs http://127.0.0.1:8164 http://127.0.0.1:8165 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'server.py 816[45]' || true
+	# Hoạt động nhân viên: #/hoat-dong + khối trên #/thoi-gian-thuc, hai vai × 1366 / 390 px trên seed riêng (DB bc_test_hd_ui,
+	# cổng 8187 người xem / 8186 quản trị) — mọi số = get_day / get_live thật; đổi ngày, tự làm mới (đồng hồ giả), lỗi, 3D, ẩn mảng
+	pkill -f 'server.py 818[67]' || true; sleep 0.5
+	BC_TEST_DB=bc_test_hd_ui python3 -B seed_ui_hd.py >/dev/null || fail=1
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_hd_ui python3 -B server.py 8187 > /tmp/bc-ui-hd-v.log 2>&1 &)
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_hd_ui BC_UI_USER=Administrator python3 -B server.py 8186 > /tmp/bc-ui-hd-a.log 2>&1 &)
+	sleep 1.5
+	echo "═══ ui_hd.mjs"; out=$(node ui_hd.mjs http://127.0.0.1:8187 http://127.0.0.1:8186 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	pkill -f 'server.py 818[67]' || true
 	# Trợ lý AI: #/tro-ly + #/ai (LLM giả, hàng đợi giả, chặn mạng) — 2 lượt seed riêng (fresh / stale)
 	for pass in fresh stale; do
 		pkill -f 'seed_ui_ai.py serve 812[89]' || true; sleep 0.5

@@ -12,8 +12,8 @@ function check(label, ok, detail = '') {
     checks.push(ok);
     console.log(`  ${ok ? '✓' : '✗'} ${label}${ok ? '' : `  ${String(detail).slice(0, 300)}`}`);
 }
-const ALL = ['thoi-gian-thuc', 'tro-ly', 'tong-quan', 'ngay', 'thang', 'tet', 'tinh-thanh', 'san-pham', 'san-xuat', 'sx-tet',
-    'ton-kho', 'han-dung', 'kiem-ke', 'nhap-tp', 'van-chuyen', 'cong-no', 'phai-tra', 'nhan-su', 'attp'];  // = SECTIONS
+const ALL = ['thoi-gian-thuc', 'hoat-dong', 'tro-ly', 'tong-quan', 'ngay', 'thang', 'tet', 'tinh-thanh', 'san-pham',
+    'san-xuat', 'sx-tet', 'ton-kho', 'han-dung', 'kiem-ke', 'nhap-tp', 'van-chuyen', 'cong-no', 'phai-tra', 'nhan-su', 'attp'];  // = SECTIONS
 
 function watch(page, errors) {
     page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -71,7 +71,9 @@ try {
     await A.click('.bc-am-row:has([data-section="cong-no"])');
     await countIs(A, 'Đang ẩn 1');
     check('bấm công tắc Phải thu → máy chủ lưu ẩn cong-no', await hiddenNow(A) === '["cong-no"]');
-    check('menu quản trị đánh dấu Phải thu "đang ẩn"', await A.$('#bc-sidebar a[data-route="/cong-no"] .bc-side-hidden') !== null
+    // Menu vẽ dấu khi lời gọi set của TRANG về (sự kiện bc:hidden-sections); hiddenNow là lời gọi riêng, có thể về trước → chờ dấu.
+    const marked = await A.waitForSelector('#bc-sidebar a[data-route="/cong-no"] .bc-side-hidden', { timeout: 5000 }).then(() => true, () => false);
+    check('menu quản trị đánh dấu Phải thu "đang ẩn"', marked
         && await A.$('#bc-sidebar a[data-route="/phai-tra"] .bc-side-hidden') === null);
 
     await A.click('[data-group="Công nợ"]');  // còn Phải trả đang hiện → "Ẩn cả nhóm"
@@ -160,8 +162,8 @@ try {
     await M.goto(`${viewer}/bc#/thoi-gian-thuc`);
     await M.waitForSelector('#bc-bottom-nav .bc-nav-item', { timeout: 20000 });
     const bottom = await M.$$eval('#bc-bottom-nav [data-route]', (els) => els.map((e) => e.dataset.route));
-    check('điện thoại: thanh dưới bỏ màn ẩn, bù màn kế tiếp (4 + Thêm)', bottom.length === 5 && !bottom.includes('/tong-quan') && bottom.includes('/tro-ly'),
-        bottom.join(','));   // màn kế tiếp theo thứ tự menu: Trợ lý AI
+    check('điện thoại: thanh dưới bỏ màn ẩn, bù màn kế tiếp (4 + Thêm)', bottom.length === 5 && !bottom.includes('/tong-quan') && bottom.includes('/hoat-dong'),
+        bottom.join(','));   // màn kế tiếp theo thứ tự menu: Hoạt động nhân viên (ngay sau Thời gian thực)
     await M.click('#bc-nav-more');
     const sheet = await M.textContent('.bc-modal, [role="dialog"], body');
     check('điện thoại: sheet "Thêm" không có Phải thu / Nhân sự', !sheet.includes('Phải thu') && !sheet.includes('Nhân sự & lương'));

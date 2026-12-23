@@ -5,6 +5,7 @@
 export const NAV_GROUPS = [
     { title: 'Điều hành', items: [
         { route: '/thoi-gian-thuc', label: 'Thời gian thực', icon: 'fa-tower-broadcast' },
+        { route: '/hoat-dong', label: 'Hoạt động nhân viên', icon: 'fa-user-clock' },
         { route: '/tro-ly', label: 'Trợ lý AI', icon: 'fa-wand-magic-sparkles' },
     ] },
     { title: 'Kinh doanh', items: [

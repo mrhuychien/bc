@@ -714,7 +714,7 @@ vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 111 (+ 115 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 14; **Báo cáo sản xuất** 163
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 106
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1036 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
-giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 7. **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
+giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 10; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 288 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 58, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 274, luật
 tĩnh 65, giao diện hai màn 268 + 183 (lượt "đã cũ"); P2: nền dùng chung 123, cửa gọi OpenAI 140, phản biện 84, nhóm
@@ -829,6 +829,71 @@ vòng sáng trên từng khu; dòng sự kiện trong ngày; biểu đồ theo g
   Phòng họp (toàn cảnh), Bảo vệ (hàng ra/vào theo chứng từ), Nhà xe (đơn chờ giao, quá hạn).
   Khu không có số liệu phù hợp (WC, thay đồ, trạm biến áp…) chỉ hiện mô tả của mô hình.
   Chuyển động máy/người trong mô hình vẫn là minh hoạ, không phải dữ liệu vận hành.
+
+## Hoạt động nhân viên (`#/hoat-dong`, khối trên `#/thoi-gian-thuc`)
+
+Nhóm **Điều hành**, ngay dưới Thời gian thực: ai đang làm việc trên ERPNext, đang làm gì, trong ngày đã làm những gì.
+Chỉ ĐỌC nhật ký sẵn có của ERPNext — không cài thêm theo dõi, không job nền, không ghi gì vào site.
+
+- **Khối "👥 Nhân viên trên ERPNext"** trên `#/thoi-gian-thuc` (ngay dưới sơ đồ xưởng): số đang trực tuyến · người làm
+  việc hôm nay · thao tác hôm nay; "Ai đang làm gì" ("Đang: …" / "Lần cuối: …" + "x phút trước" theo giờ máy chủ, tối
+  đa 40 người, quá thì ghi "+ N người khác"); 20 thao tác mới nhất; link "Xem chi tiết →". API riêng
+  `bc.api.hoat_dong.get_live`, cùng nhịp 60 giây với `get_snapshot` nhưng độc lập: bên này lỗi / chậm không làm hỏng số
+  thời gian thực và ngược lại; phản hồi cũ về muộn bị bỏ.
+- **Sơ đồ 3D**: khu có tên trùng bộ phận (so tên đã bỏ dấu; trùng hẳn hoặc chứa trọn nhau từ hai chữ trở lên —
+  "Phòng kế toán" ↔ "Kế toán - HGC", nhưng "Kho hàng" không khớp "Bán hàng") có thêm danh sách "Đang làm việc trên
+  ERPNext" (người trực tuyến / vừa rời của bộ phận, tối đa 8) NỐI vào cuối card số liệu sẵn có của khu; khu chưa có số
+  liệu nào thì được một card tối giản (số trực tuyến + thao tác của bộ phận).
+- **Màn `#/hoat-dong`** (`get_day`): chọn ngày ◀ / ô ngày / ▶ / "Hôm nay" (`?d=YYYY-MM-DD`; 90 ngày gần nhất — ERPNext
+  tự dọn nhật ký đăng nhập / trang xem sau 90 ngày; "hôm nay" theo giờ máy chủ), ↻ đọc lại ngay (`refresh=1`), tự làm
+  mới 60 giây khi đang xem hôm nay và tab đang mở (giữ bộ lọc, sắp xếp, chữ đang gõ); 8 ô số (đang trực tuyến — chỉ hôm
+  nay, người làm việc + lượt đăng nhập, thao tác, tạo mới, duyệt, huỷ / xoá, đăng nhập sai = tài khoản nhân viên + tên
+  lạ / người ngoài, trang xem); biểu đồ theo giờ (cột = thao tác, đường = số người có thao tác); chip bộ phận + tìm
+  tên không dấu; bảng nhân viên (trạng thái · đang làm, đầu – cuối, thao tác — tổng + tách loại "3 tạo · 8 sửa · 1
+  duyệt", trang xem, việc đang giao, chứng từ chính; vừa màn 1366 px, điện thoại mỗi người một thẻ); bấm một người →
+  dòng thời gian trong ngày (thao tác + trang xem, mới nhất trước) và việc đang giao; bảng theo bộ phận (bấm để lọc) và theo loại chứng từ; dòng sự kiện đủ ngày
+  ("Xem thêm" mỗi lần 50 dòng). Quản trị (System Manager) có link mở chứng từ trên Desk (`/app/<loại>/<số>`, tab mới);
+  người xem chỉ thấy chữ.
+
+**Nguồn** (chỉ SELECT): phiên đăng nhập (`tabSessions`), chứng từ tạo trong ngày (chính dòng chứng từ của loại có duyệt
+hoặc bật “Theo dõi thay đổi”; chỉ DocType có chỉ mục `creation` / `modified`, bảng không chỉ mục bị bỏ, không quét cả
+bảng), lịch sử sửa / duyệt / huỷ / sửa đổi (`tabVersion` — chỉ loại bật “Theo dõi thay đổi” (Track Changes), kể cả bật
+bằng Tuỳ chỉnh biểu mẫu; loại có duyệt đang dùng mà chưa bật được liệt kê trong ghi chú trên màn kèm cách bật), chứng
+từ đã xoá, bình luận / đính kèm / giao việc / hoàn thành việc / chuyển bước duyệt / chia sẻ (`tabComment`), đăng nhập /
+đăng xuất / đăng nhập sai (`tabActivity Log`), trang đã xem (`tabRoute History`; giờ trình duyệt lệch ra ngoài khoảng
+20 phút trước giờ máy chủ ghi thì dùng giờ ghi), việc đang giao (`tabToDo`; đếm đủ, liệt kê 5 việc hạn sớm nhất, đọc lại
+sau 5 phút hoặc khi bấm ↻). Bản ghi hệ thống (tệp đính kèm, chia sẻ, việc được giao, người dùng, lô / số serial tự
+sinh…) không tính. Đăng xuất do hệ thống tự ghi không tính: phiên hết hạn / bị đóng khi trong ngày chưa có hoạt động
+nào trước đó, và phiên cũ bị đóng ngay lúc nhân viên đăng nhập máy khác (Logout ≤ 10 giây trước Login của chính người
+đó). Lượt quản trị "đăng nhập thay" (Impersonate) mang nhãn, không tính là lượt đăng
+nhập / có mặt của nhân viên; sửa / duyệt lúc đó mang nhãn. Thao tác = tạo + sửa + duyệt + huỷ + sửa đổi + xoá + 6 loại
+ghi ở Comment; đăng nhập và xem trang không phải thao tác. Sửa liên tiếp cùng chứng từ trong 10 phút gộp một dòng (×N). Một nguồn hỏng thì nguồn đó tắt (ghi
+chú trên màn), các nguồn khác vẫn có số.
+
+**Độ trễ** (ghi cả trên màn): thao tác trên chứng từ hiện ngay khi nhân viên lưu; trạng thái trực tuyến cập nhật
+khoảng mỗi 10 phút (ERPNext chỉ ghi phiên định kỳ); trang đang xem trễ tới khoảng 15 phút, mở form một chứng từ để xem
+thì không được ghi. Trực tuyến = có phiên / thao tác / trang xem / đăng nhập trong 15 phút qua; vừa rời = trong 60 phút;
+ngày đã qua không có trạng thái trực tuyến. Job nền của hệ thống chạy dưới Administrator nên hiện là "Quản trị hệ
+thống". Cache dùng chung: hôm nay theo phút (30 giây), ngày đã qua 10 phút.
+
+**Riêng tư**: chỉ hiện tên nhân viên (hồ sơ Employee, không có thì tên tài khoản), bộ phận, chức danh, giờ và số đếm.
+Không bao giờ gửi về trình duyệt: email / user id (payload không có ký tự "@"), IP, dữ liệu phiên, giá trị field đã
+sửa, nội dung bình luận / việc / nhật ký, dữ liệu chứng từ đã xoá, đường dẫn thô, field lương / ngân hàng / điện thoại /
+CCCD. Số chứng từ chỉ hiện khi đặt tên theo dãy số (hoặc mã hàng) — xét cả mẫu `naming_series` (kể cả mẫu thêm bằng
+Custom Field / Tuỳ chỉnh biểu mẫu: có mẫu ghép field thì ẩn) và cách đặt tên đổi bằng Tuỳ chỉnh biểu mẫu; chứng từ
+nhân sự / lương / tài khoản / liên hệ chỉ hiện loại, không hiện số. Tên loại chứng từ / báo cáo / workspace: bảng nhãn
+của bc, rồi bản dịch tiếng Việt của Frappe, rồi tên gốc. Mảng này **không gửi cho Trợ lý AI** (không nằm trong `bc.ai.collect.CALLS`, không thuộc nhóm
+AI nào).
+
+**Ẩn**: Quản trị › Ẩn / hiện mảng › "Hoạt động nhân viên" — người xem mất menu, route và cả khối trên Thời gian thực
+(trang không gọi `get_live`; sơ đồ 3D không còn danh sách nhân viên; trang đang mở từ trước bỏ khối ở lượt làm mới kế
+tiếp); gọi thẳng API trả 403. Quản trị vẫn thấy để kiểm tra.
+
+> **Trước khi mở cho lãnh đạo**: thông báo cho nhân viên (văn bản / nội quy) rằng thao tác của họ trên ERPNext được ghi
+> nhật ký và lãnh đạo xem được theo từng người, từng giờ. Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (hiệu lực từ
+> 01/01/2026, hướng dẫn bởi Nghị định 356/2025/NĐ-CP — thay Nghị định 13/2023/NĐ-CP), khoản 3 Điều 25: dữ liệu của người
+> lao động thu thập bằng biện pháp công nghệ chỉ được xử lý khi người lao động biết rõ biện pháp đó. Chưa thông báo thì
+> ẩn mảng này.
 
 ## Đối chiếu với Query Report cũ (bắt buộc trước nghiệm thu)
 

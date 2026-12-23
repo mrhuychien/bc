@@ -51,8 +51,8 @@ GROUPS = {
 
 # Nhãn mảng — PHẢI khớp lib/nav.js (bộ thử so); dùng cho "Xem ở màn {nhãn}".
 SECTION_LABELS = {
-	"thoi-gian-thuc": "Thời gian thực", "tro-ly": "Trợ lý AI", "tong-quan": "Tổng quan", "ngay": "Theo ngày",
-	"thang": "Theo tháng", "tet": "Hàng Tết", "tinh-thanh": "Tỉnh thành", "san-pham": "Sản phẩm",
+	"thoi-gian-thuc": "Thời gian thực", "hoat-dong": "Hoạt động nhân viên", "tro-ly": "Trợ lý AI", "tong-quan": "Tổng quan",
+	"ngay": "Theo ngày", "thang": "Theo tháng", "tet": "Hàng Tết", "tinh-thanh": "Tỉnh thành", "san-pham": "Sản phẩm",
 	"san-xuat": "Báo cáo sản xuất", "sx-tet": "SX Hàng Tết", "ton-kho": "Tồn kho", "han-dung": "Hạn dùng & tồn âm",
 	"kiem-ke": "Kiểm kê & điều chỉnh", "nhap-tp": "Nhập TP & giá vốn", "van-chuyen": "Giao hàng & xe",
 	"cong-no": "Phải thu", "phai-tra": "Phải trả & quỹ", "nhan-su": "Nhân sự & lương",

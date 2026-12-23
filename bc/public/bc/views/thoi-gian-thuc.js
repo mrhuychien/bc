@@ -2,6 +2,9 @@
 // Số liệu: bc.api.live.get_snapshot (cache 30s phía server); tự làm mới mỗi 60s khi tab đang mở
 // và trang đang hiển thị. Sơ đồ 3D chạy trong iframe /bc_xuong (cùng origin) — gửi số liệu
 // xuống bằng postMessage, bridge.js gắn bảng số + vòng sáng lên từng khu.
+// Khối "Nhân viên trên ERPNext": bc.api.hoat_dong.get_live, tải RIÊNG trong cùng nhịp 60s (lỗi bên nào chỉ hỏng phần
+// của bên đó); mảng "Hoạt động nhân viên" đang ẩn với người xem → không dựng khối, không gọi API, sơ đồ không có danh
+// sách người. Khu trên sơ đồ trùng tên bộ phận (Phòng kế toán ↔ bộ phận Kế toán) có thêm danh sách người đang làm việc.
 
 import { call } from '../lib/api.js';
 import { fill } from '../lib/dom.js';
@@ -24,6 +27,9 @@ const FEED = {
 };
 let timers = [];
 let last = null;
+let hd = null;      // payload get_live mới nhất (khối Nhân viên trên ERPNext)
+let hdOn = false;   // mảng hoat-dong mở với người đang xem (quản trị luôn mở)
+let hdSeq = 0;      // lượt gọi get_live mới nhất — phản hồi của lượt cũ về muộn thì bỏ
 const shown = {};   // giá trị đang hiển thị của từng KPI (để đếm số từ cũ → mới)
 
 function stopTimers() { timers.forEach((t) => clearInterval(t)); timers = []; }
@@ -325,20 +331,180 @@ function zonesPayload(d) {
 
 function sendTo3d() {
     const frame = document.getElementById('lv-3d');
-    if (!frame?.contentWindow || !last || !zones.length) return;
+    const h = hdOn ? hd : null;
+    if (!frame?.contentWindow || (!last && !h) || !zones.length) return;
     const d = last;
-    const ticker = d.feed.slice(0, 10).map((e) => {
+    const ticker = d ? d.feed.slice(0, 10).map((e) => {
         const k = FEED[e.kind] || FEED.sale;
         const val = e.kind === 'production' ? `${fmtNum(e.boxes)} hộp` : fmtMoney(e.amount);
         return `<b>${escapeHtml(e.time)}</b> ${k.icon} ${escapeHtml(k.verb)} · ${escapeHtml(e.title || '')} — ${escapeHtml(val)}`;
-    });
-    frame.contentWindow.postMessage({ type: 'bc-live', zones: zonesPayload(d), ticker, stamp: d.meta.time }, location.origin);
+    }) : [];
+    const out = d ? zonesPayload(d) : {};
+    if (h) addPeopleZones(out, h);
+    frame.contentWindow.postMessage({ type: 'bc-live', zones: out, ticker, stamp: (d || h).meta.time }, location.origin);
 }
 
 function onFrameMessage(e) {
     if (e.origin !== location.origin || e.data?.type !== 'bc-3d-ready') return;
     if (Array.isArray(e.data.zones) && e.data.zones.length) zones = e.data.zones;
     sendTo3d();
+}
+
+// ─── Khối "Nhân viên trên ERPNext" (bc.api.hoat_dong.get_live) ──────────────
+const HD_ICON = { create: '🆕', edit: '✏️', submit: '✅', cancel: '⛔', amend: '🔁', delete: '🗑️', comment: '💬', attach: '📎',
+    assign: '📌', assign_done: '☑️', workflow: '🔀', share: '🔗', login: '🔑', logout: '🚪', login_failed: '⚠️', view: '👁️' };
+const HD_STATUS = { online: 'Trực tuyến', recent: 'Vừa rời', offline: 'Ngoại tuyến' };
+const hdKind = (k, kinds) => (kinds && kinds[k]) || 'Hoạt động';
+const hdStatus = (p) => (HD_STATUS[p.status] ? p.status : 'offline');
+
+/** Phút từ giờ "HH:MM" tới giờ máy chủ lúc dựng số liệu (meta.server_now) — không dùng đồng hồ trình duyệt. */
+function hdMinutes(meta, hm) {
+    const toMin = (x) => { const m = /^(\d{2}):(\d{2})/.exec(String(x || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+    const a = toMin(String(meta?.server_now || '').slice(11, 16)), b = toMin(hm);
+    return a === null || b === null ? null : Math.max(0, a - b);
+}
+function hdAgo(meta, hm) {
+    const m = hdMinutes(meta, hm);
+    if (m === null) return hm ? `lúc ${hm}` : '';
+    if (m < 1) return 'vừa xong';
+    if (m < 60) return `${m} phút trước`;
+    const h = Math.floor(m / 60), r = m % 60;
+    return r ? `${h} giờ ${r} phút trước` : `${h} giờ trước`;
+}
+
+/** Các phần mô tả một hoạt động: [loại, "nhãn chứng từ + số chứng từ", đối tác] — chuỗi THÔ (chưa escape). */
+function hdParts(x, kinds) {
+    const kl = hdKind(x.kind, kinds);
+    const what = [x.label && x.label !== kl ? x.label : '', x.doc || ''].filter(Boolean).join(' ');
+    return [kl, what, x.customer || x.supplier || ''];
+}
+function hdActHtml(x, kinds) {
+    const [kl, , party] = hdParts(x, kinds);
+    const label = x.label && x.label !== kl ? escapeHtml(x.label) : '';
+    let doc = '';
+    if (x.doc) {
+        doc = escapeHtml(x.doc);
+        if (window.BC_CONTEXT?.isSysManager && x.doctype) {
+            const slug = String(x.doctype).toLowerCase().replace(/ /g, '-');
+            doc = `<a href="/app/${encodeURIComponent(slug)}/${encodeURIComponent(x.doc)}" target="_blank" rel="noopener">${doc}</a>`;
+        }
+    }
+    return [`<b>${escapeHtml(kl)}</b>`, [label, doc].filter(Boolean).join(' '), party ? escapeHtml(party) : '']
+        .filter(Boolean).join(' · ');
+}
+const hdActText = (x, kinds) => hdParts(x, kinds).filter(Boolean).join(' · ');
+/** "Đang" chỉ khi hoạt động gần nhất còn trong cửa sổ trực tuyến; còn lại là "Lần cuối". */
+const hdIsNow = (p, meta) => p.status === 'online' && !!p.current
+    && (hdMinutes(meta, p.current.time) ?? Infinity) <= (meta.online_minutes || 15);
+
+function hdDoing(p, meta) {
+    const c = p.current;
+    if (c) {
+        return `${hdIsNow(p, meta) ? 'Đang' : 'Lần cuối'}: ${hdActHtml(c, meta.kinds)} · <span class="bc-hd-ago" title="lúc ${escapeHtml(c.time)}">${escapeHtml(hdAgo(meta, c.time))}</span>`;
+    }
+    if (p.status === 'online') return `Đang trực tuyến${p.last_seen ? ` · <span class="bc-hd-ago" title="lúc ${escapeHtml(p.last_seen)}">${escapeHtml(hdAgo(meta, p.last_seen))}</span>` : ''}`;
+    return p.last_seen ? `Lần cuối thấy · <span class="bc-hd-ago" title="lúc ${escapeHtml(p.last_seen)}">${escapeHtml(hdAgo(meta, p.last_seen))}</span>` : 'Chưa hoạt động hôm nay';
+}
+
+function hdCardHtml() {
+    return `<div class="bc-lv-card bc-hd-live" id="lv-hd">
+        <div class="bc-hd-live-head"><div class="bc-lv-title">👥 Nhân viên trên ERPNext</div>
+            <a class="bc-hd-live-more" href="#/hoat-dong">Xem chi tiết →</a></div>
+        <div class="bc-hd-live-sum" id="lv-hd-sum">${skeleton(20, 1, 0)}</div>
+        <div class="bc-hd-live-grid">
+            <div class="bc-hd-live-col"><div class="bc-hd-live-sub">Ai đang làm gì</div><div id="lv-hd-people">${skeleton(44, 4, 6)}</div></div>
+            <div class="bc-hd-live-col"><div class="bc-hd-live-sub">Thao tác mới nhất</div><div id="lv-hd-feed">${skeleton(44, 4, 6)}</div></div>
+        </div>
+        <div class="bc-lv-muted bc-hd-live-note" id="lv-hd-note"></div>
+    </div>`;
+}
+
+function paintHd(h) {
+    const s = h.summary, m = h.meta;
+    fill('lv-hd-sum', `<b id="lv-hd-online">${fmtNum(s.online)}</b> đang trực tuyến · <b id="lv-hd-active">${fmtNum(s.active)}</b> người làm việc hôm nay
+        · <b id="lv-hd-actions">${fmtNum(s.actions)}</b> thao tác hôm nay`);
+    const ppl = h.people || [];
+    fill('lv-hd-people', ppl.length ? `<ol class="bc-hd-plist">${ppl.map((p) => `<li class="bc-hd-p bc-hd-${hdStatus(p)}">
+            <span class="bc-hd-dot" title="${HD_STATUS[hdStatus(p)]}"></span>
+            <div class="bc-hd-p-body"><div class="bc-hd-p-name"><b>${escapeHtml(p.employee_name)}</b>${p.department ? `<span class="bc-hd-p-dept"> · ${escapeHtml(p.department)}</span>` : ''}</div>
+                <div class="bc-hd-p-act">${hdDoing(p, m)}</div></div>
+            <b class="bc-hd-p-n" title="Thao tác hôm nay">${fmtNum(p.actions)}</b></li>`).join('')}</ol>
+        ${m.people_more ? `<div class="bc-lv-muted bc-hd-live-more2">+ ${fmtNum(m.people_more)} người khác — <a href="#/hoat-dong">xem đủ ở trang chi tiết</a></div>` : ''}`
+        : emptyState({ icon: '🌙', title: 'Chưa ai hoạt động trên ERPNext hôm nay' }));
+    const names = Object.fromEntries(ppl.map((p) => [p.uid, p.employee_name]));
+    const evs = h.events || [];
+    fill('lv-hd-feed', evs.length ? `<ol class="bc-lv-feed bc-hd-lfeed">${evs.map((e) => `<li class="bc-lv-ev bc-hd-lev">
+            <span class="bc-lv-ev-time">${escapeHtml(String(e.time || '').slice(0, 5))}</span><span class="bc-lv-ev-icon">${HD_ICON[e.kind] || '•'}</span>
+            <div class="bc-lv-ev-body"><div class="bc-lv-ev-title">${escapeHtml(names[e.uid] || 'Nhân viên khác')}</div>
+                <div class="bc-lv-ev-sub">${hdActHtml(e, m.kinds)}${e.impersonated ? ' · <span class="bc-hd-imp">quản trị đăng nhập thay</span>' : ''}</div></div>
+            <b class="bc-lv-ev-val">${e.repeat > 1 ? `×${fmtNum(e.repeat)}` : ''}</b></li>`).join('')}</ol>`
+        : emptyState({ icon: '🗂️', title: 'Chưa có thao tác nào hôm nay' }));
+    const dl = m.delay_minutes || {};
+    fill('lv-hd-note', `Thao tác hiện ngay khi nhân viên lưu · trạng thái trực tuyến trễ tới khoảng ${fmtNum(dl.online ?? 10)} phút
+        · trang đang xem trễ tới khoảng ${fmtNum(dl.views ?? 15)} phút · cập nhật ${escapeHtml(m.time)}.`);
+}
+
+/** Khớp tên khu ↔ tên bộ phận (đã chuẩn hoá): trùng hẳn, hoặc một bên chứa trọn bên kia theo từ khi phần được chứa có
+ *  từ 2 từ trở lên ("giam doc" ⊂ "ban giam doc"). Một từ đơn không đủ: "hang" (Kho hàng) không khớp "ban hang". */
+function deptMatch(zone, dept) {
+    if (!zone || !dept) return false;
+    if (zone === dept) return true;
+    const inside = (hay, needle) => needle.split(' ').length >= 2 && ` ${hay} `.includes(` ${needle} `);
+    return inside(zone, dept) || inside(dept, zone);
+}
+
+/** Thêm danh sách "Đang làm việc trên ERPNext" vào khu trùng tên bộ phận; khu chưa có số liệu nào → card tối giản. */
+function addPeopleZones(out, h) {
+    const depts = (h.by_department || []).map((x) => ({ x, n: normName(x.department) })).filter((y) => y.n);
+    for (const z of zones) {
+        const t = normName(z.title);
+        if (!t) continue;
+        const exact = depts.filter((y) => y.n === t);
+        const hits = exact.length ? exact : depts.filter((y) => deptMatch(t, y.n));
+        if (!hits.length) continue;
+        const names = new Set(hits.map((y) => y.x.department));
+        const ppl = (h.people || []).filter((p) => names.has(p.department) && p.status !== 'offline');
+        const short = (v) => (v.length > 34 ? `${v.slice(0, 33)}…` : v);
+        const list = { title: 'Đang làm việc trên ERPNext', empty: 'Không ai trong bộ phận đang trực tuyến',
+            rows: ppl.slice(0, 8).map((p) => (p.status === 'online'
+                ? [p.employee_name, short(p.current && hdIsNow(p, h.meta) ? hdActText(p.current, h.meta.kinds) : 'Đang trực tuyến')]
+                : [p.employee_name, `Vừa rời · ${p.last_seen || ''}`.trim(), 'warn'])) };
+        if (out[z.id]) { out[z.id].lists = [...(out[z.id].lists || []), list]; continue; }
+        const on = hits.reduce((a, y) => a + (Number(y.x.online) || 0), 0);
+        const acts = hits.reduce((a, y) => a + (Number(y.x.actions) || 0), 0);
+        out[z.id] = { title: 'Nhân viên trên ERPNext', headline: `${fmtNum(on)} trực tuyến`, level: on ? 'ok' : 'idle', pin: false,
+            scope: 'Nhân viên trên ERPNext',
+            tiles: [{ label: 'Đang trực tuyến', value: `${fmtNum(on)} người` }, { label: 'Thao tác hôm nay', value: fmtNum(acts) }],
+            lists: [list],
+            note: `Bộ phận ${[...names].join(', ')} · trạng thái trực tuyến trễ tới khoảng ${h.meta?.delay_minutes?.online ?? 10} phút.` };
+    }
+}
+
+async function loadHd(isCurrent) {
+    if (!hdOn) return;
+    const my = ++hdSeq;
+    try {
+        const h = await call('bc.api.hoat_dong.get_live');
+        if (my !== hdSeq || !isCurrent() || !hdOn) return;
+        hd = h;
+        paintHd(h);
+        sendTo3d();
+    } catch (err) {
+        if (my !== hdSeq || !isCurrent()) return;
+        if (err?.status === 403) {   // quản trị vừa ẩn mảng (trang mở từ trước): bỏ khối, thôi gọi
+            hdOn = false;
+            hd = null;
+            document.getElementById('lv-hd')?.remove();
+            sendTo3d();
+            return;
+        }
+        if (!hd) {
+            fill('lv-hd-sum', '');
+            fill('lv-hd-people', errorState(err, 'Không tải được hoạt động nhân viên'));
+            fill('lv-hd-feed', '');
+        }
+        fill('lv-hd-note', 'Lỗi tải hoạt động nhân viên — thử lại sau');
+    }
 }
 
 async function load(isCurrent) {
@@ -381,6 +547,9 @@ export async function render({ container, isCurrent }) {
     stopTimers();
     charts.destroy();
     last = null;
+    hd = null;
+    const ctx = window.BC_CONTEXT || {};
+    hdOn = !!ctx.isSysManager || !(ctx.hiddenSections || []).includes('hoat-dong');
     Object.keys(shown).forEach((k) => delete shown[k]);
     window.removeEventListener('message', onFrameMessage);
     window.addEventListener('message', onFrameMessage);
@@ -404,6 +573,7 @@ export async function render({ container, isCurrent }) {
                 <div class="bc-lv-muted">Chạm vào khu vực để xem số liệu · nút ▦ Số liệu bật khung số trên sơ đồ</div>
             </div>
             <iframe id="lv-3d" class="bc-lv-3d" src="/bc_xuong?v=${v}" title="Sơ đồ xưởng 3D RVHG" loading="lazy" allow="fullscreen" allowfullscreen></iframe>
+            ${hdOn ? hdCardHtml() : ''}
             <div class="bc-lv-grid">
                 <div class="bc-lv-card"><div class="bc-lv-title">⚡ Hoạt động trong ngày</div><div id="lv-feed">${skeleton(48, 5, 6)}</div></div>
                 <div class="bc-lv-col">
@@ -424,8 +594,8 @@ export async function render({ container, isCurrent }) {
         const ring = document.getElementById('lv-ring');
         if (ring) ring.style.strokeDashoffset = String(97.4 * (1 - left / REFRESH_SEC));
         fill('lv-count', `${left}s`);
-        if (left <= 0) { left = REFRESH_SEC; load(isCurrent); }
+        if (left <= 0) { left = REFRESH_SEC; load(isCurrent); loadHd(isCurrent); }
     }, 1000));
-    await load(isCurrent);
+    await Promise.all([load(isCurrent), loadHd(isCurrent)]);
 }
 

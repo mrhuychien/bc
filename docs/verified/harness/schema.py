@@ -148,13 +148,19 @@ def build(db=DB, only=None):
 			made.append(name)
 		except Exception as e:  # noqa
 			print("skip", name, e, file=sys.stderr)
-	# Bảng DocType tối giản — frappe.db.exists("DocType", X) chỉ cần name/issingle/istable/module.
+	# Bảng DocType tối giản — frappe.db.exists("DocType", X) chỉ cần name/issingle/istable/module; bc.api.hoat_dong
+	# đọc thêm track_changes / is_submittable / is_virtual / autoname (cột thật của v16, giá trị lấy từ DocType JSON).
 	cur.execute("CREATE TABLE `tabDocType` (`name` varchar(140) PRIMARY KEY, `module` varchar(140), "
-		"`issingle` int(1) NOT NULL DEFAULT 0, `istable` int(1) NOT NULL DEFAULT 0, `custom` int(1) NOT NULL DEFAULT 0) "
+		"`issingle` int(1) NOT NULL DEFAULT 0, `istable` int(1) NOT NULL DEFAULT 0, `custom` int(1) NOT NULL DEFAULT 0, "
+		"`track_changes` int(1) NOT NULL DEFAULT 0, `is_submittable` int(1) NOT NULL DEFAULT 0, "
+		"`is_virtual` int(1) NOT NULL DEFAULT 0, `autoname` varchar(140) DEFAULT NULL) "
 		"DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci")
 	for name, (f, d) in docs.items():
-		cur.execute("INSERT INTO `tabDocType` VALUES (%s,%s,%s,%s,0)",
-			(name, d.get("module"), int(bool(d.get("issingle"))), int(bool(d.get("istable")))))
+		cur.execute("INSERT INTO `tabDocType` (`name`, `module`, `issingle`, `istable`, `custom`, `track_changes`, "
+			"`is_submittable`, `is_virtual`, `autoname`) VALUES (%s,%s,%s,%s,0,%s,%s,%s,%s)",
+			(name, d.get("module"), int(bool(d.get("issingle"))), int(bool(d.get("istable"))),
+			int(bool(d.get("track_changes"))), int(bool(d.get("is_submittable"))), int(bool(d.get("is_virtual"))),
+			d.get("autoname") or None))
 	conn.close()
 	return made, singles
 

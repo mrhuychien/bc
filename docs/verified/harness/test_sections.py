@@ -20,6 +20,7 @@ VIEWER, ADMIN, SM = "viewer@example.com", "Administrator", "sm@example.com"  # S
 # method → mảng (route bỏ "/"). Đổi bảng này phải là quyết định có chủ ý.
 EXPECTED = {
 	"live.get_snapshot": "thoi-gian-thuc",
+	"hoat_dong.get_live": "hoat-dong", "hoat_dong.get_day": "hoat-dong",
 	"ai.get_feed": "tro-ly", "ai.get_badge": "tro-ly",
 	"ai.get_qa": "tro-ly", "ai.ask": "tro-ly", "ai.get_answer": "tro-ly",   # hỏi đáp (P3)
 	"kd.get_summary": "tong-quan", "kd.get_channels": "tong-quan", "kd.get_item_groups": "tong-quan",

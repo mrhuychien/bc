@@ -16,6 +16,7 @@ const ASSET_V = encodeURIComponent(CTX.assetVersion || '');
 const withV = (p) => (ASSET_V ? `${p}?v=${ASSET_V}` : p);
 const ALL_VIEWS = {
     '/thoi-gian-thuc': () => import(withV('./views/thoi-gian-thuc.js')),
+    '/hoat-dong': () => import(withV('./views/hoat-dong.js')),
     '/tro-ly': () => import(withV('./views/tro-ly.js')),
     '/tong-quan': () => import(withV('./views/tong-quan.js')),
     '/ngay': () => import(withV('./views/ngay.js')),
