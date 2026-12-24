@@ -103,6 +103,8 @@ c("luật tên khoá không rỗng nghĩa: llm/ có nhắc bc_ai_anthropic_key",
 	for s in strings_of(TREES[k])))
 # Đọc site config: frappe.conf / frappe.get_conf / frappe.get_site_config / frappe.local.conf.
 CONF_ALLOW = {"api/ns.py": {"ns_tinh_lai_salaryday"},   # cờ cấu hình nghiệp vụ, không phải khoá
+	# Nạp số hệ thống cũ: từ chối khi Frappe đang ghi log mọi câu truy vấn kèm giá trị ("logging": 2)
+	"api/ls_nap.py": {"logging"},
 	# P3: nơi DUY NHẤT đọc tài khoản chỉ đọc (spec P3 §5) + thông số nối CSDL của site
 	"ai/sqlro.py": {"bc_ai_ro_user", "bc_ai_ro_password", "db_name", "db_socket", "db_host", "db_port"}}
 
@@ -142,8 +144,8 @@ for k, t in NGOAI.items():
 		ten = khoa_doc(t, node)
 		if ten is None or ten not in CONF_ALLOW.get(k, set()):
 			lo_conf.append((k, ten, ast.unparse(node)))
-c("ngoài bc/ai/llm/: chỉ đọc frappe.conf theo danh sách cho phép (api/ns.py: ns_tinh_lai_salaryday)", not lo_conf,
-	lo_conf)
+c("ngoài bc/ai/llm/: chỉ đọc frappe.conf theo danh sách cho phép (api/ns.py: ns_tinh_lai_salaryday; api/ls_nap.py: logging)",
+	not lo_conf, lo_conf)
 c("danh sách cho phép còn đúng (mỗi mục vẫn được đọc — xoá mục cũ khi code đổi)", all(
 	{khoa_doc(TREES[k], n) for n in conf_reads(TREES[k])} >= v for k, v in CONF_ALLOW.items() if k in TREES), CONF_ALLOW)
 # Biến cấp module giữ khoá / config: không gán frappe.conf… ở cấp module (kể cả llm/: khoá đọc lúc gọi, không cache).

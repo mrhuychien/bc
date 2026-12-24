@@ -102,7 +102,88 @@ Quy ước cần biết khi đọc số:
 - Mở màn **chưa chọn ngày nào** (như kd): thẻ đơn hàng nhắc bấm một ngày trên lịch hoặc ở bảng ngày.
 
 Màn này không thêm bảng hay field nào: deploy chỉ cần `bench build --app bc && bench restart` (**không cần `migrate`**).
-Sau deploy `BC.build` phải là `bc-p11-r2`; tab mở từ trước deploy nên F5 (xem mục Cài đặt / deploy).
+Sau deploy tab mở từ trước nên F5 (xem mục Cài đặt / deploy).
+
+## Lịch sử bán hàng (`#/lich-su`) và Nạp số hệ thống cũ (`#/nap-lich-su`)
+
+Nhóm **Kinh doanh**, ngay dưới Sản phẩm: doanh số các năm tài chính, ghép số của **hệ thống cũ** (theo tháng) với hoá đơn của
+hệ thống mới. Số cũ do quản trị nạp từ file "bảng phân tích bán hàng" của hệ thống cũ (`.html`); chưa nạp thì màn báo "Chưa có
+số liệu của hệ thống cũ". Bản này chỉ thêm hai màn — **các báo cáo khác tính y như trước**, kể cả khi đã nạp.
+
+**Cách ghép** (`bc/api/_ls.py`, `bc/api/ls.py`): số của một tháng = hoá đơn trên hệ thống mới + số cũ của tháng đó, nếu tháng đó
+nằm từ tháng hệ thống cũ **bắt đầu bán đều** đến hết **mốc** (BC Settings › "Dùng số hệ thống cũ đến hết tháng"). Số cũ ngoài
+khoảng đó — vài dòng lẻ trước nó (thường là ghi sai ngày), phần sau mốc — không cộng vào đâu, chỉ ghi ở chân màn. Tháng ≤ mốc mà
+cả hai hệ thống đều có số thì cộng cả hai — trang nạp liệt kê các tháng đó để quản trị lùi mốc nếu là cùng một hoá đơn. Tháng
+sau mốc mà hệ thống mới **chưa bắt đầu bán đều** (chưa có hoá đơn, hoặc chỉ có vài hoá đơn lùi ngày, chạy thử) là **tháng hở**:
+báo ngay đầu màn; năm và mùa Tết chứa nó không coi là trọn nên không so tăng trưởng.
+
+**Bán đều** (một luật cho cả hai hệ thống, `bc/api/_ls_doc.py`): tháng có bán ra **và** số dòng (hệ thống mới: số hoá đơn bán) đều
+≥ 10% trung vị các tháng của chính hệ thống đó. Một hệ thống *bắt đầu* bán đều ở tháng đầu của dải đầu tiên có ít nhất hai tháng
+bán đều liền nhau: một dòng ghi sai ngày, một hoá đơn to hay một tháng chạy thử đứng riêng không mở đầu gì, nên các tháng trống
+sau nó không thành "bán 0 đồng". Hệ thống mới vừa chạy một tháng thì tính từ tháng đó.
+
+Năm tab, một ô Kênh; tab và kênh nằm trên URL (`#/lich-su?t=khach&k=npp`):
+
+1. **Tổng quan** — bốn ô số (năm trọn gần nhất, mùa Tết gần nhất, tăng trưởng bình quân/năm, tháng cao nhất), biểu đồ bán ra
+   từng năm chồng theo kênh (bấm một năm xem cơ cấu), bảng bán ra / trả về / thực bán / tỷ lệ trả / tăng trưởng, lưới tỷ trọng
+   từng tháng trong năm (bấm một ô xem số).
+2. **Mùa Tết** — mùa Tết năm Y = hàng Tết bán ra từ tháng đầu mùa (BC Settings) của năm Y−1 đến hết tháng có mùng 1 Tết; luỹ
+   kế hết từng tháng; trả về = hàng Tết khách trả trong 12 tháng kể từ tháng đầu mùa — tháng nào trong đó không đủ số thì ghi
+   "thiếu T3, T4" dưới số và không tính tỷ lệ trả. Kèm bán ra và số hộp theo nhóm hàng.
+3. **Khách hàng**, 4. **Sản phẩm**, 5. **Tỉnh thành** — từng dòng × năm tài chính: xem theo bán ra / thực bán (Sản phẩm thêm số
+   hộp), tìm không dấu, bấm một dòng xem đủ các năm. Mặc định ẩn dòng không phát sinh gì từ năm gốc của Δ % đến nay (có câu báo
+   số dòng đang ẩn; dòng Tổng không gồm các dòng đó); khách đã ngừng mua sau năm gốc vẫn còn, nên Δ % của dòng Tổng đúng bằng
+   tăng trưởng ở tab Tổng quan.
+
+Quy ước cần biết khi đọc số:
+
+- **Tiền trước VAT** như mọi màn doanh số: bán ra, trả về (ghi số dương), thực bán = bán ra − trả về. Số cũ lưu theo tháng ×
+  khách × mã hàng, đơn vị nghìn đồng.
+- **Năm tài chính** theo BC Settings. Năm / mùa đang chạy hoặc thiếu tháng luôn ghi rõ "(đến dd/mm)", "(từ 01/2023)", "(thiếu
+  T5)" — có tháng hở nữa thì ghép cả hai: "(đến 15/12, thiếu 4 tháng)" — và không đem so tăng trưởng với năm trọn.
+- **Kênh**: tab Tổng quan và Mùa Tết tính theo kênh lúc bán (nhóm khách ghi trên hoá đơn; số cũ theo nhóm khách của hệ thống
+  cũ). Tab Khách hàng theo kênh **hiện tại** của khách, nên tổng có thể khác tab Tổng quan.
+- **Loại hàng**: mã cũ đã khớp theo nhóm hàng đang dùng; mã chưa khớp theo bảng "Nhóm hàng cũ → loại hàng" trên trang nạp.
+- Khách / mã hàng cũ **chưa khớp** với bản ghi đang dùng vẫn được tính, đứng thành dòng riêng có nhãn "chưa khớp".
+- Tab Sản phẩm không gồm hàng đang ẩn và phần hệ thống cũ không ghi rõ mã, nên tổng có thể thấp hơn tab Tổng quan.
+
+### Nạp số cũ (chỉ quản trị)
+
+Sau khi cập nhật app và chạy `bench migrate` (tạo ba bảng `BC Sales History`, `… Customer`, `… Item`), vào `/bc` › **Quản trị ›
+Nạp số hệ thống cũ**:
+
+1. **Chọn file** (`.html` của bảng phân tích cũ, hoặc `.json` xuất từ nó; tối đa 24 MB) → **Kiểm tra file**: chưa ghi gì, chỉ
+   hiện số dòng, tổng, từng năm, mốc sẽ dùng, cái gì bị thay, sửa tay nào giữ / mất.
+2. **Nạp vào hệ thống** — thay toàn bộ số cũ đang có trong **một giao dịch**: đọc lại cơ sở dữ liệu so với tổng của file rồi mới
+   xong; lỗi ở bước nào thì số cũ, liên kết và mốc còn nguyên. Số cũ, mốc, loại hàng hay liên kết đã bị người khác đổi từ lúc kiểm
+   tra thì máy chủ từ chối: kiểm tra lại file rồi nạp. Mạng đứt giữa chừng thì màn tự hỏi lại máy chủ rồi mới báo; máy chủ còn
+   đang ghi thì hỏi tiếp tới khoảng 5 phút, hết giờ mà vẫn chưa xong thì nói rõ là chưa có kết quả.
+3. **Đối chiếu** bảng từng năm với bảng cũ. Bảng cũ tính năm từ tháng 4; bc tính theo BC Settings nên từng năm có thể khác,
+   tổng cả kỳ thì trùng.
+4. **Mốc dùng số cũ**: hệ thống gợi ý tháng cuối hệ thống cũ còn bán đều, trước tháng hệ thống mới bắt đầu bán đều; vài hoá đơn
+   lẻ (lùi ngày, chạy thử) không kéo mốc. Chỉ chọn được từ tháng hệ thống cũ bắt đầu bán đều: các dòng lẻ trước đó vẫn được nạp
+   để đối chiếu, trang ghi rõ là không dùng. Bấm Lưu để giữ mốc đó qua các lần nạp sau.
+5. **Khớp khách, mã hàng**: tự nối theo tên / mã (bỏ qua hoa thường, khoảng trắng, dấu), chỉ khi đúng một–một — hai tên chỉ khác
+   dấu không bao giờ bị gộp, chỗ còn nghi ngờ thì để trống. **Liên kết đang có được giữ** qua "Khớp lại" và mọi lần nạp sau, kể
+   cả khi khách / mã hàng trên ERPNext đã đổi tên hay được gộp; chỉ nhường cho kết quả khớp đúng tên hơn (đang nối "Lân" với
+   "Lan" mà có thêm khách đúng tên "Lân" thì chuyển sang khách đó). "Khớp lại" tìm cho các dòng còn trống: bấm sau khi tạo
+   thêm khách, mã hàng. Bấm một dòng chưa khớp để sửa liên kết trên form Desk — dòng thành "Sửa tay", máy không đụng tới nữa;
+   bỏ dấu "Sửa tay" rồi Lưu thì liên kết bị xoá trống và "Khớp lại" tìm từ đầu. Đổi tên hay xoá khách / mã hàng trên ERPNext
+   không bị số cũ chặn; xoá thì dòng cũ về "chưa khớp".
+6. **Nhóm hàng cũ → loại hàng**: sửa khi tên nhóm cũ làm hàng Tết bị xếp nhầm. **Xoá dữ liệu lịch sử** khi nạp nhầm file.
+
+Nạp thẳng trên máy chủ: `bench --site <site> execute bc.api.ls_nap.load_file --kwargs "{'path': '/…/file.html'}"`. Site đang bật
+`"logging": 2` (Frappe ghi mọi câu truy vấn kèm giá trị) thì trang nạp từ chối, để tên khách không lọt vào log.
+
+**Riêng tư**: file thật, tên khách và tổng thật **không nằm trong repo** (bộ thử dùng số bịa), không ra log hay lời báo lỗi. Ba bảng
+chỉ System Manager mở được trên Desk; người xem chỉ thấy qua màn Lịch sử bán hàng, ẩn được ở Quản trị › Ẩn / hiện mảng. Trợ
+lý AI **không dùng** số cũ, không đọc được ba bảng này. Tên khách cũ được che như tên khách đang dùng, trừ: tên trùng một
+nhãn báo cáo ("Khách lẻ", "Du lịch", tên tỉnh) để nguyên; tên gõ thường mà trùng chữ hay dùng ("chị cần", "thành công")
+chỉ nhận khi viết hoa như tên riêng hoặc đứng sau "của". Câu hỏi gõ một tên có ở cả hai hệ thống thì hiểu là khách **đang
+dùng** — nạp số cũ không đổi khách của câu hỏi nào.
+
+Có sẵn trên máy chủ nhưng **chưa màn nào dùng**: công tắc "Dùng số hệ thống cũ trong các báo cáo" (BC Settings, đang tắt) và
+`bc.api.ls.get_month_ref` — để làm số tham chiếu trong các báo cáo hiện tại ở bản sau.
 
 ## Công nợ (`#/cong-no`, `#/phai-tra`)
 
@@ -395,8 +476,9 @@ nhật được", để số cũ không bị đọc như số sáng nay.
     (từ 2 từ hoặc 6 ký tự);
   - ô nào mang tên khách / NCC / chuỗi siêu thị mà không khớp hồ sơ nào thì vẫn được cấp mã mới — không để lọt;
   - khi lưu, chỉ mã **đã thật sự gửi trong lượt gọi đó** mới được đổi lại thành tên; mã mô hình tự bịa bị loại.
-  Ghi chú của quản trị trên thẻ và ô "Bối cảnh công ty" là chữ tự do: ghi chú được che như trên, còn tên gọi tắt
-  hoặc viết khác hồ sơ thì máy không nhận ra — đừng ghi tên riêng vào hai chỗ này.
+  Ghi chú của quản trị trên thẻ và ô "Bối cảnh công ty" là chữ tự do: cả hai được che như câu hỏi của phần Hỏi số
+  liệu (gõ thường, VIẾT HOA, thiếu dấu đều nhận ra), còn tên gọi tắt thì máy không nhận ra — đừng ghi tên gọi tắt vào
+  hai chỗ này. Đọc bảng tên bị lỗi thì lượt AI dừng, không gửi đề bài thiếu tên cần che.
 - Đề bài và gói số không được lưu, không được ghi log. Lời chỉ được lưu sau khi đã thay số và kiểm.
 - Người xem chỉ thấy nhận định dành cho lãnh đạo, đang mở, và **mọi** mảng mà nhận định dùng số đều đang hiện với
   họ (ẩn mảng Công nợ → nhận định công nợ biến mất; ẩn mảng Trợ lý AI → mất menu, API trả 403). Chứng từ liên quan,
@@ -625,12 +707,16 @@ phải "đúng nghĩa".
 
 **Riêng tư.** Gửi Claude chỉ có: đề bài hệ thống, câu hỏi + tối đa 3 lượt hỏi đáp trước (trình duyệt giữ, ≤ 4.000 ký
 tự, máy chủ không lưu), kết quả công cụ đã cắt, đã che. Câu hỏi, lịch sử, bối cảnh công ty, ô chuỗi của kết quả SQL
-được che **ngặt**: mọi tên khách / NCC đã biết (kể cả tên một từ ngắn; chữ đưa về NFC, không phân biệt hoa thường với
-tên ≥ 2 từ / ≥ 6 ký tự, tên một từ ngắn thêm dạng VIẾT HOA, tên ≥ 2 từ cả khi gõ không dấu) và tên người đã biết (tài
-khoản, nhân viên); chỉ
-mã đã thật sự gửi trong câu hỏi đó được đổi lại thành tên. Không lưu câu hỏi, câu trả lời, đề bài, kết quả tra cứu vào
-CSDL: `BC AI Run` chỉ ghi model, token, chi phí, số bước tra, số con số đã kiểm / chưa kiểm, số lượt gọi, trạng thái
-và một lời báo ngắn cố định. Error Log của phần này chỉ có tên loại lỗi + dòng code. Khoá Claude chỉ `bc/ai/llm/` đọc;
+được che **ngặt**, che xong mới cắt: mọi tên khách / NCC đã biết và tên người đã biết (tài khoản, nhân viên). Tên so theo
+từ, không so theo ký tự: gõ thường, VIẾT HOA, thiếu dấu, khác dấu câu, chỗ đặt dấu thanh đều nhận ra; tên một từ ngắn
+(< 6 ký tự) chỉ nhận khi viết đúng như lưu hoặc VIẾT HOA. Một chỗ khớp nhiều tên thì tên nhận được **nhiều chữ nhất**
+thắng ("NPP A - Tỉnh B" không thành câu hỏi về "NPP A"); khách đang dùng xét trước, khách của hệ thống cũ chỉ lấp chỗ còn
+trống. Dấu phẩy, ngoặc, xuống dòng ngăn hai tên. Tên tỉnh, kênh, chữ thường chỉ giống tên khi bỏ dấu ("có thể", "chỉ còn"),
+chữ thường trùng tên khách cũ ("ba năm", "thành công") để nguyên. Chỉ mã đã thật sự gửi trong câu hỏi đó được đổi lại
+thành tên. Không lưu câu hỏi, câu trả lời, đề bài, kết quả tra cứu vào CSDL: `BC AI Run` chỉ ghi model, token, chi phí, số
+bước tra, số con số đã kiểm / chưa kiểm, số lượt gọi, trạng thái và một lời báo ngắn cố định. Error Log của phần này chỉ có
+tên loại lỗi + dòng code; câu hỏi và lịch sử bị bỏ khỏi tham số
+của yêu cầu ngay khi nhận, vì Frappe chép cả tham số vào Error Log. Khoá Claude chỉ `bc/ai/llm/` đọc;
 mật khẩu tài khoản chỉ đọc chỉ `bc/ai/sqlro.py` đọc (luật tĩnh kiểm cả cây `bc/`). Công cụ chỉ đọc, không công cụ nào
 gửi dữ liệu ra ngoài. **Lưu ý cho quản trị**: `run_select` gửi kết quả truy vấn cho Claude — tên khách / NCC / người
 đã che, còn nội dung khác của ô (địa chỉ, ghi chú, diễn giải) thì không; không muốn gửi thì đừng khai tài khoản chỉ đọc.
@@ -674,7 +760,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p11-r2` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r1` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -697,28 +783,31 @@ thường xuyên thì nâng `MAX_TOKENS` trong `bc/ai/qa.py`. Giá đọc cache 
 hơi cao hơn thực, an toàn cho trần. Vì tên khách đã thành mã, SQL của quản trị không lọc được theo tên / mã khách cụ thể
 (hỏi theo nhóm, kênh, tỉnh thì được). Chữ tự do trong payload màn báo cáo (ghi chú, diễn giải) chỉ che tên khách / NCC
 từ 2 từ hoặc 6 ký tự (như lượt ngày) — tên một từ ngắn nằm giữa câu trong ô đó có thể lọt. Tên gọi tắt ("Tân Phát"),
-tên một từ ngắn gõ chữ thường, tên dính liền chữ khác (`CONCAT(x, tên)` không dấu cách) không nhận ra được. Câu hỏi +
-lịch sử nằm tạm trong cache Redis (không trong tham số job) từ lúc hỏi tới lúc job bắt đầu, tối đa 330 giây. Khối "Thời gian thực" chưa tra được. **Chưa kiểm trên site
-thật**: chưa có lượt gọi Claude thật nào với công cụ (bộ thử dựng request thật nhưng mô hình giả), chưa chạy tài khoản
-chỉ đọc trên MariaDB của bench thật.
+tên một từ ngắn gõ chữ thường, tên dính liền chữ khác (`CONCAT(x, tên)` không dấu cách) không nhận ra được. Tên hai từ mở
+đầu bằng từ xưng hô ("Cô …", "Chị …") mà cả câu gõ không dấu thì chỉ nhận khi viết hoa hoặc đứng sau "của / cho / với".
+Khách chỉ có ở hệ thống cũ mà tên gõ thường thành chữ hay dùng ("chị cần", "cửa hàng lớn") thì để nguyên. Câu hỏi + lịch sử
+nằm tạm trong cache Redis (không trong tham số job) từ lúc hỏi tới lúc job bắt đầu, tối đa 330 giây. Khối "Thời gian thực"
+chưa tra được. **Chưa kiểm trên site thật**: chưa có lượt gọi Claude thật nào với công cụ (bộ thử dựng request thật nhưng mô
+hình giả), chưa chạy tài khoản chỉ đọc trên MariaDB của bench thật.
 
 ## Kiểm thử
 
 Bộ thử chạy SQL thật trên MariaDB với schema sinh từ DocType JSON của ERPNext v16 + các app (không cần
 bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 30 (code ketoan thật cho MT), ATTP 15 (so vi sai với `tong_quan`
-/ `so_lieu` của sx thật), ngày Tết 6 + 32 (bảng ngày Tết mặc định 2023–2045 liền một dãy, khớp âm lịch Việt Nam từng
-năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 12,
+/ `so_lieu` của sx thật), ngày Tết 6 + 58 (bảng ngày Tết mặc định 2023–2045 và bảng các năm trước đó dùng cho số cũ: liền một dãy, khớp âm lịch
+Việt Nam từng năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 12,
 vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
-(so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 40 + 30 giao diện (vai quản trị + người xem), **Kho**: tồn kho
-120, hạn dùng 88, kiểm kê 73, nhập TP 135, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
-lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 111 (+ 115 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 14; **Báo cáo sản xuất** 163
+(so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 41 + 30 giao diện (vai quản trị + người xem), **Kho**: tồn kho
+121, hạn dùng 88, kiểm kê 73, nhập TP 152, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
+lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 113 (+ 117 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 16; **Báo cáo sản xuất** 163
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 106
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1036 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
-giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 10; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 288 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
-928, mã giả khách / NCC 58, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
-kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 274, luật
+giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 11; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 288 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
+**Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 627, quyền ba bảng 41, nạp số cũ 503 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 237 (so với phép đếm từng ngày viết riêng), API 243, che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.601 và trang nạp 274 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
+928, mã giả khách / NCC 71, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
+kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật
 tĩnh 65, giao diện hai màn 268 + 183 (lượt "đã cũ"); P2: nền dùng chung 123, cửa gọi OpenAI 140, phản biện 84, nhóm
-Kiểm soát 98, chỉ số lệch chuẩn 69, bản tin tuần / tháng 157, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 143, máy hỏi đáp 183, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 65. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
+Kiểm soát 98, chỉ số lệch chuẩn 69, bản tin tuần / tháng 161, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 150, máy hỏi đáp 190, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 65. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
 `docs/verified/harness/run_all.sh` (xem README trong thư mục đó).
 
 ## Cài đặt / deploy
@@ -731,7 +820,8 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p11-r2`** (màn Kinh doanh › Theo ngày có lại lịch tháng kèm bán ra từng ngày; `bc-p11-r1`: màn này viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
+Dấu build hiện tại **`bc-p12-r1`** (màn Lịch sử bán hàng + trang Nạp số hệ thống cũ — **cần `bench migrate`** để tạo ba bảng số
+cũ; chưa migrate thì trang nạp báo rõ, màn khác không bị ảnh hưởng; `bc-p11-r2`: màn Kinh doanh › Theo ngày có lại lịch tháng kèm bán ra từng ngày; `bc-p11-r1`: màn này viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
 chưa nhập kho" theo mốc tính nợ vào hộp của sx — D230): sau `bench build` + `restart`, gõ `BC.build` trong
 Console của `/bc` phải ra đúng chuỗi này (khác là trình duyệt / CDN còn shell cũ). View tải kèm `?v=<assetVersion>` đổi
 mỗi lần mở trang nên trang mở mới luôn lấy view mới; riêng **tab đã mở trước deploy** (hoặc CDN bỏ qua query string) còn giữ
@@ -920,6 +1010,8 @@ bc/api/        _common.py (guard, settings, fy_range, tet_season, cache, kênh),
                common.py, kd.py, tet.py, sx.py, sx_hop.py (Báo cáo sản xuất — Ghi hộp), live.py, cn.py (công nợ),
                attp.py, vc.py (vận chuyển), ns.py (nhân sự), kho.py (nền nhóm Kho) + kho_ton.py, kho_han.py, kho_kk.py, kho_nhap.py,
                sections.py (ẩn / hiện mảng), hidden.py, share.py, _provinces.py,
+               ls.py (Lịch sử bán hàng), ls_nap.py (nạp số cũ), _ls.py (lõi đọc số cũ), _ls_doc.py (đọc file cũ),
+               _ls_khop.py (khớp tên), hoat_dong.py (Hoạt động nhân viên),
                ai.py (API màn Trợ lý AI + Cấu hình AI)
 bc/ai/         Trợ lý AI: registry.py (Signal, @rule, @detector, KPIS), collect.py, rules/, detectors/,
                store.py, render.py, redact.py, budget.py, prompt.py, llm/ (nơi duy nhất gọi mạng + đọc khoá),

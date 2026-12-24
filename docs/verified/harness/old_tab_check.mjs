@@ -10,7 +10,7 @@ const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/sx-tet', '/thoi-gian-thuc', '/hoat-dong']) {
+for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/san-pham', '/sx-tet', '/thoi-gian-thuc', '/hoat-dong']) {
     errors.length = 0;
     await page.goto(`${base}/bc#${r}`);
     await page.waitForTimeout(2500);

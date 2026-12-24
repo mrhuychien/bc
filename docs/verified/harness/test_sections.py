@@ -27,6 +27,7 @@ EXPECTED = {
 	"kd.get_top_customers": "tong-quan", "kd.get_daily": "ngay", "kd.get_daily_report": "ngay", "kd.get_orders": "ngay",
 	"kd.get_monthly": "thang",
 	"kd.get_provinces": "tinh-thanh", "kd.get_top_products": "san-pham",
+	"ls.get_overview": "lich-su", "ls.get_matrix": "lich-su", "ls.get_month_ref": "ngay",
 	"tet.get_npp_growth": "tet", "tet.get_npp_detail": "tet", "tet.get_mt_detail": "tet", "tet.get_items": "tet",
 	"sx_hop.get_overview": "san-xuat", "sx_hop.get_day": "san-xuat", "sx_hop.get_compare": "san-xuat",
 	"sx.get_items": "sx-tet", "sx.get_daily_summary": "sx-tet", "sx.get_daily_detail": "sx-tet",
@@ -39,7 +40,9 @@ EXPECTED = {
 KHONG_MANG = {"ai.get_admin", "ai.run_now", "ai.run_brief", "ai.set_status", "ai.set_rule", "ai.test_connection",
 	"common.get_context_meta", "sections.get_hidden", "sections.set_hidden", "hidden.list_hidden",
 	"hidden.search_items", "hidden.hide_item", "hidden.unhide_item", "share.list_leaders", "share.create_leader",
-	"share.grant_existing", "share.issue_link", "share.revoke_link", "share.set_enabled", "share.login", "share.logout"}
+	"share.grant_existing", "share.issue_link", "share.revoke_link", "share.set_enabled", "share.login", "share.logout",
+	"ls_nap.preview", "ls_nap.commit", "ls_nap.get_status", "ls_nap.set_cutover", "ls_nap.set_in_reports",
+	"ls_nap.set_kind", "ls_nap.rematch", "ls_nap.clear"}
 
 
 def whitelisted():
@@ -63,6 +66,54 @@ def guard_section(stmt):
 		return None
 	a = stmt.value.args
 	return a[0].value if a and isinstance(a[0], ast.Constant) else ""
+
+
+def cuoi_doan(src, i):
+	"""Vị trí ngay sau khối {…} bắt đầu ở i, hoặc sau dấu ";" kết thúc câu bắt đầu ở i (đếm ngoặc, bỏ qua chuỗi
+	'…' "…" `…` và chú thích //)."""
+	khoi, muc, j = src[i] == "{", 0, i
+	while j < len(src):
+		ch = src[j]
+		if ch in "'\"`":
+			k = j + 1
+			while k < len(src) and src[k] != ch:
+				k += 2 if src[k] == "\\" else 1
+			j = k + 1
+			continue
+		if src.startswith("//", j):
+			j = src.find("\n", j)
+			if j < 0:
+				break
+			continue
+		if ch in "([{":
+			muc += 1
+		elif ch in ")]}":
+			muc -= 1
+			if khoi and muc == 0:
+				return j + 1
+		elif ch == ";" and muc == 0 and not khoi:
+			return j + 1
+		j += 1
+	return len(src)
+
+
+def loi_route_quan_tri(src, route, nhan):
+	"""shell.js: màn quản trị `route` chỉ được nhắc trong đoạn chạy khi IS_ADMIN (thân `if (IS_ADMIN) { … }` hoặc câu
+	`if (IS_ADMIN) …;`); đăng ký VIEW_MODULES đúng một lần, trong khối if (IS_ADMIN) { … }; đúng một mục menu nhãn
+	`nhan` trong nhóm Quản trị (câu if (IS_ADMIN) NAV_GROUPS.push(…)). Trả danh sách chỗ sai ([] = đúng)."""
+	doan = [(m.end(), cuoi_doan(src, m.end())) for m in re.finditer(r"\bif \(IS_ADMIN\)\s*", src)]
+	trong = lambda i, ds: any(a <= i < b for a, b in ds)  # noqa: E731
+	ten = route.strip("/")
+	ra = [("nhắc ngoài đoạn IS_ADMIN, dòng", src.count("\n", 0, m.start()) + 1)
+		for m in re.finditer(re.escape(ten), src) if not trong(m.start(), doan)]
+	dk = list(re.finditer(re.escape(f"VIEW_MODULES['{route}'] = () => import(withV('./views/{ten}.js'))"), src))
+	if len(dk) != 1 or not trong(dk[0].start(), [(a, b) for a, b in doan if src[a] == "{"]):
+		ra.append(("đăng ký trong khối if (IS_ADMIN) { … }", len(dk)))
+	menu = [(a, b) for a, b in doan if src.startswith("NAV_GROUPS.push({ title: 'Quản trị', admin: true,", a)]
+	muc = list(re.finditer(r"\{ route: '" + re.escape(route) + r"', label: '([^']*)'", src))
+	if len(muc) != 1 or muc[0].group(1) != nhan or not trong(muc[0].start(), menu):
+		ra.append(("mục menu nhóm Quản trị", [m.group(1) for m in muc]))
+	return ra
 
 
 def call(dotted, user):
@@ -124,6 +175,9 @@ if __name__ == "__main__":
 	shell = open(os.path.join(BC_ROOT, "bc/public/bc/shell.js"), encoding="utf-8").read()
 	views = re.findall(r"'/([a-z-]+)': \(\) => import\(withV\('\./views/", shell.split("const IS_ADMIN")[0])
 	c("shell.js ALL_VIEWS = đúng các mảng", sorted(views) == sorted(_common.SECTIONS), views)
+	loi_nap = loi_route_quan_tri(shell, "/nap-lich-su", "Nạp số hệ thống cũ")
+	c("shell.js: #/nap-lich-su chỉ đăng ký trong khối if (IS_ADMIN) { … }, mục menu 'Nạp số hệ thống cũ' ở nhóm"
+		" Quản trị", not loi_nap, loi_nap)
 
 	# ── Mặc định + quyền quản lý ──
 	c("mặc định không ẩn gì", _common.hidden_sections() == set() and common.build_context_meta()["hiddenSections"] == [])

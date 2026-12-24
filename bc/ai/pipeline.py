@@ -257,7 +257,7 @@ def _write_groups(pack: dict, by_name: dict, run: str, run_type: str, now, t0: f
 	model = daily_model()
 	limit = cint(conf("ai_max_signals")) or DEFAULT_MAX_SIGNALS
 	mask = redact.build(bool(cint(conf("ai_mask_parties", 1))))
-	system = prompt.system_prompt(today)
+	system = prompt.system_prompt(today, mask)     # trước mask.begin() của từng nhóm (docstring prompt)
 	kinds = registry.kind_map(by_name.values())   # kiểu đúng của số (KPIS + lời quy tắc lượt này) — chỉ xét lời mô hình
 	an = hidden_sections()   # bộ quản trị đặt (đọc thẳng tabSingles, không theo người gọi)
 	dung = None    # lý do dừng gọi tiếp (hết credit / mất khoá / vượt trần / hết giờ): nhóm còn lại chỉ đóng lời cũ
@@ -403,13 +403,14 @@ def _co_so(block) -> bool:
 
 def _ctx(sid: str, row: dict, sig, today, mask) -> dict:
 	"""Một tín hiệu trong đề bài. Lời quy tắc gửi đi CÒN placeholder (lời đã thay số có thể chứa tên khách thật).
-	Chữ tự do (ghi chú của quản trị, lời quy tắc) → mask_text che tên khách / NCC xuất hiện giữa câu (mask.mask chỉ
-	thay chuỗi bằng đúng một tên). Không gửi chứng từ, tên Insight, signal_key."""
+	Tên khách / NCC nằm giữa câu: lời quy tắc (máy chủ dựng) → mask_text, ghi chú của quản trị (người gõ: khác hoa /
+	thường, không dấu) → che_chu_go; mask.mask chỉ thay chuỗi bằng đúng một tên. Không gửi chứng từ, tên Insight,
+	signal_key."""
 	fs = row.get("first_seen")
 	return {"id": sid, "rule": row["rule"], "muc": row["severity"],
 		"loi_quy_tac": mask.mask_text(sig.title + (" — " + sig.detail if sig.detail else "")),
 		"paths": list(sig.paths), SO_NGAY_KEY: max(0, (today - getdate(fs)).days) if fs else 0,
-		"trang_thai": row["status"], "ghi_chu_quan_tri": mask.mask_text(row.get("admin_note") or "")}
+		"trang_thai": row["status"], "ghi_chu_quan_tri": mask.che_chu_go(row.get("admin_note") or "")}
 
 
 def _moi_path(raw: dict, paths) -> set:

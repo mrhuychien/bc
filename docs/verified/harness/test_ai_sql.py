@@ -6,7 +6,8 @@
 3. Bộ câu HỢP LỆ (≥ 60: JOIN, CTE, truy vấn con, gộp nhóm, hàm cửa sổ, chuỗi chứa chữ cấm, bảng `có dấu cách`,
    tabEmployee / tabUser với cột cho phép) — check() nhận, và chạy THẬT được qua tài khoản chỉ đọc trên bảng v16.
 4. Bộ câu TẤN CÔNG (≥ 120, mỗi luật nhiều cách viết) — check() từ chối, lý do ngắn, không lặp lại câu.
-5. wrap() đúng mẫu luật 6; doctype_allowed; grants_ok (hàm thuần) trên các dòng SHOW GRANTS mẫu.
+5. wrap() đúng mẫu luật 6; doctype_allowed (cả tên gõ lệch khoảng trắng / hoa thường; mọi DocType có thật: câu trả
+   lời y như luật trước khi gộp khoảng trắng); grants_ok (hàm thuần) trên các dòng SHOW GRANTS mẫu.
 6. MariaDB thật: tài khoản chỉ đọc chạy được; tài khoản có INSERT / SELECT *.* / GRANT OPTION bị từ chối; LIMIT 200 +
    cờ cut; ORDER BY giữ thứ tự; ô / tổng bị cắt; Decimal / ngày quy đổi; max_statement_time cắt câu nặng; câu ghi
    lọt qua lớp soát vẫn hỏng trên kết nối chỉ đọc (lệnh thô); cột thật của tabEmployee gộp vào luật 5; đóng kết nối;
@@ -47,6 +48,7 @@ socket.getaddrinfo = _cam_dns
 
 from seed import Check, insert, reset  # noqa: E402
 from paths import BC_ROOT, DB, SOCK  # noqa: E402
+import schema  # noqa: E402  (danh mục DocType có thật: Frappe, ERPNext, các app)
 
 import frappe  # noqa: E402
 import pymysql  # noqa: E402  (chỉ bộ thử: tạo / xoá tài khoản bằng root)
@@ -469,6 +471,28 @@ for dt, ok in (("Sales Invoice", True), ("Employee", True), ("User", True), ("Cu
 		("BC Share Link", False), ("Version", False), ("Deleted Document", False), ("Webhook Header", False),
 		("Bank Account", False), ("Communication", False), ("", False), (None, False)):
 	c(f"doctype_allowed({dt!r}) = {ok}", sqlguard.doctype_allowed(dt) is ok)
+
+
+def go_lech(dt: str) -> list:
+	"""Tên DocType gõ lệch: khoảng trắng (dấu cách, NBSP, tab, xuống dòng) ở hai đầu, dấu cách đôi / NBSP / tab ở giữa,
+	hoa thường lẫn lộn, và cả ba."""
+	return [f" {dt}", f"{dt}  ", f"\u00a0{dt}", f"{dt}\u00a0", f"\t{dt}\n", dt.replace(" ", "  "),
+		dt.replace(" ", "\u00a0"), dt.replace(" ", " \u00a0 "), dt.replace(" ", "\t"), dt.upper(), dt.swapcase(),
+		f" \u00a0{dt.swapcase().replace(' ', '  ')} "]
+
+
+for dt in ("BC Sales History", "BC Sales History Customer", "BC Sales History Item", "Access Log"):
+	lot = [ascii(x) for x in [dt, *go_lech(dt)] if sqlguard.doctype_allowed(x) is not False]
+	c(f"doctype_allowed: {dt} viết đúng và {len(go_lech(dt))} cách gõ lệch khoảng trắng / hoa thường → đều False", not lot,
+		lot)
+chan = [ascii(x) for dt in ("Sales Invoice", "BC Settings", "BC Sales Target", "Employee", "Customer")
+	for x in go_lech(dt) if sqlguard.doctype_allowed(x) is not True]
+c("doctype_allowed: DocType được xem, gõ lệch y vậy → vẫn True", not chan, chan)
+c("doctype_allowed: chỉ khoảng trắng → False", not any(sqlguard.doctype_allowed(x) for x in (" ", "\u00a0", "\t\n")))
+TEN_DT = sorted(schema.doctype_files())
+doi = [dt for dt in TEN_DT if sqlguard.doctype_allowed(dt) is not (not sqlguard._bang_cam(sqlguard._chuan("tab" + dt)))]
+c(f"doctype_allowed: {len(TEN_DT)} DocType có thật (Frappe, ERPNext, các app) → câu trả lời y như trước khi gộp khoảng "
+	"trắng", len(TEN_DT) > 500 and not doi, doi)
 U = "GRANT USAGE ON *.* TO `bc_ai_ro`@`localhost` IDENTIFIED BY PASSWORD '*ABC'"
 for lines, ok, mo_ta in (
 		([U, "GRANT SELECT ON `site_db`.* TO `bc_ai_ro`@`localhost`"], True, "USAGE + SELECT trên CSDL site"),
@@ -615,19 +639,24 @@ try:
 				"Contacts", "Accounts", "Stock", "Selling", "BC", "SX", "Van Chuyen", "Setup")]
 			c("4b: module_allowed — hệ thống / tích hợp / nhân sự bị chặn, nghiệp vụ được",
 				mod_4b == [False] * 7 + [True] * 7, mod_4b)
-			# `#mysql50#<tên tệp>`: MariaDB THẬT mở đúng bảng (câu thô đọc được trên chính kết nối chỉ đọc) → chỉ bộ soát
-			# chặn được. Tên đó nằm lại trong bộ nhớ đệm bảng làm DROP TABLE / DATABASE chờ mãi → FLUSH TABLES sau khi thử.
+			# `#mysql50#<tên tệp>`: MariaDB 10.11 THẬT mở đúng bảng (câu thô đọc được trên chính kết nối chỉ đọc) → chỉ bộ
+			# soát chặn được; MariaDB 11.8 tự từ chối tên đó (lỗi 1103). Tên mở được thì nằm lại trong bộ nhớ đệm bảng làm
+			# DROP TABLE / DATABASE chờ mãi → FLUSH TABLES sau khi thử.
 			cur50 = ro._conn.cursor()
-			for q, mong in (("SELECT x FROM `#mysql50#tabP3F@0020Big` WHERE x = 7", ((7,),)),
-					("SELECT employee_name, custom_cccd FROM `#mysql50#tabEmployee`", (("Nguyễn Văn A", "012345678901"),))):
-				cur50.execute(q)
-				tho = cur50.fetchall()
+			for ten, cau, mong in (("tabP3F@0020Big", "SELECT x FROM `#mysql50#{}` WHERE x = 7", ((7,),)), ("tabEmployee",
+					"SELECT employee_name, custom_cccd FROM `#mysql50#{}`", (("Nguyễn Văn A", "012345678901"),))):
+				q = cau.format(ten)
+				try:
+					cur50.execute(q)
+					tho = cur50.fetchall()
+				except pymysql.err.ProgrammingError as e:
+					tho = e.args[0]
 				ly = chan(q)
-				c(f"tên #mysql50#: câu thô đọc được bảng thật, select() từ chối — {q[:52]}…", tho == mong and "#" in (ly or ""),
-					(tho, ly))
+				c(f"tên #mysql50#: câu thô đọc được bảng thật (11.8: 1103), select() từ chối — {q[:52]}…",
+					tho in (mong, 1103) and "#" in (ly or ""), (tho, ly))
+				if tho == mong:
+					rsql(f"FLUSH TABLES `{DB}`.`#mysql50#{ten}`")
 			cur50.close()
-			for ten in ("tabP3F@0020Big", "tabEmployee"):
-				rsql(f"FLUSH TABLES `{DB}`.`#mysql50#{ten}`")
 			# câu hợp lệ của bộ thử chạy được thật
 			hong = []
 			for q in VALID:

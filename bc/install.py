@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import frappe
 
-# Mùng 1 Tết (dương lịch) — chỉ là giá trị khởi tạo; về sau quản trị sửa trong
-# BC Settings, code KHÔNG đọc bảng này (mọi nơi đọc từ BC Settings.tet_dates).
+# Mùng 1 Tết (dương lịch) — giá trị khởi tạo; về sau quản trị sửa trong BC Settings. Báo cáo đọc từ
+# BC Settings.tet_dates; riêng bc.api._ls.tet_date() (Lịch sử bán hàng) dùng bảng này làm dự phòng cho năm
+# BC Settings chưa khai.
 # Theo âm lịch Việt Nam (UTC+7) — có năm lệch lịch Trung Quốc (UTC+8) một ngày, vd 2030: 02/02 chứ không phải 03/02.
 # Đã đối chiếu từng năm với lib/lunar.js (docs/verified/harness/lunar_check.mjs) và với phép tính thiên văn độc lập
 # (test_seed_tet.py). Năm liền nhau, không bỏ năm nào: mùa Tết cần cả năm đang xét lẫn năm trước.

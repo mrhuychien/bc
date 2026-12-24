@@ -454,6 +454,47 @@ eq("lỗi không lường trong job → loi, Run loi 'lỗi không lường: Run
 	run_row(_r["id"]).status, run_row(_r["id"]).error), ("loi", qa.M_LOI, "loi", "lỗi không lường: RuntimeError"))
 moi = json.dumps(frappe.LOGGED[n_log:], ensure_ascii=False, default=str)
 c("Error Log có tên loại lỗi, KHÔNG lời lỗi / câu hỏi", "RuntimeError" in moi and MARK_Q not in moi, moi[:300])
+
+
+def goi_that(q, history):
+	"""Gọi ask như trình duyệt: tham số nằm trong frappe.form_dict → (ngoại lệ, form_dict lúc ask kết thúc)."""
+	with frappe.fake_request(form={"question": q, "history": json.dumps(history)}, cmd="bc.api.ai.ask"):
+		ts = {k: v for k, v in frappe.form_dict.items() if k != "cmd"}
+		try:
+			as_user("loi.qa@x.vn", api.ask, **ts)
+			loi = None
+		except Exception as e:  # noqa: BLE001
+			loi = e
+		return loi, dict(frappe.form_dict)
+
+
+frappe.ROLES["loi.qa@x.vn"] = ["BC Viewer"]
+HIST_X = [{"q": f"Trước {MARK_Q}", "a": f"Đáp {MARK_A}"}]
+_enqueue, n_log = frappe.enqueue, len(frappe.LOGGED)
+frappe.enqueue = lambda *a, **k: (_ for _ in ()).throw(ConnectionError(f"Redis chết {MARK_Q}"))
+loi, fd = goi_that(f"Không xếp được {MARK_Q}", HIST_X)
+frappe.enqueue = _enqueue
+moi = json.dumps([frappe.LOGGED[n_log:], frappe.LOG_META[n_log:]], ensure_ascii=False, default=str)
+eq("không xếp được hàng đợi: báo có lời, một Error Log", (type(loi).__name__, str(loi), len(frappe.LOGGED) - n_log),
+	("ValidationError", qa.M_XEP, 1))
+c("… Error Log (kể cả tham số request mà v16 tự chép) không có câu hỏi, không có lịch sử", "ConnectionError" in moi
+	and "bc.api.ai.ask" in moi and MARK_Q not in moi and MARK_A not in moi, moi[:400])
+_giu = qa._giu_ban
+qa._giu_ban = lambda user: (_ for _ in ()).throw(ConnectionError("cache chết"))
+loi, fd = goi_that(f"Lỗi lạ {MARK_Q}", HIST_X)
+qa._giu_ban = _giu
+eq("lỗi lạ thoát khỏi ask (cache chết): lúc Frappe ghi Error Log, tham số request không còn câu hỏi, lịch sử",
+	(type(loi).__name__, fd), ("ConnectionError", {"cmd": "bc.api.ai.ask"}))
+from bc.ai import redact  # noqa: E402
+_doc = redact._doc
+redact._doc = lambda sql: (_ for _ in ()).throw(RuntimeError(f"bảng tên hỏng {MARK_Q}"))
+n_log = len(frappe.LOGGED)
+_r, a, rq = hoi("loi.qa@x.vn", f"Đọc tên khách hỏng {MARK_Q}", tra("không được tới đây"))
+redact._doc = _doc
+eq("đọc bảng tên khách hỏng → dừng, KHÔNG gửi câu hỏi chưa che đủ", (a["status"], a["message"], len(rq),
+	run_row(_r["id"]).status, run_row(_r["id"]).error), ("loi", qa.M_LOI, 0, "loi", "lỗi không lường: RuntimeError"))
+moi = json.dumps(frappe.LOGGED[n_log:], ensure_ascii=False, default=str)
+c("… Error Log chỉ tên loại lỗi", "RuntimeError" in moi and MARK_Q not in moi, moi[:300])
 LOI_API["kd.get_monthly"] = ValueError(f"chứa số liệu {MARK_A}")
 _r, a, rq = hoi(VIEWER, "Theo tháng?", dung(tu("xem_mang", {"mang": "thang", "ten": "monthly"})), tra("Không có số liệu."))
 LOI_API.clear()
@@ -662,6 +703,22 @@ eq("tên gõ chữ thường / VIẾT HOA / NFD trong câu hỏi + lịch sử �
 c("tên khách ≥ 2 từ gõ không dấu → không còn", bo_dau(KH_DAI).lower() not in bo_dau(g2).lower(), g2[:300])
 c("tên khách một từ ngắn VIẾT HOA → mã; chữ thường trùng tên ('trung tâm') giữ nguyên",
 	KH_NGAN.upper() not in g2 and "trung tâm" in g2, g2[:400])
+# Cắt cho vừa giới hạn SAU khi che: chỗ cắt rơi vào đâu của tên (hay của mã) cũng không để lại nửa tên, nửa mã.
+CTX, nua = f"Khách lớn nhất là {KH_DAI}; chú ý {KH_NGAN}.", []
+for lui in range(0, len(KH_DAI) + 3):
+	single("BC Settings", ai_context="." * (4000 - lui) + f" {KH_DAI} đứng đầu.")
+	_r, a, rq = hoi("che.ten@x.vn", "Còn gì nữa?", tra("ok"), history=[{"q": "Trước?", "a": "." * (4000 - 6 - lui)
+		+ f" {KH_DAI} đứng đầu."}])
+	ls_, bc_ = rq[0]["messages"][1]["content"], rq[0]["system"].split("BỐI CẢNH CÔNG TY (do quản trị viết):\n")[1].split(
+		"\n\n")[0]
+	nua += [(lui, noi, x[-30:]) for noi, x, toi_da in (("lịch sử", ls_, 4000 - 6), ("bối cảnh", bc_, 4000)) if len(x) > toi_da
+		or "Công" in x or re.search(r"(?<![\w#])[A-Z]+#?\d{0,3}$", x)]
+	frappe.db.sql(f"DELETE FROM `tab{RUN}` WHERE owner = 'che.ten@x.vn'")
+eq("lịch sử / bối cảnh dài quá, tên khách nằm ngay chỗ cắt (mọi vị trí): không nửa tên, không nửa mã, vừa giới hạn", nua, [])
+single("BC Settings", ai_context=CTX)
+_r, a, rq = hoi("che.ten@x.vn", "Còn gì nữa?", tra("ok"), history=[{"q": f"q{i}", "a": "." * 1500} for i in range(3)])
+eq("ba lượt cộng lại quá 4.000 ký tự: bỏ lượt cũ nhất, các lượt còn lại giữ nguyên chữ", [m["content"][:2] + str(len(
+	m["content"])) for m in rq[0]["messages"][:-1]], ["q12", "..1500", "q22", "..1500"])
 single("BC Settings", ai_mask_parties=0)
 _r, a, rq = hoi(VIEWER, f"Còn {KH_DAI}?", tra("Không có số liệu."))
 c("tắt che tên (ai_mask_parties 0) → không che khách (như lượt ngày)", KH_DAI in rq[0]["messages"][-1][
@@ -950,7 +1007,7 @@ for (t,) in frappe.db.sql("SHOW TABLES"):
 	if rows:
 		BANG_DB[t] = rows
 TXT = json.dumps(BANG_DB, ensure_ascii=False, default=str)
-TXT_LOG = json.dumps(frappe.LOGGED, ensure_ascii=False, default=str)
+TXT_LOG = json.dumps([frappe.LOGGED, frappe.LOG_META], ensure_ascii=False, default=str)
 MAU = [MARK_Q, MARK_A, "Phải thu hiện bao nhiêu", "LUẬT TRẢ LỜI", "tool_result", '"buckets"', "Không có số liệu.",
 	"Trả lời riêng", "Câu riêng"]
 eq(f"không mẩu câu hỏi / câu trả lời / đề bài / kết quả trong {len(BANG_DB)} bảng có dữ liệu", [m for m in MAU if m in TXT],
@@ -965,7 +1022,8 @@ eq("khoá / mật khẩu không trong bảng, log, kết quả API, request, cac
 eq("lỗi trong dòng Run hỏi đáp chỉ là lời cố định", sorted({r[0] for r in frappe.db.sql(f"""SELECT DISTINCT error FROM
 	`tab{RUN}` WHERE run_type = 'hoi-dap' AND error IS NOT NULL""")}), sorted({"quá giờ", "lỗi gọi mô hình: credit",
 	"lỗi gọi mô hình: refusal", "lỗi gọi mô hình: rate", "lỗi gọi mô hình: timeout", "lỗi gọi mô hình: no_key",
-	"lỗi không lường: RuntimeError", "mô hình không trả lời", "đã chi tới trần kỳ này", "mất câu hỏi trong hàng đợi"}))
+	"lỗi không lường: RuntimeError", "mô hình không trả lời", "đã chi tới trần kỳ này", "mất câu hỏi trong hàng đợi",
+	"không xếp được hàng đợi"}))
 c("cache 'cho' / khoá đang hỏi không chứa câu hỏi", not any(MARK_Q in v for k, v in frappe.cache().store.items()
 	if k.startswith(qa.LOCK_KEY)))
 

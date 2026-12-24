@@ -403,11 +403,11 @@ def rule_parts(kind: str, rows: dict, insights: list) -> list:
 
 
 # ─── Đề bài ──────────────────────────────────────────────────────────────────
-def system_prompt(kind: str, today) -> str:
-	"""Vai trò bản tin + luật placeholder DÙNG CHUNG với lượt ngày (prompt._PLACEHOLDER) + luật bản tin + ai_context +
-	mốc thời gian. Không số liệu kinh doanh."""
+def system_prompt(kind: str, today, mask=None) -> str:
+	"""Vai trò bản tin + luật placeholder DÙNG CHUNG với lượt ngày (prompt._PLACEHOLDER) + luật bản tin + ai_context (che
+	tên khách / NCC bằng mask) + mốc thời gian. Không số liệu kinh doanh."""
 	from bc.ai import prompt
-	from bc.api._common import fmt_vn, fy_range, get_settings
+	from bc.api._common import fmt_vn, fy_range
 
 	today = getdate(today)
 	ten_ky, ky_toi = ("TUẦN", "tuần tới") if kind == "tuan" else ("THÁNG", "tháng tới")
@@ -419,12 +419,9 @@ def system_prompt(kind: str, today) -> str:
 		moc.append(tet)
 	parts = [_VAI_TRO.format(ten_ky=ten_ky.lower(), ky_toi=ky_toi, khoi=BLOCK[kind], mo_ta=_MO_TA[kind], viec=VIEC),
 		prompt._PLACEHOLDER, _LUAT.format(ky_toi=ky_toi, viec=VIEC),
-		'ĐẦU RA — JSON {"title": "…", "dang_chu_y": ["…"], "viec_ton": ["…"], "uu_tien": ["…"]}.', prompt.CHU_GIAI]
-	ctx = cstr(get_settings().get("ai_context")).strip()[:prompt.MAX_CONTEXT]
-	if ctx:
-		parts.append("BỐI CẢNH CÔNG TY (do quản trị viết):\n" + ctx)
-	parts.append("MỐC THỜI GIAN:\n" + "\n".join(moc))
-	return "\n\n".join(parts)
+		'ĐẦU RA — JSON {"title": "…", "dang_chu_y": ["…"], "viec_ton": ["…"], "uu_tien": ["…"]}.', prompt.CHU_GIAI,
+		prompt.boi_canh(mask and mask.che_chu_go), "MỐC THỜI GIAN:\n" + "\n".join(moc)]
+	return "\n\n".join(filter(None, parts))
 
 
 def _dumps(obj) -> str:
@@ -574,6 +571,7 @@ def _ai(kind, tu, den, pack, kinds, insights, an, now, today, t0) -> dict:
 			res_out["status"] = "loi"
 			return res_out
 		mask = redact.build(bool(cint(conf("ai_mask_parties", 1))))
+		system = system_prompt(kind, today, mask)     # trước begin(): mã chỉ có ở bối cảnh không tính là đã gửi
 		mask.begin()
 		nd = [{"id": f"N{i}", "muc": x["severity"], "tinh_trang": x["tinh_trang"], "so_ngay": x["so_ngay"],
 			"mang": x["section"], "tieu_de": mask.mask_text(x["rule_title"] or x["title"], tat_ca=True)}
@@ -586,7 +584,7 @@ def _ai(kind, tu, den, pack, kinds, insights, an, now, today, t0) -> dict:
 		# số ngày của đúng các nhận định đã gửi: trích được (gói gốc + khối _viec), kiểu so
 		pack, kv = viec_pack(pack, gui)
 		kinds = {**kinds, **kv}
-		res = llm.call(PROVIDER, model, system_prompt(kind, today), user, SCHEMA_NAME, SCHEMA,
+		res = llm.call(PROVIDER, model, system, user, SCHEMA_NAME, SCHEMA,
 			timeout=max(30, min(CALL_TIMEOUT, int((con - 60) / 3))))
 		ti, to = cint(res.get("tokens_in")), cint(res.get("tokens_out"))
 		served = res.get("model") or model

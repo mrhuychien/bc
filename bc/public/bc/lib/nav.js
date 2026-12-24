@@ -15,6 +15,7 @@ export const NAV_GROUPS = [
         { route: '/tet', label: 'Hàng Tết', icon: 'fa-gift' },
         { route: '/tinh-thanh', label: 'Tỉnh thành', icon: 'fa-map-location-dot' },
         { route: '/san-pham', label: 'Sản phẩm', icon: 'fa-box' },
+        { route: '/lich-su', label: 'Lịch sử bán hàng', icon: 'fa-clock-rotate-left' },
     ] },
     { title: 'Sản xuất', items: [
         { route: '/san-xuat', label: 'Báo cáo sản xuất', icon: 'fa-clipboard-list' },

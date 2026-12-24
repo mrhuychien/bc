@@ -1,0 +1,94 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-20 00:00:00.000000",
+ "description": "Mã hàng của hệ thống cũ (một dòng / mã trong file đã nạp) và mã hàng đang dùng tương ứng. Mã LSM-… đổi sau mỗi lần nạp lại; liên kết được giữ theo đúng mã cũ.",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "item_code",
+  "item_name",
+  "old_group",
+  "boxes_per_carton",
+  "item",
+  "manual"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Data",
+   "ignore_xss_filter": 1,
+   "label": "Mã hàng (hệ thống cũ)",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "ignore_xss_filter": 1,
+   "length": 200,
+   "label": "Tên hàng (hệ thống cũ)",
+   "read_only": 1,
+   "bold": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "old_group",
+   "fieldtype": "Data",
+   "ignore_xss_filter": 1,
+   "label": "Nhóm hàng (hệ thống cũ)",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "boxes_per_carton",
+   "fieldtype": "Float",
+   "label": "Số hộp / thùng",
+   "read_only": 1,
+   "description": "0 = file cũ không ghi."
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Mã hàng hiện tại",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Mã hàng đang dùng nhận số của dòng này. Chọn mã khác hoặc xoá trống (= không có mã tương ứng) rồi Lưu: dòng thành \"Sửa tay\", nút \"Khớp lại\" không đổi liên kết này nữa."
+  },
+  {
+   "fieldname": "manual",
+   "fieldtype": "Check",
+   "label": "Sửa tay",
+   "default": "0",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Bỏ dấu rồi Lưu: liên kết bị xoá trống, nút \"Khớp lại\" tự tìm lại từ đầu."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-23 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "BC",
+ "name": "BC Sales History Item",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "write": 1,
+   "role": "System Manager"
+  }
+ ],
+ "search_fields": "item_code, item_name",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "item_name",
+ "track_changes": 0
+}

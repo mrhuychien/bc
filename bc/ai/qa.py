@@ -27,9 +27,12 @@ Luật đã chốt ở đây:
   GRANTS sạch) — mở MỘT lần đầu câu hỏi, đóng khi xong. Ô chuỗi của kết quả SQL: che tên khách / NCC (mask_text ngặt)
   và tên người; cột người (owner, modified_by, tên cột có user / employee_name / full_name) → NV#01…, đổi lại khi hiển thị.
 - Job chỉ nhận qid + user; câu hỏi + lịch sử nằm trong cache (bcai:qa:in:<user>:<qid>), job đọc xong xoá ngay.
-- Câu hỏi, lịch sử, bối cảnh công ty: mask_text(tat_ca=True, bo_hoa=True) (mọi tên khách / NCC đã biết, kể cả tên một
-  từ ngắn; NFC, không phân biệt hoa thường, tên ≥ 2 từ cả khi gõ không dấu) và che
-  tên người đã biết (tài khoản, nhân viên). Chỉ mã đã thật sự gửi (mask.begin đầu câu hỏi) được đổi lại thành tên.
+- Câu hỏi, lịch sử, bối cảnh công ty: che tên khách / NCC (redact.Mask.che_chu_go — so theo từ, gõ khác hoa thường, thiếu
+  dấu vẫn nhận ra) và tên người đã biết (tài khoản, nhân viên). Luôn che TRƯỚC rồi mới cắt cho vừa giới hạn: cắt trước
+  thì tên nằm ngay chỗ cắt chỉ còn nửa, không nhận ra mà che. Chỉ mã đã thật sự gửi (mask.begin đầu câu hỏi) được đổi
+  lại thành tên.
+- Error Log của Frappe v16 chép cả tham số của request (form_dict): bc.api.ai.ask bỏ câu hỏi + lịch sử khỏi đó ngay khi
+  vào, lỗi nào về sau cũng không chép được chúng.
 - Đối chiếu số (§4) trên lời CÒN mã giả: tách đoạn, rồi mới đổi mã về tên trên TỪNG đoạn.
 - Mọi lỗi → cache status "loi" + lời báo ngắn tiếng Việt + dòng Run; run() không bao giờ ném. Error Log chỉ tên loại lỗi
   + dòng code (pipeline._ghi_loi).
@@ -60,6 +63,7 @@ STEP = "hoi-dap"
 MAX_QUESTION = 500
 MAX_HISTORY = 3              # lượt hỏi đáp gần nhất
 MAX_HISTORY_CHARS = 4000
+HIST_THO = 10 * MAX_HISTORY_CHARS      # lượt chưa che: rộng hơn hẳn để che xong mới cắt về MAX_HISTORY_CHARS
 MAX_CALLS = 7                # lượt gọi mô hình / câu
 MAX_STEPS = 6                # bước tra cứu (khối tool_use) / câu
 MAX_TOKENS = 6000            # token / lượt gọi — gồm cả phần SUY NGHĨ (model 5.5 luôn suy nghĩ, tính vào max_tokens);
@@ -80,7 +84,6 @@ DEFAULT_PER_DAY = 20
 ANSWER_TTL = 1800            # giây câu trả lời nằm trong cache
 LOCK_TTL = JOB_TIMEOUT + 30  # khoá "đang hỏi" của một người (job chết thì tự hết)
 MAX_RESULT_CHARS = 40_000    # JSON một kết quả công cụ
-MAX_CONTEXT = 4000           # ai_context
 ANS_KEY = "bcai:qa:ans"
 LOCK_KEY = "bcai:qa:busy"
 IN_KEY = "bcai:qa:in"          # câu hỏi + lịch sử chờ job đọc (job đọc xong xoá ngay) — KHÔNG nằm trong tham số job
@@ -305,16 +308,16 @@ bằng số đã có."""
 
 def system_prompt(today, mask=None, nguoi=None, admin_sql: bool = False) -> str:
 	"""Vai trò + luật trả lời + bối cảnh công ty (đã che tên) + ngày hôm nay + năm tài chính."""
-	from bc.api._common import fmt_vn, fy_range, get_settings
+	from bc.ai import prompt
+	from bc.api._common import fmt_vn, fy_range
 	fy = fy_range(today)
-	from bc.ai.prompt import CHU_GIAI
-	parts = [_VAI_TRO, _LUAT, CHU_GIAI]
+	parts = [_VAI_TRO, _LUAT, prompt.CHU_GIAI]
 	if admin_sql:
 		parts.append("Người hỏi là quản trị: có thêm get_schema và run_select để tra thẳng CSDL (chỉ đọc). Ưu tiên "
 			"xem_mang khi khối báo cáo đã có số; dùng SQL cho câu hỏi màn báo cáo không trả lời được.")
-	ctx = cstr(get_settings().get("ai_context") or "").strip()[:MAX_CONTEXT]
+	ctx = prompt.boi_canh(lambda s: _che(s, mask, nguoi))
 	if ctx:
-		parts.append("BỐI CẢNH CÔNG TY (do quản trị viết):\n" + _che(ctx, mask, nguoi))
+		parts.append(ctx)
 	parts.append(f"MỐC THỜI GIAN:\n- Hôm nay: {fmt_vn(today)}.\n- Năm tài chính: {fmt_vn(fy['fy_start'])} → "
 		f"{fmt_vn(fy['fy_end'])}; số luỹ kế tính đến {fmt_vn(fy['to_date'])}; cùng kỳ năm trước: "
 		f"{fmt_vn(fy['sp_start'])} → {fmt_vn(fy['sp_end'])}.")
@@ -370,11 +373,10 @@ def _nguoi() -> Nguoi:
 
 
 def _che(text, mask, nguoi) -> str:
-	"""Chữ tự do gửi mô hình: tên khách / NCC (ngặt — mọi tên đã biết; NFC, không phân biệt hoa / thường, tên ≥ 2 từ cả
-	khi gõ không dấu — redact.Mask.mask_text bo_hoa) rồi tên người (không phân biệt hoa / thường)."""
+	"""Chữ tự do gửi mô hình: tên khách / NCC (redact.Mask.che_chu_go) rồi tên người (không phân biệt hoa / thường)."""
 	text = unicodedata.normalize("NFC", cstr(text))
 	if mask is not None:
-		text = mask.mask_text(text, tat_ca=True, bo_hoa=True)
+		text = mask.che_chu_go(text)
 	if nguoi is not None:
 		text = nguoi.mask_text(text)
 	return text
@@ -502,8 +504,8 @@ def _ghi(user, qid, data: dict) -> None:
 
 def history_of(history) -> list:
 	"""Lịch sử trình duyệt gửi → [{"q", "a"}]: ≤ MAX_HISTORY lượt gần nhất, tổng ≤ MAX_HISTORY_CHARS ký tự (bỏ lượt cũ
-	trước, lượt còn lại quá dài thì cắt). Nhận chuỗi JSON hoặc danh sách; phần tử {"q","a"} / {"question","answer"};
-	sai dạng → bỏ."""
+	trước; lượt cuối cùng còn quá dài thì _messages cắt SAU khi che tên, ở đây chỉ chặn ở HIST_THO cho cache khỏi phình).
+	Nhận chuỗi JSON hoặc danh sách; phần tử {"q","a"} / {"question","answer"}; sai dạng → bỏ."""
 	if isinstance(history, (str, bytes)):
 		try:
 			history = json.loads(history) if cstr(history).strip() else []
@@ -519,14 +521,9 @@ def history_of(history) -> list:
 		if isinstance(q, str) and q.strip() and isinstance(a, str):
 			out.append({"q": q.strip(), "a": a.strip()})
 	out = out[-MAX_HISTORY:]
-	while out and sum(len(h["q"]) + len(h["a"]) for h in out) > MAX_HISTORY_CHARS:
-		if len(out) > 1:
-			out.pop(0)
-		else:
-			h = out[0]
-			h["q"] = h["q"][:MAX_QUESTION]
-			h["a"] = h["a"][:max(0, MAX_HISTORY_CHARS - len(h["q"]))]
-	return out
+	while len(out) > 1 and sum(len(h["q"]) + len(h["a"]) for h in out) > MAX_HISTORY_CHARS:
+		out.pop(0)
+	return [{k: v[:HIST_THO] for k, v in h.items()} for h in out]
 
 
 def start(question: str, history=None) -> dict:
@@ -1056,10 +1053,13 @@ def _mo_sql(cau) -> bool:
 
 
 def _messages(question, hist, mask, nguoi) -> list:
+	from bc.ai.prompt import cat_chu
 	msgs = []
 	for h in hist:
-		msgs.append({"role": "user", "content": _che(h["q"], mask, nguoi)})
-		msgs.append({"role": "assistant", "content": _che(h["a"], mask, nguoi) or "(không có trả lời)"})
+		q = cat_chu(_che(h["q"], mask, nguoi), 2 * MAX_QUESTION)       # mã có thể dài hơn tên → nới gấp đôi
+		a = cat_chu(_che(h["a"], mask, nguoi), max(0, MAX_HISTORY_CHARS - len(q)))
+		msgs.append({"role": "user", "content": q})
+		msgs.append({"role": "assistant", "content": a or "(không có trả lời)"})
 	msgs.append({"role": "user", "content": _che(question, mask, nguoi)})
 	return msgs
 

@@ -1,9 +1,8 @@
 """test_hoat_dong.py — bc.api.hoat_dong: "Hoạt động nhân viên" (ai đang làm gì trên ERPNext, làm việc gì trong ngày).
 
-MariaDB thật, schema ĐỦ (mọi bảng từ DocType JSON v16 + app tuỳ biến của bộ thử), dữ liệu TỔNG HỢP (tên giả,
-@example.com). Trong DB riêng của bộ này (BC_TEST_DB, mặc định bc_test_hd) bộ thử dựng chỉ mục như Frappe v16 lúc CREATE
-TABLE (index creation(creation); thêm index modified(modified) khi sort_field = modified) và tự tạo tabSessions (bảng
-khung của Frappe, không có DocType) — schema.py dùng chung KHÔNG đổi chỉ mục của bộ khác.
+MariaDB thật, schema ĐỦ (mọi bảng từ DocType JSON v16 + app tuỳ biến của bộ thử, chỉ mục như Frappe v16 — schema.chi_muc),
+dữ liệu TỔNG HỢP (tên giả, @example.com). DB riêng của bộ này (BC_TEST_DB, mặc định bc_test_hd); bộ thử tự tạo
+tabSessions (bảng khung của Frappe, không có DocType).
 
 Kiểm: kiểm tĩnh (SQL chỉ SELECT, không cột cấm, không mạng, bc/ai không dùng); guard (không quyền / mảng ẩn / guard
 trước cache); gắn người (Employee.user_id, full_name, Administrator, tài khoản tắt, Guest / Website User bị loại); từng
@@ -33,28 +32,11 @@ import os
 import re
 import time
 
-import schema
 from seed import Check, bc_settings, insert, reset
 from paths import BC_ROOT
 
 import frappe  # noqa: E402  (fake)
 import frappe.utils as fu  # noqa: E402
-
-# ─── Chỉ mục như Frappe v16 lúc CREATE TABLE — chỉ trong DB của bộ này ────────
-_ddl_goc = schema.ddl
-
-
-def _ddl_v16(name, d, extra):
-	sql = _ddl_goc(name, d, extra)
-	if d.get("istable"):
-		return sql
-	keys = ["KEY `creation` (`creation`)"]
-	if d.get("sort_field") == "modified":
-		keys.append("KEY `modified` (`modified`)")
-	return sql.replace("PRIMARY KEY (`name`)", ",\n  ".join(keys + ["PRIMARY KEY (`name`)"]))
-
-
-schema.ddl = _ddl_v16
 
 from bc.api import hoat_dong as hd  # noqa: E402
 

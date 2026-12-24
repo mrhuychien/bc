@@ -64,6 +64,27 @@ export const tet = {
     items:     () => call('bc.api.tet.get_items'),
 };
 
+// Lịch sử bán hàng: số hệ thống cũ (theo tháng, đến hết mốc) ghép số hệ thống mới. channel rỗng = mọi kênh.
+export const ls = {
+    overview: (channel)              => call('bc.api.ls.get_overview', { channel: channel || undefined }),
+    // dim: khach | hang | tinh
+    matrix:   (dim, channel)         => call('bc.api.ls.get_matrix', { dim, channel: channel || undefined }),
+    // Màn Theo ngày: số hệ thống cũ của cùng tháng năm trước / của chính tháng đang xem.
+    monthRef: (year, month, channel) => call('bc.api.ls.get_month_ref', { year, month, channel: channel || undefined }),
+};
+
+// Nạp số hệ thống cũ (CHỈ quản trị; mọi method là POST, máy chủ guard). Hai bước nạp file (kiểm tra / nạp) gửi
+// multipart ngay trong views/nap-lich-su.js, không qua đây.
+export const lsNap = {
+    status:       ()            => call('bc.api.ls_nap.get_status'),
+    setCutover:   (cutover)     => call('bc.api.ls_nap.set_cutover', { cutover }),
+    setInReports: (on)          => call('bc.api.ls_nap.set_in_reports', { on: on ? 1 : 0 }),
+    // kind: tet | traditional | other | '' (= trở về mặc định)
+    setKind:      (group, kind) => call('bc.api.ls_nap.set_kind', { old_group: group, kind: kind || '' }),
+    rematch:      ()            => call('bc.api.ls_nap.rematch'),
+    clear:        ()            => call('bc.api.ls_nap.clear'),
+};
+
 export const sx = {
     items:        (from_date, to_date) => call('bc.api.sx.get_items', { from_date, to_date }),
     dailySummary: (year, month)        => call('bc.api.sx.get_daily_summary', { year, month }),

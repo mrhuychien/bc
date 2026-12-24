@@ -1,7 +1,8 @@
 """Sinh schema MariaDB từ DocType JSON thật (ERPNext v16 + Frappe core + các app tuỳ biến).
 
 Cách dùng (python3 schema.py) → tạo DB `bc_test` sạch: mọi bảng `tab<DocType>` có đúng cột như
-Frappe v16 tạo (bảng loại kiểu theo frappe/database/mariadb), cộng Custom Field từ fixtures các app.
+Frappe v16 tạo (bảng loại kiểu theo frappe/database/mariadb), cộng Custom Field từ fixtures các app, và đúng chỉ mục
+phụ Frappe tạo (chi_muc) — để số đo thời gian của các bộ thử ra cùng kế hoạch truy vấn với site thật.
 Đọc thêm custom field khai bằng code (install.py) qua EXTRA_CUSTOM_FIELDS.
 """
 from __future__ import annotations
@@ -14,7 +15,7 @@ import sys
 
 import pymysql
 
-from paths import APPS, DB, HERE as SCRATCH, SOCK, SRC
+from paths import APPS, BC_ROOT, DB, HERE as SCRATCH, SOCK, SRC
 
 TYPE_MAP = {
 	"Currency": "decimal(21,9)", "Int": "int(11)", "Long Int": "bigint(20)", "Float": "decimal(21,9)",
@@ -33,6 +34,7 @@ NUMERIC = {"Currency", "Int", "Long Int", "Float", "Percent", "Check", "Duration
 @functools.lru_cache(maxsize=None)
 def doctype_files():
 	pats = [
+		f"{BC_ROOT}/*/*/doctype/*/*.json",      # bc đang thử (worktree): DocType của chính nó thắng bản nằm ở APPS
 		f"{SRC}/erpnext/erpnext/*/doctype/*/*.json",
 		f"{SRC}/frappe/frappe/*/doctype/*/*.json",
 		f"{APPS}/*/*/*/doctype/*/*.json",      # bc/bc/bc/doctype, ketoan/ketoan/<module>/doctype …
@@ -88,6 +90,19 @@ def col(fieldname, fieldtype, length=None):
 	return f"`{fieldname}` {t} DEFAULT NULL"
 
 
+def chi_muc(d, extra_fields):
+	"""Chỉ mục phụ như Frappe v16 tạo (frappe/database/schema.py get_index_definitions + mariadb/schema.py create): cột
+	khai search_index (không unique, không phải text / longtext); creation (bảng thường) hay parent (bảng con);
+	modified khi sort_field = modified."""
+	ten = ["parent"] if d.get("istable") else ["creation"] + (["modified"] if d.get("sort_field") == "modified" else [])
+	for f in list(d.get("fields") or []) + extra_fields:
+		fn, t = f.get("fieldname"), TYPE_MAP.get(f.get("fieldtype"))
+		if f.get("search_index") and not f.get("unique") and fn and fn not in ten and t and t not in (
+				"text", "longtext", "json"):
+			ten.append(fn)
+	return [f"KEY `{x}` (`{x}`)" for x in ten]
+
+
 def ddl(name, d, extra_fields):
 	cols = {
 		"name": "`name` varchar(140) NOT NULL",
@@ -115,7 +130,7 @@ def ddl(name, d, extra_fields):
 		c = col(fn, ft, f.get("length"))
 		if c:
 			cols[fn] = c
-	body = ",\n  ".join(list(cols.values()) + ["PRIMARY KEY (`name`)"])
+	body = ",\n  ".join(list(cols.values()) + ["PRIMARY KEY (`name`)"] + chi_muc(d, extra_fields))
 	return f"CREATE TABLE `tab{name}` (\n  {body}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
 
 

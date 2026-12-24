@@ -22,6 +22,15 @@ fixtures = [
 	{"doctype": "Role", "filters": [["name", "in", ["BC Viewer"]]]},
 ]
 
+# Trước khi xoá một bản ghi (frappe.delete_doc, không force), Frappe dò mọi trường Link trỏ tới nó và chặn
+# (LinkExistsError) nếu còn dòng nào trỏ vào — frappe/model/delete_doc.py: check_if_doc_is_linked → get_linked_docs.
+# Danh sách này gồm các DocType CHỨA trường Link mà lượt dò khi xoá bỏ qua. Liên kết của số hệ thống cũ
+# (BC Sales History Customer.customer → Customer, BC Sales History Item.item → Item) thuộc app báo cáo chỉ đọc: không
+# được cản việc xoá Customer / Item thật. Liên kết trỏ tới bản ghi đã xoá được tính như chưa khớp ở mọi nơi (LEFT JOIN
+# bảng thật), "Khớp lại" dọn nó. Bảng số BC Sales History KHÔNG nằm đây: dòng khách / mã hàng cũ còn số liệu trỏ tới thì
+# vẫn không xoá lẻ được.
+ignore_links_on_delete = ["BC Sales History Customer", "BC Sales History Item"]
+
 # Seed mặc định BC Settings (ngày Tết, nhóm hàng) — idempotent, không làm chết install.
 after_install = "bc.install.after_install"
 after_migrate = "bc.install.after_migrate"  # điền mặc định cho ô cấu hình mới (Single không tự nhận default khi migrate)

@@ -6,6 +6,9 @@
 - D3: tên nằm GIỮA câu trong gói số (attp "Nguồn: <NCC>") được thay khi đứng riêng thành từ; nhanh với 5.000 đối tác
   × gói 150 KB.
 - D4: chỉ mã ĐÃ PHÁT RA (gửi) mới hoàn nguyên / bỏ; begin() xoá bản ghi.
+- Đọc tên chép theo ĐÚNG chuỗi: hai hoá đơn / phiếu chỉ khác dấu, khác hoa thường ở tên → cả hai đều là tên đã biết
+  (đột biến: collation mặc định thì chỉ còn một); vẫn bỏ trùng trong SQL. Tên có hai dấu cách / NBSP: thêm bí danh gộp
+  khoảng trắng cùng mã, đứng sau mọi tên nguyên văn.
 render.py và phần redact cũ có bộ thử riêng (test_ai_render.py). Chỉ redact.build cần MariaDB.
 
 Chạy: BC_TEST_DB=bc_test_ai_redact python3 -B test_ai_redact.py
@@ -249,6 +252,85 @@ drop_doctype("SX Danh Gia NCC")
 drop_column("SX Nhat Ky Cat", "ten_ncc")
 B = redact.build()
 eq("E6: thiếu bảng / cột của sx → vẫn chạy (đọc mềm)", B.mask(["NCC-CAT-01", "NCC-CAT-XOA"]), ["NCC#0002", "NCC#0003"])
+
+# ══ Tên chép đọc theo ĐÚNG chuỗi, ở mọi nguồn ═════════════════════════════════════════════════════════════
+print("\n— Tên chép chỉ khác dấu / hoa thường: mọi biến thể đều là tên đã biết (MariaDB) —")
+reset(only={"Customer", "Supplier", "Sales Invoice", "Purchase Invoice", "SX Nhat Ky Cat", "SX Danh Gia NCC"})
+insert("Customer", name="KH-01", customer_name="Đại lý thử đã đổi tên")
+insert("Supplier", name="NCC-01", supplier_name="Nhà cung cấp thử đã đổi tên")
+# Mỗi nguồn một bộ biến thể: khác dấu, khác hoa / thường — utf8mb4_unicode_ci coi cả bộ là MỘT giá trị.
+SI_TEN = ["Khách thử Lan", "Khách thử Lân", "KHÁCH THỬ LAN"]
+PI_TEN = ["Bao bì thử Tam", "Bao bì thử Tâm", "bao bì thử tam"]
+CAT_TEN = ["Cát thử Hồng", "Cát thử Hông", "CÁT THỬ HỒNG"]
+DG_TEN = ["Đánh giá thử Hà", "Đánh giá thử Hạ", "Đánh Giá Thử Hà"]
+for _i in range(30):         # nhiều hoá đơn trùng y hệt: SQL phải bỏ trùng, không kéo cả bảng về
+	for t in SI_TEN:
+		insert("Sales Invoice", customer="KH-01", customer_name=t, docstatus=1)
+for t in PI_TEN:
+	insert("Purchase Invoice", supplier="NCC-01", supplier_name=t, docstatus=1)
+for t in CAT_TEN:
+	insert("SX Nhat Ky Cat", ngay="2026-10-20", viec="Nhập cát", ncc_cat="NCC-01", ten_ncc=t, so_cu=0)
+insert("SX Nhat Ky Cat", ngay="2026-10-21", viec="Nhập cát", ncc_cat=None, ten_ncc="Nguồn thử không mã", so_cu=0)
+insert("SX Nhat Ky Cat", ngay="2026-10-22", viec="Nhập cát", ncc_cat=None, ten_ncc="Nhà cung cấp thử đã đổi tên ",
+	so_cu=0)
+for t in DG_TEN:
+	insert("SX Danh Gia NCC", supplier="NCC-01", ten_ncc=t)
+# Hai khách đã xoá mà MÃ chỉ khác dấu, tên chép trên hoá đơn giống nhau.
+insert("Sales Invoice", customer="KH-XOA-Ba", customer_name="Khách thử đã xoá", docstatus=1)
+insert("Sales Invoice", customer="KH-XOA-Bà", customer_name="Khách thử đã xoá", docstatus=1)
+frappe.db.queries.clear()
+B = redact.build()
+CAU = {b: next(q for q in frappe.db.queries if f"FROM `tab{b}`" in q)
+	for b in ("Sales Invoice", "Purchase Invoice", "SX Nhat Ky Cat", "SX Danh Gia NCC")}
+eq("Sales Invoice: tên chỉ khác dấu / hoa thường → đều về KH#0001 trong gói số (khớp đúng chuỗi)",
+	B.mask(SI_TEN), ["KH#0001"] * 3)
+eq("Purchase Invoice, sổ cát, đánh giá NCC: cũng vậy", [B.mask(x) for x in (PI_TEN, CAT_TEN, DG_TEN)],
+	[["NCC#0001"] * 3] * 3)
+eq("… cả khi tên nằm giữa câu của gói số và ở chế độ ngặt",
+	(B.mask({"viec": "Nguồn: Cát thử Hông, giao Khách thử Lân."}),
+		B.mask_text("Bán thấp giá cho KHÁCH THỬ LAN", tat_ca=True)),
+	({"viec": "Nguồn: NCC#0001, giao KH#0001."}, "Bán thấp giá cho KH#0001"))
+eq("mã khách đã xoá chỉ khác dấu: mỗi mã một đối tác (KH#0002, KH#0003)", B.mask(["KH-XOA-Ba", "KH-XOA-Bà"]),
+	["KH#0002", "KH#0003"])
+eq("tên chép không mã: một mã riêng; bằng tên hồ sơ sau khi bỏ dấu cách cuối thì không thêm mã",
+	{k: v for k, v in B._ten.items() if k.startswith("NCC")},
+	{"NCC#0001": "Nhà cung cấp thử đã đổi tên", "NCC#0002": "Nguồn thử không mã"})
+doc = [redact._ten_chep(*n) for _d, _c, _t, ds in redact.NGUON for n in ds]
+c("mọi mã và tên đọc ra là str (không phải bytes)", {type(x) for ds in doc for cap in ds for x in cap}
+	== {str, type(None)}, str(doc))
+eq("SQL vẫn bỏ trùng: 92 hoá đơn đã duyệt chỉ ra 5 dòng", (len(frappe.db.sql("SELECT name FROM `tabSales Invoice`")),
+	len(frappe.db.sql(CAU["Sales Invoice"]))), (92, 5))
+frappe.db.sql("ALTER TABLE `tabSales Invoice` MODIFY customer_name VARCHAR(140) CHARACTER SET utf8mb3 "
+	"COLLATE utf8mb3_unicode_ci")
+eq("cột tên còn là utf8mb3 (bảng rất cũ): vẫn đọc được mọi biến thể", redact.build().mask(SI_TEN), ["KH#0001"] * 3)
+goc_dc = redact.DUNG_CHUOI
+redact.DUNG_CHUOI = "`{}`"
+try:
+	B0 = redact.build()
+finally:
+	redact.DUNG_CHUOI = goc_dc
+eq("(đột biến) DISTINCT theo collation mặc định: mỗi nguồn chỉ còn MỘT trong ba biến thể là tên đã biết — lý do có "
+	"DUNG_CHUOI", [len(set(x) & set(B0._ma)) for x in (SI_TEN, PI_TEN, CAT_TEN, DG_TEN)], [1, 1, 1, 1])
+
+print("\n— Tên lưu hai dấu cách / NBSP: gõ một dấu cách vẫn che (hồ sơ và tên chép) —")
+reset(only={"Customer", "Supplier", "Sales Invoice", "Purchase Invoice"})
+insert("Customer", name="KH-01", customer_name="Quầy  thử 09")               # hai dấu cách
+insert("Customer", name="KH-02", customer_name="Quầy thử 09")                # khách khác, đúng dạng một dấu cách
+insert("Customer", name="KH-03", customer_name="Đại lý thử mới")
+insert("Sales Invoice", customer="KH-03", customer_name="Tạp hoá \u00a0 thử 05", docstatus=1)
+insert("Sales Invoice", customer="KH-03", customer_name="Showroom", docstatus=1)
+insert("Supplier", name="NCC  01", supplier_name="Bao bì\u00a0thử 07")
+B = redact.build()
+begin(B)
+eq("hồ sơ NCC ghi NBSP, tên trên hoá đơn có ba khoảng trắng: gõ một dấu cách → đúng mã; mã đối tác cũng vậy",
+	B.mask(["Bao bì thử 07", "NCC 01", "Tạp hoá thử 05", "So Tạp hoá thử 05 với Bao bì thử 07"]),
+	["NCC#0001", "NCC#0001", "KH#0003", "So KH#0003 với NCC#0001"])
+eq("tên nguyên văn của khách khác thắng bí danh gộp khoảng trắng, dù khách kia đứng trước", B.mask(["Quầy thử 09",
+	"Quầy  thử 09"]), ["KH#0002", "KH#0001"])
+eq("không thêm mã nào; hoàn nguyên ra tên nguyên như lưu", (len(B._ten), B.unmask("KH#0001 | NCC#0001")),
+	(4, "Quầy  thử 09 | Bao bì\u00a0thử 07"))
+eq("tên chép trên hoá đơn trùng nhãn kênh bán: như trước, che mọi nơi (luật nhãn chỉ cho tên của hệ thống cũ)",
+	B.mask({"channel": "Showroom"}), {"channel": "KH#0003"})
 
 print("\n— E6: nhãn cố định dưới khoá đối tác không bị che —")
 M6 = base()

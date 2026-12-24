@@ -577,8 +577,8 @@ c("DB có đủ khách / NCC để soát (6 khách, 3 NCC)", len(DOI_TAC) == 9, 
 # Khách theo name: COOP-1, DL-1, KH-ADV, KH-XUAN-HOA, NPP-A → KH#0005; NCC theo name: "NCC Bao bì" < "NCC Đường"
 # (B < Đ) < "NCC-HUONG-QUE" ("-" > " ") → NCC Đường = NCC#0002.
 frappe.db.set_value(INSIGHT, R("cn.qua_han_ty_le").name, {"admin_note":
-	"Đã gọi Đại lý Minh Phát và NPP-B hôm qua; NCC Đường đòi tiền."})
-luu()
+	"Đã gọi Đại lý Minh Phát và NPP-B hôm qua; NCC Đường đòi tiền. Gọi lại ĐẠI LÝ MINH PHÁT, npp-b, ncc đường."})
+cai(ai_context="Khách lớn nhất là đại lý MINH PHÁT, rồi npp-b; mua đường của ncc đường.")
 # Chứng từ kèm tín hiệu (chỉ quản trị thấy): seed hiện không quy tắc nào kèm chứng từ → bọc run_rules THÊM chứng từ
 # vào tín hiệu cn.qua_han_ty_le cho ca này (luồng còn lại vẫn thật).
 _rr = registry.run_rules
@@ -608,8 +608,12 @@ lo = [(g["nhom"], x) for g in GOI for x in TEN if x in g["user"] or x in g["syst
 eq("không tên / mã khách, NCC nào (mọi Customer + Supplier của DB) trong user / system", lo, [])
 g_tc = next(g for g in GOI if g["nhom"] == "tai-chinh")
 t_tc = next(t for t in g_tc["obj"]["tin_hieu"] if t["rule"] == "cn.qua_han_ty_le")
-eq("ghi chú quản trị: tên giữa câu bị che (Đại lý Minh Phát → KH#0005, NPP-B → KH#0006, NCC Đường → NCC#0002)", t_tc["ghi_chu_quan_tri"],
-	"Đã gọi KH#0005 và KH#0006 hôm qua; NCC#0002 đòi tiền.")
+eq("ghi chú quản trị: tên giữa câu bị che, gõ đúng hay khác hoa / thường (Đại lý Minh Phát → KH#0005, NPP-B → KH#0006, "
+	"NCC Đường → NCC#0002)", t_tc["ghi_chu_quan_tri"],
+	"Đã gọi KH#0005 và KH#0006 hôm qua; NCC#0002 đòi tiền. Gọi lại KH#0005, KH#0006, NCC#0002.")
+eq("bối cảnh công ty trong system prompt của cả 7 lượt gọi: tên khách / NCC gõ kiểu nào cũng thành mã", {g["system"].split(
+	"BỐI CẢNH CÔNG TY (do quản trị viết):\n")[1].split("\n\n")[0] for g in GOI},
+	{"Khách lớn nhất là KH#0005, rồi KH#0006; mua đường của NCC#0002."})
 pk = g_tc["obj"]["pack"]
 eq("gói số: top_overdue[0].customer = mã giả KH#0005 (Đại lý Minh Phát = NPP-A)",
 	pk["cong-no"]["receivables"]["top_overdue"][0]["customer"], "KH#0005")
@@ -626,6 +630,20 @@ c("user không có khoá documents / admin_note / review_note / signal_key / nee
 	f'"{f}"' in g["user"] for g in GOI for f in ("documents", "admin_note", "review_note", "signal_key", "needs_check")))
 c("ghi chú quản trị gốc (chưa che) không có trong user", not any("Đại lý Minh Phát và" in g["user"] for g in GOI))
 
+
+def ns_ctx(obj):
+	"""Lời nhân sự nhắc khách chỉ có trong bối cảnh công ty (KH#0006), không có trong đề bài của nhóm."""
+	return [ins(obj["tin_hieu"][0]["id"], "Nhân sự", obj["tin_hieu"][0]["loi_quy_tac"].split(" — ")[0]
+		+ ". Khách KH#0006 cũng cần lưu ý.")]
+
+
+out = chay(**{"nhan-su": tl(ns_ctx)})
+g_ns = next(g for g in GOI if g["nhom"] == "nhan-su")
+r_ns = next(r for r in con(out["run"]) if r.step == "nhan-su")
+eq("mã chỉ có ở bối cảnh công ty không tính là đã gửi: lời nhắc mã đó bị loại, không đổi ra tên khách",
+	("KH#0006" in g_ns["system"], "KH#0006" in g_ns["user"], r_ns.insights_ai, r_ns.rejected, [x for x, in frappe.db.sql(
+		f"SELECT body FROM `tab{INSIGHT}` WHERE section = 'nhan-su'") if "NPP-B" in (x or "")]), (True, False, 0, 1, []))
+
 print("E2. ai_mask_parties = 0 → tên thật được gửi")
 cai(ai_mask_parties=0)
 out = chay()
@@ -634,7 +652,7 @@ c("tắt mã giả: tên thật có trong user (Đại lý Minh Phát, NCC Đư�
 	and "NCC Đường" in g_tc["user"] and "KH#0" not in g_tc["user"])
 cai(ai_mask_parties=1)
 frappe.db.set_value(INSIGHT, R("cn.qua_han_ty_le").name, {"admin_note": None})
-luu()
+bo_cai("ai_context")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -951,6 +969,18 @@ c("khoá được nhả", frappe.cache().get_value(LOCK_KEY) is None)
 print("K. Lộ khoá / đề bài")
 # Đề bài của một lượt gọi có số (tai-chinh) và system prompt: lấy đoạn dài, đặc trưng.
 cai(ai_enabled=1)
+from bc.ai import redact  # noqa: E402
+_doc = redact._doc
+redact._doc = lambda sql: (_ for _ in ()).throw(RuntimeError("bảng tên hỏng: Đại lý Minh Phát"))
+n_log = len(LOG)
+xoa_run()
+out = chay()
+redact._doc = _doc
+eq("đọc bảng tên khách hỏng: không gọi mô hình với bộ mã thiếu tên — bước AI loi, lời quy tắc vẫn lưu, dòng tổng ok",
+	(len(GOI), [(r.step, r.status, r.error) for r in con(out["run"])], tong(out["run"]).status, R(K).status),
+	(0, [("ai", "loi", "lỗi bước AI: RuntimeError")], "ok", "mo"))
+c("… Error Log chỉ tên loại lỗi, không tên khách", "RuntimeError" in str(LOG[n_log:]) and "Minh Phát" not in str(LOG[n_log:]),
+	LOG[n_log:])
 xoa_run()
 out = chay(**{"nhan-su": nem_thuong("lỗi chứa khoá " + KEY), "attp": nem_loi("http", "khoá " + KEY)})
 mau_user = [g["user"][40:160] for g in GOI if len(g["user"]) > 200]

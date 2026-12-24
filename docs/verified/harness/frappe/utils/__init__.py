@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import calendar
+import collections
 import datetime
 from decimal import Decimal
 
@@ -178,3 +179,44 @@ def get_site_path(*path):
 
 def get_backups_path():
 	return get_site_path("private", "backups")
+
+
+class CallbackManager:
+	"""Như frappe.utils.CallbackManager của v16 (frappe.db.after_commit …): hàng đợi hàm, chạy theo thứ tự thêm vào;
+	hàm nào đã lấy ra chạy thì không còn trong hàng — một hàm ném lỗi thì các hàm sau vẫn nằm lại."""
+
+	__slots__ = ("_functions",)
+
+	def __init__(self):
+		self._functions = collections.deque()
+
+	def add(self, func):
+		self._functions.append(func)
+
+	def __call__(self, func):
+		self.add(func)
+
+	def run(self):
+		while self._functions:
+			self._functions.popleft()()
+
+	def reset(self):
+		self._functions.clear()
+
+	def __len__(self):
+		return len(self._functions)
+
+	def __bool__(self):  # rỗng vẫn "có": code gọi `if callbacks:` như phép thử khác None
+		return True
+
+	def cut(self, count):
+		"""Tách và trả về các hàm xếp SAU `count` hàm đầu (giữ thứ tự), như v16."""
+		tach = []
+		while len(self._functions) > count:
+			tach.append(self._functions.pop())
+		tach.reverse()
+		return tach
+
+	def truncate(self, count):
+		"""Bỏ các hàm xếp sau `count` hàm đầu."""
+		self.cut(count)

@@ -454,8 +454,9 @@ if __name__ == "__main__":
 			and isinstance(fn.body[0].value, ast.Constant) and ast.unparse(first) == f"_guard('{sec}')"
 			and any("whitelist" in ast.unparse(x) for x in fn.decorator_list), ast.unparse(first))
 	from bc.api import _common
-	c("SECTIONS có san-xuat ngay trước sx-tet, sau san-pham", _common.SECTIONS[_common.SECTIONS.index("san-xuat") - 1:
-		_common.SECTIONS.index("san-xuat") + 2] == ("san-pham", "san-xuat", "sx-tet"), _common.SECTIONS)
+	S = _common.SECTIONS
+	c("SECTIONS có san-xuat ngay trước sx-tet, sau san-pham", S[S.index("san-xuat") + 1] == "sx-tet"
+		and S.index("san-pham") < S.index("san-xuat"), S)
 
 	# ══ Quyền / ẩn mảng ══
 	for fn, args in ((sx_hop.get_overview, {}), (sx_hop.get_day, {"date": "2026-10-01"})):

@@ -5,3 +5,10 @@ class Document(dict):
             return self[k]
         except KeyError:
             return None
+
+    def __setattr__(self, k, v):
+        # Như bản thật: gán doc.o = x thì doc.get("o") cũng ra x. Hàm bộ thử gắn thêm (get_doc_before_save): ở đối tượng.
+        if callable(v):
+            object.__setattr__(self, k, v)
+        else:
+            self[k] = v

@@ -592,13 +592,15 @@ if __name__ == "__main__":
 	single("BC Settings", kho_doi_days=None, kho_dead_days=None)
 
 	# ═══ PERF-1: giá vốn bán đi từ SỔ (không từ Item); ba lượt quét cả lịch sử cache theo ngày, Làm mới tính lại ═══
-	# Chỉ mục THẬT của v16 (stock_ledger_entry.py on_doctype_update + search_index trong JSON; Item.item_group): có chúng thì JOIN
-	# thường làm MariaDB đi từ Item rồi đọc MỌI dòng sổ của từng mã — thấy được ngay trên sổ nhỏ này (đo trên 1 triệu dòng: 25 s).
+	# Chỉ mục THẬT của v16: hai chỉ mục ghép của stock_ledger_entry.py on_doctype_update tạo ở đây, chỉ mục search_index trong
+	# JSON (voucher_type, Item.item_group …) đã có sẵn từ schema.chi_muc. Có chúng thì JOIN thường làm MariaDB đi từ Item rồi đọc
+	# MỌI dòng sổ của từng mã — thấy được ngay trên sổ nhỏ này (đo trên 1 triệu dòng: 25 s).
 	for ddl in ("CREATE INDEX item_warehouse ON `tabStock Ledger Entry` (item_code, warehouse, posting_datetime, creation)",
-			"CREATE INDEX voucher_no_voucher_type ON `tabStock Ledger Entry` (voucher_no, voucher_type)",
-			"CREATE INDEX voucher_type ON `tabStock Ledger Entry` (voucher_type)",
-			"CREATE INDEX item_group ON `tabItem` (item_group)"):
+			"CREATE INDEX voucher_no_voucher_type ON `tabStock Ledger Entry` (voucher_no, voucher_type)"):
 		frappe.db.sql(ddl)
+	c("(điều kiện thử) có đủ chỉ mục thật: voucher_type trên sổ kho, item_group trên Item", {r[2] for t in (
+		"tabStock Ledger Entry", "tabItem") for r in frappe.db.sql(f"SHOW INDEX FROM `{t}`")} >= {"item_warehouse",
+		"voucher_no_voucher_type", "voucher_type", "item_group"})
 	frappe.db.sql("ANALYZE TABLE `tabStock Ledger Entry`, `tabItem`")
 	seen = []
 	real_sql = frappe.db.sql

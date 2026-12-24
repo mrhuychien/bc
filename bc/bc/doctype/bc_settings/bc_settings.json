@@ -55,7 +55,12 @@
   "ai_context_section",
   "ai_context",
   "ai_prices",
-  "ai_rules"
+  "ai_rules",
+  "ls_section",
+  "ls_cutover",
+  "ls_in_reports",
+  "ls_kind_map",
+  "ls_info"
  ],
  "fields": [
   {
@@ -387,12 +392,52 @@
    "options": "BC AI Rule",
    "permlevel": 1,
    "description": "Quản lý ở /bc › Quản trị › Cấu hình AI."
+  },
+  {
+   "fieldname": "ls_section",
+   "fieldtype": "Section Break",
+   "label": "Lịch sử bán hàng",
+   "permlevel": 1,
+   "description": "Số hệ thống cũ — chỉ đổi ở /bc › Quản trị › Nạp số hệ thống cũ."
+  },
+  {
+   "fieldname": "ls_cutover",
+   "fieldtype": "Data",
+   "label": "Dùng số hệ thống cũ đến hết tháng (YYYY-MM)",
+   "read_only": 1,
+   "permlevel": 1,
+   "description": "Tháng cuối cùng lấy số của hệ thống cũ; từ tháng sau chỉ dùng số hệ thống mới. Trống = chưa nạp."
+  },
+  {
+   "fieldname": "ls_in_reports",
+   "fieldtype": "Check",
+   "label": "Dùng số hệ thống cũ trong các báo cáo",
+   "default": "0",
+   "read_only": 1,
+   "permlevel": 1,
+   "description": "Tắt: Tổng quan, Theo tháng, Theo ngày, Hàng Tết, Sản phẩm tính như chưa có số hệ thống cũ (màn Lịch sử bán hàng vẫn xem được)."
+  },
+  {
+   "fieldname": "ls_kind_map",
+   "fieldtype": "Small Text",
+   "label": "Nhóm hàng cũ → loại hàng (quản trị chỉnh)",
+   "read_only": 1,
+   "permlevel": 1,
+   "description": "JSON {nhóm hàng cũ: tet | traditional | other} — chỉ các nhóm quản trị đã chỉnh; nhóm khác tự xác định."
+  },
+  {
+   "fieldname": "ls_info",
+   "fieldtype": "Small Text",
+   "label": "Lần nạp gần nhất",
+   "read_only": 1,
+   "permlevel": 1,
+   "description": "JSON: lúc nạp, số dòng / khách / mã hàng, tháng đầu – cuối, dấu vân tay file, mốc gợi ý. Không chứa tên."
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-23 12:00:00.000000",
+ "modified": "2026-12-20 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "BC",
  "name": "BC Settings",

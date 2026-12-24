@@ -42,6 +42,27 @@ for (const [y, m, d] of seed) {
     ok.push([`SEED_TET_DATES ${y}: ${pad(d)}/${pad(m)}/${y} là mùng 1 tháng Giêng âm lịch` +
         (dung ? '' : ` — lib/lunar.js ra ${l.day}/${l.month}${l.leap ? ' nhuận' : ''}/${l.year}`), dung]);
 }
+// Bảng Tết dựng sẵn cho các năm CŨ hơn (bc/api/_ls.py TET_CU — số hệ thống cũ, khi BC Settings không khai năm đó;
+// từ năm đầu của SEED_TET_DATES thì _ls.py dùng bảng trên): cùng phép kiểm từng năm, các năm liền một dãy và kết thúc
+// ĐÚNG năm liền trước năm đầu của SEED_TET_DATES (không hở, không chồng lên nhau).
+const lsSrc = readFileSync(join(root, 'bc/api/_ls.py'), 'utf8').replace(/#[^\n]*/g, '');
+const lsBody = (lsSrc.match(/^TET_CU\s*=\s*\{([^}]*)\}/m) || [])[1] || '';
+const cu = [...lsBody.matchAll(/(\d{4})\s*:\s*\(\s*(\d{1,2})\s*,\s*(\d{1,2})\s*\)/g)].map((m) => m.slice(1).map(Number));
+const soNamCu = (lsBody.match(/\d{4}\s*:/g) || []).length;
+ok.push([`đọc được TET_CU trong bc/api/_ls.py (bỏ chú thích #): ${cu.length} năm = ${soNamCu} khoá "YYYY:"`,
+    cu.length >= 1 && cu.length === soNamCu]);
+const namCu = cu.map(([y]) => y);
+const lechCu = namCu.filter((y, i) => i > 0 && y !== namCu[i - 1] + 1);
+ok.push([`TET_CU: các năm liền một dãy, tăng dần, không trùng, không hở: ${namCu[0]}–${namCu[namCu.length - 1]}` +
+    (lechCu.length ? ` — lệch dãy ở ${lechCu.join(', ')}` : ''), namCu.length > 0 && !lechCu.length]);
+ok.push([`TET_CU kết thúc đúng năm liền trước năm đầu của SEED_TET_DATES (${nam[0] - 1}; đang là ` +
+    `${namCu[namCu.length - 1]})`, namCu.length > 0 && nam.length > 0 && namCu[namCu.length - 1] === nam[0] - 1]);
+for (const [y, m, d] of cu) {
+    const l = solarToLunar(d, m, y);
+    const dung = l.day === 1 && l.month === 1 && !l.leap && l.year === y;
+    ok.push([`TET_CU ${y}: ${pad(d)}/${pad(m)}/${y} là mùng 1 tháng Giêng âm lịch` +
+        (dung ? '' : ` — lib/lunar.js ra ${l.day}/${l.month}${l.leap ? ' nhuận' : ''}/${l.year}`), dung]);
+}
 let bad = 0;
 for (const [l, v] of ok) { console.log(v ? '  ✓' : '  ✗', l); if (!v) bad++; }
 console.log(`${ok.length - bad} đạt, ${bad} trượt`);

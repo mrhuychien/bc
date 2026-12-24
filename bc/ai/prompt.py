@@ -5,7 +5,7 @@ Không gọi mạng, không đọc khoá. Đầu ra mô hình theo schema `ghi_n
 {"insights": [{"signal": "S3" | null, "severity": "do" | "vang", "priority": int, "title", "body", "advice": [str]}]}
 
 - System prompt KHÔNG chứa số liệu kinh doanh: chỉ vai trò, luật viết, cú pháp placeholder, bối cảnh do quản trị viết
-  (BC Settings.ai_context, cắt MAX_CONTEXT ký tự), ngày hôm nay, năm tài chính, mùa Tết. Mọi con số nằm trong `user`.
+  (BC Settings.ai_context — boi_canh), ngày hôm nay, năm tài chính, mùa Tết. Mọi con số nằm trong `user`.
 - Schema theo giới hạn structured outputs của Anthropic: mọi object `additionalProperties: false` + `required` đủ mọi
   khoá; không minimum / maximum / minLength / maxLength / ràng buộc mảng; "chuỗi hoặc null" viết bằng anyOf.
 - Gói `user`: bản SAO của gói số (quy tắc và việc phân giải path luôn chạy trên gói đầy đủ) — danh sách > MAX_LIST
@@ -14,13 +14,16 @@ Không gọi mạng, không đọc khoá. Đầu ra mô hình theo schema `ghi_n
   `tin_hieu` chỉ giữ đúng các khoá đã chốt (SIGNAL_KEYS) — nơi gọi lỡ kèm chứng từ / tên Insight cũng không gửi đi.
 - `kieu` (khi nơi gọi đưa kinds = registry.kind_map(...)): {path đã bỏ chỉ số: tien | so | pct}, chỉ path thuộc mảng
   có trong gói của nhóm, sắp theo path; tính vào trần MAX_CHARS (không bị cắt).
-- Mã giả trong đề bài chỉ viết dạng chữ "KH#…" — không mã nào trong system prompt có thể là mã thật.
+- Mã giả trong LUẬT chỉ viết dạng chữ "KH#…" — không mã nào ở đó có thể là mã thật. Mã trong bối cảnh (khách mà quản trị
+  nhắc tới, đã che) không tính là đã gửi: nơi gọi dựng system prompt TRƯỚC mask.begin(), lời chép lại mã đó bị loại
+  như mã lạ — trừ khi gói số của chính đề bài cũng có.
 """
 
 from __future__ import annotations
 
 import datetime
 import json
+import re
 from decimal import Decimal
 
 import frappe
@@ -186,9 +189,24 @@ def _tet_line(today) -> str:
 	return f"- Mùa Tết {nam}: đang trong mùa, từ {fmt_vn(t['season_start'])} đến mùng 1 Tết ({mung1})."
 
 
-def system_prompt(today=None) -> str:
-	"""Vai trò + 7 luật viết (đặc tả §5.2) + BC Settings.ai_context + ngày, năm tài chính, mùa Tết. Thiếu ngày Tết
-	(tet_season ném lỗi) → bỏ dòng mùa Tết, không lỗi."""
+def cat_chu(text: str, n: int) -> str:
+	"""≤ n ký tự đầu của chữ ĐÃ che tên, không cắt ngang một mã giả ("KH#0012" mà còn "KH#001" là mã của khách khác)."""
+	for m in re.finditer(r"[A-Za-z]+#\d+", text):
+		if m.start() < n < m.end():
+			return text[:m.start()]
+	return text[:n]
+
+
+def boi_canh(che=None) -> str:
+	"""Mục BỐI CẢNH CÔNG TY của system prompt, "" khi quản trị để trống. che: hàm che tên trong chữ người gõ. Che TRƯỚC
+	rồi mới cắt MAX_CONTEXT ký tự: cắt trước thì tên nằm ngay chỗ cắt chỉ còn nửa, không nhận ra mà che nữa."""
+	ctx = str(get_settings().get("ai_context") or "").strip()
+	return "BỐI CẢNH CÔNG TY (do quản trị viết):\n" + cat_chu(che(ctx) if che else ctx, MAX_CONTEXT) if ctx else ""
+
+
+def system_prompt(today=None, mask=None) -> str:
+	"""Vai trò + 7 luật viết (đặc tả §5.2) + BC Settings.ai_context (che tên khách / NCC bằng mask) + ngày, năm tài chính,
+	mùa Tết. Thiếu ngày Tết (tet_season ném lỗi) → bỏ dòng mùa Tết, không lỗi."""
 	today = getdate(today or nowdate())
 	fy = fy_range(today)
 	moc = [f"- Hôm nay: {fmt_vn(today)}.",
@@ -197,12 +215,9 @@ def system_prompt(today=None) -> str:
 	tet = _tet_line(today)
 	if tet:
 		moc.append(tet)
-	parts = [_VAI_TRO, _LUAT, _PLACEHOLDER, _DAU_RA, CHU_GIAI]
-	ctx = str(get_settings().get("ai_context") or "").strip()[:MAX_CONTEXT]
-	if ctx:
-		parts.append("BỐI CẢNH CÔNG TY (do quản trị viết):\n" + ctx)
-	parts.append("MỐC THỜI GIAN:\n" + "\n".join(moc))
-	return "\n\n".join(parts)
+	parts = [_VAI_TRO, _LUAT, _PLACEHOLDER, _DAU_RA, CHU_GIAI, boi_canh(mask and mask.che_chu_go),
+		"MỐC THỜI GIAN:\n" + "\n".join(moc)]
+	return "\n\n".join(filter(None, parts))
 
 
 def truncate(obj, max_list: int = MAX_LIST):

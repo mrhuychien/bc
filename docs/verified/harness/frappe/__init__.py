@@ -3,13 +3,24 @@
 Chỉ giả những gì bc dùng: db.sql/sql_list/escape/has_column/table_exists/exists/get_value/
 get_single_value/set_value, get_all, get_cached_doc/get_single (BC Settings + bảng con), cache(),
 session/get_roles, throw/whitelist/_dict. Hôm nay điều khiển bằng frappe.utils.FAKE_TODAY.
+
+Request và giao dịch — mặc định không đổi gì (frappe.request = None, kết nối autocommit):
+- frappe.fake_request(files=…, form=…) / frappe.clear_request(): giả một request có tệp tải lên — tệp nằm ở
+  frappe.request.files, frappe.form_dict chỉ có ô thường (các lớp giả: frappe/_werkzeug.py).
+- frappe.db.after_commit.add(fn) (cùng before_commit, before_rollback, after_rollback) như v16: commit() chạy,
+  rollback() bỏ.
+- frappe.db.transactional = True (hoặc `with frappe.db.transactional_mode():`): kết nối KHÔNG autocommit, commit() /
+  rollback() thật như site thật — xem _DB.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import fnmatch
+import functools
 import json
 import os
+import re
 import types
 
 import pymysql
@@ -48,6 +59,14 @@ class Redirect(Exception):
 	pass
 
 
+class TooManyWritesError(Exception):  # v16 frappe.exceptions: KHÔNG phải ValidationError → request thật trả 500
+	pass
+
+
+class ImplicitCommitError(ValidationError):  # v16 frappe.exceptions: DDL / TRUNCATE sau khi đã ghi trong giao dịch → 417
+	pass
+
+
 def _(s, *a, **k):
 	return s
 
@@ -74,10 +93,14 @@ def clear_document_cache(doctype, name=None):  # v16: xoá cache get_cached_doc 
 
 
 def log_error(*a, **k):
-	LOGGED.append((a, k))
+	muc = (a, k)
+	LOGGED.append(muc)
+	LOG_META.append({"form_dict": dict(form_dict)})
+	db._ghi_log(muc, k.get("defer_insert"))
 
 
 LOGGED: list = []
+LOG_META: list = []      # v16 tự chép tham số của request đang chạy vào Error Log.metadata (utils/error.py)
 
 
 def clear_last_message():
@@ -102,6 +125,58 @@ form_dict = _dict()
 request = None
 
 
+def set_request(req, cmd=None):
+	"""Vào một request (server.py và fake_request dùng chung), như frappe.app.init_request + make_form_dict của v16:
+	frappe.request = req; frappe.form_dict = tham số query + ô thường của thân (bỏ khoá "_"), thêm cmd khi là lời gọi
+	/api/method/<cmd>. Tệp tải lên KHÔNG vào form_dict — chỉ có ở frappe.request.files."""
+	global request, form_dict
+	d = _dict(req.args.to_dict())
+	d.update(req.form.to_dict())
+	d.pop("_", None)
+	if cmd:
+		d["cmd"] = cmd
+	request = local.request = req
+	form_dict = local.form_dict = d
+	return req
+
+
+def clear_request():
+	"""Hết request: frappe.request về None, frappe.form_dict về rỗng — như ngoài request."""
+	global request, form_dict
+	request, form_dict = None, _dict()
+	local.__dict__.pop("request", None)
+	local.__dict__.pop("form_dict", None)
+
+
+class fake_request:
+	"""Giả một request đang chạy — có hiệu lực NGAY khi gọi; bỏ bằng frappe.clear_request() hoặc dùng `with`:
+
+		with frappe.fake_request(files={"file": ("so-cu.html", noi_dung)}, form={"sha256": ma}) as req:
+			ket_qua = ham_can_thu()       # đọc frappe.request.files["file"], frappe.form_dict.sha256 …
+
+	files: {tên ô: (tên tệp, nội dung bytes / str / file-like[, content_type])}, list các bộ = nhiều tệp một ô. Có
+	`files` (kể cả {}) thì thân là multipart/form-data như trình duyệt gửi FormData; không có thì urlencoded như
+	lib/api.js. form: {tên: giá trị} (None bỏ qua, list = lặp ô). method GET / HEAD: ô đi vào query. cmd="bc.api.x.y" →
+	path /api/method/<cmd> và frappe.form_dict.cmd như một lời gọi API thật. KHÔNG tự commit / rollback cuối
+	request — việc đó của server.py."""
+
+	def __init__(self, files=None, form=None, method="POST", path=None, headers=None, cookies=None, cmd=None):
+		from frappe import _werkzeug
+		self.request = set_request(_werkzeug.build_request(method, path or (f"/api/method/{cmd}" if cmd else "/"),
+			form, files, headers, cookies), cmd)
+
+	def __enter__(self):
+		return self.request
+
+	def __exit__(self, *exc):
+		clear_request()
+		return False
+
+
+def get_request_header(key, default=None):
+	return request.headers.get(key, default)
+
+
 def get_roles(user=None):
 	return list(ROLES.get(user or session.user, []))
 
@@ -115,13 +190,97 @@ _KHONG_TRUYEN = object()  # như EmptyQueryValues của Frappe
 
 
 class _DB:
+	"""Hai chế độ:
+
+	- MẶC ĐỊNH (mọi bộ thử có từ trước): kết nối autocommit; commit() chỉ đếm (self.commits), rollback() không hoàn
+	  tác gì.
+	- GIAO DỊCH — `frappe.db.transactional = True`, hoặc `with frappe.db.transactional_mode():` (server.py: biến môi
+	  trường BC_TEST_TX=1): kết nối KHÔNG autocommit, commit() / rollback() là COMMIT / ROLLBACK thật. MariaDB cư xử
+	  như trên site thật: DDL và TRUNCATE tự commit (cả giao dịch dở lẫn khoá FOR UPDATE đang giữ), rollback không lấy
+	  lại được. Dữ liệu nạp trong chế độ này phải commit() mới bền. Đổi chế độ = đóng kết nối (việc chưa commit mất);
+	  chế độ giữ nguyên qua `frappe.db.conn = None` (seed.reset()) — lượt truy vấn sau nối lại đúng chế độ đang bật.
+
+	  Như v16 Database.check_transaction_status (chạy TRƯỚC mỗi câu lệnh của frappe.db.sql):
+	  · câu lệnh START / BEGIN / CREATE / ALTER / DROP / TRUNCATE khi giao dịch đang mở ĐÃ ghi gì đó → ImplicitCommitError
+	    (một ValidationError: request thật trả 417), câu lệnh không chạy. Chưa ghi gì thì nó chạy và MariaDB tự commit.
+	    Muốn DDL giữa chừng (bộ thử seed lại / xoá cột): frappe.db.commit() trước, hoặc frappe.db.sql_ddl(câu lệnh)
+	    — như v16, sql_ddl commit rồi mới chạy. Đi thẳng frappe.db.conn.cursor() thì không có lớp chặn này (MariaDB
+	    tự commit phần đã ghi);
+	  · một giao dịch chỉ được MAX_WRITES_PER_TRANSACTION CÂU LỆNH ghi (INSERT / UPDATE / DELETE — một INSERT nhiều
+	    dòng tính là một): quá thì TooManyWritesError. Bộ thử hạ frappe.db.MAX_WRITES_PER_TRANSACTION để soát code
+	    nạp có gom lệnh hay không.
+
+	Cả hai chế độ: commit() chạy các hàm chờ (before_commit trước, after_commit sau) và rollback() bỏ chúng, theo
+	đúng thứ tự của v16 Database.commit / rollback. Bỏ kết nối (conn = None, close(), đổi chế độ) cũng bỏ hàm chờ."""
+
+	MAX_WRITES_PER_TRANSACTION = 200_000
+
 	def __init__(self):
-		self.conn = None
+		self._conn = None
+		self._tx = False
 		self.queries: list[str] = []
+		self.commits = self.rollbacks = 0
+		self.transaction_writes = 0          # (chế độ giao dịch) số câu lệnh ghi của giao dịch đang mở
+		self.auto_commit_on_many_writes = 0  # như v16: bật thì quá hạn mức là tự commit giữa chừng thay vì báo lỗi
+		self.before_commit, self.after_commit = utils.CallbackManager(), utils.CallbackManager()
+		self.before_rollback, self.after_rollback = utils.CallbackManager(), utils.CallbackManager()
+		self._log_cho: list = []   # (chế độ giao dịch) Error Log ghi thường, còn nằm trong giao dịch dở
+
+	@property
+	def conn(self):
+		return self._conn
+
+	@conn.setter
+	def conn(self, moi):
+		cu, self._conn = self._conn, moi
+		if cu is not None and cu is not moi:
+			self._bo_ket_noi(cu, dong=self._tx)
+
+	@property
+	def transactional(self):
+		return self._tx
+
+	@transactional.setter
+	def transactional(self, on):
+		if bool(on) != self._tx:
+			self.close()
+			self._tx = bool(on)
+			if self._tx:
+				_giu_schema_build()
+
+	@contextlib.contextmanager
+	def transactional_mode(self, on=True):
+		"""with frappe.db.transactional_mode(): … — bật trong khối, ra khỏi khối trả về chế độ cũ."""
+		cu = self._tx
+		self.transactional = on
+		try:
+			yield self
+		finally:
+			self.transactional = cu
 
 	def connect(self, db=None):
 		from paths import DB, SOCK
-		self.conn = pymysql.connect(user="root", unix_socket=SOCK, charset="utf8mb4", database=db or DB, autocommit=True)
+		self.conn = pymysql.connect(user="root", unix_socket=SOCK, charset="utf8mb4", database=db or DB,
+			autocommit=not self._tx)
+
+	def close(self):
+		"""Như v16 Database.close(): đóng kết nối — giao dịch dở bị MariaDB rollback. Lượt truy vấn sau tự nối lại."""
+		cu, self._conn = self._conn, None
+		if cu is not None:
+			self._bo_ket_noi(cu, dong=True)
+
+	def _bo_ket_noi(self, cu, dong):
+		"""Kết nối cũ không còn dùng: thứ gì đang chờ commit thì không bao giờ commit được nữa. Chế độ mặc định chỉ thả
+		kết nối như trước giờ (dong=False); chế độ giao dịch đóng hẳn để MariaDB rollback và nhả khoá ngay."""
+		for hang in (self.before_commit, self.after_commit, self.before_rollback, self.after_rollback):
+			hang.reset()
+		self._bo_log_cho()
+		self.transaction_writes = 0
+		if dong:
+			try:
+				cu.close()
+			except Exception:  # noqa: BLE001  (đã đóng rồi, hoặc máy chủ đã cắt)
+				pass
 
 	def _cur(self):
 		if not self.conn:
@@ -131,6 +290,8 @@ class _DB:
 	def sql(self, query, values=_KHONG_TRUYEN, as_dict=False, as_list=False, pluck=False, debug=False, **kw):
 		cur = self._cur()
 		self.queries.append(query)
+		if self._tx:
+			self._dem_ghi(query)
 		# Như Frappe v16 (database.py, đã thử trên site thật): KHÔNG truyền values → chạy nguyên câu; có truyền → ghép
 		# tham số, kể cả () / {} (ký tự % trong câu phải viết %%); giá trị lẻ → (values,). Hệ quả: truyền thẳng None với
 		# câu không có chỗ điền là LỖI trên site thật — bộ giả phải lỗi y như vậy.
@@ -251,11 +412,10 @@ class _DB:
 		return _dict(rows)
 
 	def set_value(self, doctype, name, field, value=None, update_modified=True):
-		if isinstance(field, dict):
-			for k, v in field.items():
-				self.sql(f"UPDATE `tab{doctype}` SET `{k}` = %s WHERE name = %s", (v, name))
-		else:
-			self.sql(f"UPDATE `tab{doctype}` SET `{field}` = %s WHERE name = %s", (value, name))
+		# name: khoá chính, hoặc bộ lọc {ô: giá trị} như v16 (rename_doc sửa mọi ô Link bằng dạng này)
+		where, vals = self._where(name) if isinstance(name, dict) else ("name = %s", [name])
+		for k, v in (field if isinstance(field, dict) else {field: value}).items():
+			self.sql(f"UPDATE `tab{doctype}` SET `{k}` = %s WHERE {where}", (v, *vals))
 
 	def delete(self, doctype, filters=None):
 		where, vals = self._where(filters or {})
@@ -265,14 +425,116 @@ class _DB:
 		where, vals = self._where(filters or {})
 		return self.sql(f"SELECT COUNT(*) FROM `tab{doctype}` WHERE {where}", vals)[0][0]
 
-	def commit(self):  # bộ thử chạy autocommit — có để code job nền gọi được như site thật
-		self.commits = getattr(self, "commits", 0) + 1
+	def commit(self, *, chain=False):
+		"""Chế độ mặc định (autocommit): chỉ đếm như trước giờ. Chế độ giao dịch: COMMIT thật. Hàm chờ chạy theo thứ
+		tự của v16 Database.commit: before_commit → commit → after_commit."""
+		self.before_rollback.reset()
+		self.after_rollback.reset()
+		self.before_commit.run()
+		if self._tx and self._conn:
+			self._conn.commit()
+		self._log_cho.clear()
+		self.transaction_writes = 0
+		self.commits += 1
+		self._chay_sau(self.after_commit)
 
-	def rollback(self):
-		pass
+	def rollback(self, *, save_point=None, chain=False):
+		"""Chế độ mặc định: không hoàn tác gì (autocommit). Chế độ giao dịch: ROLLBACK thật (save_point: chỉ lùi về
+		điểm đó, hàm chờ giữ nguyên). Trừ khi lùi về save_point, hàm chờ commit bị bỏ như v16 Database.rollback."""
+		if save_point:
+			if self._tx:
+				self.sql(f"rollback to savepoint {save_point}")
+			return
+		self.before_commit.reset()
+		self.after_commit.reset()
+		self.before_rollback.run()
+		if self._tx and self._conn:
+			self._conn.rollback()
+		self._bo_log_cho()
+		self.transaction_writes = 0
+		self.rollbacks += 1
+		self._chay_sau(self.after_rollback)
+
+	def savepoint(self, save_point):
+		if self._tx:
+			self.sql(f"savepoint {save_point}")
+
+	def release_savepoint(self, save_point):
+		if self._tx:
+			self.sql(f"release savepoint {save_point}")
+
+	def sql_ddl(self, query, debug=False):
+		"""Như v16: commit giao dịch đang mở (hàm chờ after_commit chạy) rồi mới chạy câu lệnh DDL."""
+		self.commit()
+		self.sql(query, debug=debug)
+
+	def _dem_ghi(self, query):
+		"""(chế độ giao dịch) v16 Database.check_transaction_status, chạy TRƯỚC câu lệnh: câu lệnh tự commit (DDL,
+		TRUNCATE, START / BEGIN) khi giao dịch đã ghi → ImplicitCommitError; đếm câu lệnh ghi của giao dịch đang mở,
+		quá MAX_WRITES_PER_TRANSACTION thì ném TooManyWritesError (request thật: 500 + rollback)."""
+		loai = _LOAI_LENH.match(str(query))[1].lower()
+		if loai in _TU_COMMIT and self.transaction_writes:
+			raise ImplicitCommitError("This statement can cause implicit commit", query)
+		if loai in ("commit", "rollback"):  # kể cả "rollback to savepoint …", y như v16
+			self.transaction_writes = 0
+		elif loai in ("update", "insert", "delete"):
+			self.transaction_writes += 1
+			if self.transaction_writes > self.MAX_WRITES_PER_TRANSACTION:
+				if self.auto_commit_on_many_writes:
+					self.commit()
+				else:
+					raise TooManyWritesError("<br><br>Too many changes to database in single action.<br>"
+						"The changes have been reverted.<br>")
+
+	def _chay_sau(self, hang):
+		"""v16 run_after_transaction_callbacks: giao dịch đã xong — hàm chờ nào lỗi thì ghi Error Log rồi chạy tiếp
+		các hàm sau, không ném ra ngoài."""
+		while len(hang):
+			try:
+				hang.run()
+			except Exception:  # noqa: BLE001
+				log_error("Failed to run after transaction callback", defer_insert=True)
+
+	def _ghi_log(self, muc, hoan):
+		"""frappe.log_error của v16 INSERT Error Log ngay trong giao dịch đang mở — rollback là mất; chỉ
+		defer_insert=True (đẩy qua Redis, ghi sau) mới còn. Chế độ mặc định không theo dõi gì."""
+		if self._tx and not hoan:
+			self._log_cho.append(muc)
+
+	def _bo_log_cho(self):
+		for muc in self._log_cho:
+			for i, x in enumerate(LOGGED):
+				if x is muc:
+					del LOGGED[i]
+					break
+		self._log_cho.clear()
 
 
+_LOAI_LENH = re.compile(r"\s*([A-Za-z]*)")  # như frappe.database.utils.QUERY_TYPE_PATTERN: chữ đầu của câu lệnh
+_TU_COMMIT = frozenset(("start", "alter", "drop", "create", "begin", "truncate"))  # v16 IMPLICIT_COMMIT_QUERY_TYPES
 db = _DB()
+
+
+def _giu_schema_build():
+	"""(chế độ giao dịch) seed.reset() gọi schema.build() TRƯỚC khi bỏ kết nối giả; build DROP DATABASE bằng kết nối
+	riêng nên phải chờ khoá metadata của giao dịch còn mở bên này — MariaDB cho chờ tới 1 ngày (lock_wait_timeout),
+	bộ thử đứng im. Bọc build một lần: đang ở chế độ giao dịch thì đóng kết nối giả trước (giao dịch dở bị bỏ, như rớt
+	nối); ở chế độ mặc định lớp bọc không làm gì."""
+	try:
+		import schema
+	except ImportError:  # tiến trình không dùng schema.py (không bao giờ dựng lại DB) thì không cần giữ
+		return
+	goc = schema.build
+	if getattr(goc, "_bc_da_boc", False):
+		return
+
+	@functools.wraps(goc)
+	def build(*a, **k):
+		if db.transactional:
+			db.close()
+		return goc(*a, **k)
+	build._bc_da_boc = True
+	schema.build = build
 
 
 def get_all(doctype, filters=None, fields=None, pluck=None, order_by=None, limit=None, limit_page_length=None,

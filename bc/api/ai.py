@@ -518,6 +518,8 @@ def ask(question, history=None):
 	"""Xếp một câu hỏi → {"id", "status": "cho"}. Tắt / thiếu khoá / hết lượt / vượt trần / đang có câu khác / câu rỗng
 	hoặc quá 500 ký tự → ValidationError có lời. history: ≤ 3 lượt {"q", "a"} gần nhất do trình duyệt giữ (JSON)."""
 	_guard("tro-ly")
+	for k in ("question", "history"):      # Error Log của v16 chép cả form_dict: câu hỏi không được nằm lại ở đó
+		frappe.form_dict.pop(k, None)
 	from bc.ai import qa
 	return qa.start(question, history)
 

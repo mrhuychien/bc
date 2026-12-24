@@ -521,6 +521,20 @@ c("mục chép mã đã bị bớt → bị loại, không thành tên thật", 
 c("mục AI: sections = mảng đã THỰC gửi (nhận định bị bớt không tính)", set(BR["parts"][1]["items"][0]["sections"])
 	== {"cong-no", "ton-kho", "tong-quan", "van-chuyen"}, BR["parts"][1]["items"][0]["sections"])
 frappe.db.sql(f"DELETE FROM `tab{INSIGHT}` WHERE name = 'cn.binh_an'")
+
+# Bối cảnh công ty: tên khách gõ kiểu nào cũng che; mã CHỈ có ở bối cảnh không tính là đã gửi → lời chép lại bị loại.
+single("BC Settings", ai_context=f"Khách lớn nhất là {TEN.upper()}, rồi {TEN2.lower()}.")
+KB["f"] = lambda obj: {"data": {"title": "T", "dang_chu_y": [], "viec_ton": [f"{MA2} chậm trả, cần kiểm tra.",
+	"Kế toán: theo dõi công nợ."], "uu_tien": []}, "tokens_in": 5, "tokens_out": 5, "model": DEEP}
+GOI.clear()
+o = brief.run_brief("tuan")
+MA1 = __import__("re").search(r"KH#\d+", GOI[0]["obj"]["nhan_dinh"][0]["tieu_de"]).group(0)
+eq("bối cảnh công ty trong đề bài bản tin: tên khách VIẾT HOA / viết thường đều thành mã", GOI[0]["system"].split(
+	"BỐI CẢNH CÔNG TY (do quản trị viết):\n")[1].split("\n\n")[0], f"Khách lớn nhất là {MA1}, rồi {MA2}.")
+BR = store.latest_briefs(("tuan",))[0]
+eq("mã chỉ có ở bối cảnh: lời chép lại mã đó bị loại, không thành tên thật", (MA2 in GOI[0]["user"], o["rejected"],
+	o["items"], TEN2 in json.dumps(BR, ensure_ascii=False, default=str)), (False, 1, 1, False))
+single("BC Settings", ai_context="BOI-CANH-CONG-TY-RVHG")
 KB["f"] = tra_loi
 
 # deep trống → model ngày
@@ -677,6 +691,11 @@ LG = frappe.LOGGED[n_log:]
 c("… Error Log chỉ tên loại lỗi (không khoá, không tên khách)", LG and all(KEY not in str(x) and TEN not in str(x)
 	for x in LG) and "RuntimeError" in str(LG), LG)
 KB["f"] = tra_loi
+_doc, n_log = redact._doc, len(frappe.LOGGED)
+redact._doc = lambda sql: (_ for _ in ()).throw(RuntimeError(f"bảng tên hỏng: {TEN}"))
+thu("đọc bảng tên khách hỏng: không gọi mô hình", "loi", "lỗi không lường: RuntimeError")
+redact._doc = _doc
+c("… Error Log chỉ tên loại lỗi", "RuntimeError" in str(frappe.LOGGED[n_log:]) and TEN not in str(frappe.LOGGED[n_log:]))
 _to = brief.BRIEF_TIMEOUT
 brief.BRIEF_TIMEOUT = 200          # 200 − 240 < 60 giây còn lại
 try:

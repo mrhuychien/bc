@@ -3,7 +3,8 @@
 # DocType JSON v16 (./fetch_schema.sh). Giao diện: node + playwright (thiếu thì bỏ qua).
 set -uo pipefail
 cd "$(dirname "$0")"
-[ -d .src/erpnext ] && [ -d .src/frappe/frappe/email/doctype ] || ./fetch_schema.sh
+S="${ERPNEXT_SRC_ROOT:-.src}"  # paths.py cũng đọc biến này — có sẵn bản ở chỗ khác thì không tải lại
+[ -d "$S/erpnext" ] && [ -d "$S/frappe/frappe/email/doctype" ] || ./fetch_schema.sh
 python3 -B extract_cf.py >/dev/null
 fail=0
 for t in test_sx.py test_channel.py test_cn.py test_attp.py test_tet_source.py test_vc.py test_ns.py test_sections.py \
@@ -15,7 +16,13 @@ done
 # Kinh doanh › Theo ngày: số tính tay + so vi sai với pkd.api.daily.get_daily_sales THẬT (180 kịch bản ngẫu nhiên có hạt giống)
 echo "═══ test_kd_ngay.py"; out=$(BC_TEST_DB=bc_test_kd_ngay python3 -B test_kd_ngay.py 2>&1); rc=$?
 echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
-# Hoạt động nhân viên: bc.api.hoat_dong.get_live / get_day trên MariaDB thật, DB riêng (bộ thử dựng chỉ mục creation như v16)
+# Lịch sử bán hàng: bộ giả tự soát (tệp tải lên, giao dịch thật), bộ đọc file cũ, quyền ba DocType, nạp số cũ, lõi đọc số, API,
+# che tên khách cũ với Trợ lý AI — mỗi bộ một DB riêng (kèm …_tx, …_big), file thử tự sinh, không ra mạng
+for t in harness_ls ls_doc ls_tinh ls_nap ls ls_bc ls_ai; do
+	echo "═══ test_$t.py"; out=$(BC_TEST_DB=bc_test_$t python3 -B "test_$t.py" 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+done
+# Hoạt động nhân viên: bc.api.hoat_dong.get_live / get_day trên MariaDB thật, DB riêng
 echo "═══ test_hoat_dong.py"; out=$(BC_TEST_DB=bc_test_hd python3 -B test_hoat_dong.py 2>&1); rc=$?
 echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Trợ lý AI: mỗi bộ thử một DB riêng; LLM giả, không bộ nào ra mạng
@@ -93,6 +100,12 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "═══ ui_hd.mjs"; out=$(node ui_hd.mjs http://127.0.0.1:8187 http://127.0.0.1:8186 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'server.py 818[67]' || true
+	# Lịch sử bán hàng: #/lich-su (cổng 8170 / 8171) rồi trang quản trị "Nạp số hệ thống cũ" #/nap-lich-su (8172 / 8173). Hai bộ
+	# tự seed, tự mở và tự dừng máy chủ của mình ("hôm nay" là của tiến trình máy chủ) — ở đây chỉ gọi
+	for u in ls ls_nap; do
+		echo "═══ ui_$u.mjs"; out=$(BC_TEST_DB=bc_test_${u}_ui node "ui_$u.mjs" 2>&1); rc=$?
+		echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	done
 	# Trợ lý AI: #/tro-ly + #/ai (LLM giả, hàng đợi giả, chặn mạng) — 2 lượt seed riêng (fresh / stale)
 	for pass in fresh stale; do
 		pkill -f 'seed_ui_ai.py serve 812[89]' || true; sleep 0.5

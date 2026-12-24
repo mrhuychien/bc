@@ -1,5 +1,7 @@
 // Kiểm màn /bc thật (import map + view thật + API Python thật trên MariaDB).
 // node ui_check.mjs <baseUrl> [routes...]   — bắt pageerror, console error, response >= 400.
+// Có [routes...] (route chỉ định): sau khi tải, location.hash phải vẫn là route đã xin — shell chuyển đi màn khác
+// (route chưa đăng ký với vai của server, mảng đang ẩn…) thì TRƯỢT, không "đạt" nhờ kịch bản mặc định trên màn khác.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -262,7 +264,17 @@ for (const r of ['/ton-kho', '/han-dung', '/kiem-ke', '/nhap-tp']) {
     };
 }
 
-const routes = process.argv.slice(3).length ? process.argv.slice(3) : Object.keys(SCEN);
+const EXPLICIT = process.argv.slice(3).length > 0;
+const routes = EXPLICIT ? process.argv.slice(3) : Object.keys(SCEN);
+const routePath = (h) => (h || '').replace(/^#/, '').split('?')[0];  // như router.parseHash: bỏ "#" và query
+/** location.hash sau khi trang yên (router chưa khớp route thì tải lại 1 lần rồi mới về trang đầu). */
+async function hashSauTai(page) {
+    for (let lan = 0; lan < 3; lan++) {
+        await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+        try { return await page.evaluate(() => location.hash); } catch { await page.waitForTimeout(500); }
+    }
+    return page.evaluate(() => location.hash);
+}
 const browser = await chromium.launch();
 for (const mobile of [false, true]) {
     const ctx = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
@@ -278,6 +290,11 @@ for (const mobile of [false, true]) {
         await page.goto(`${base}/bc#${r}`);
         try { await (SCEN[r] || (async (p) => { await p.waitForTimeout(2000); }))(page); }
         catch (e) { check(`${r}: kịch bản chạy hết`, false, e.message.split('\n')[0]); }
+        if (EXPLICIT) {
+            const h = await hashSauTai(page);
+            check(`${r}: sau khi tải vẫn ở đúng route đã xin (location.hash ${h})`, routePath(h) === routePath(r),
+                `shell đã chuyển sang ${h || '(trống)'} — route chưa đăng ký với vai này / mảng đang ẩn?`);
+        }
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         check(`${r}: không cuộn ngang trang (${overflow}px)`, overflow <= 1);
         check(`${r}: không lỗi JS/HTTP`, errors.length === 0, errors.join(' | '));

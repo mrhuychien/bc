@@ -1,0 +1,96 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-20 00:00:00.000000",
+ "description": "Số bán hàng của hệ thống cũ: một dòng = tháng × khách cũ × mã hàng cũ. Chỉ ghi qua /bc › Quản trị › Nạp số hệ thống cũ (mỗi lần nạp thay toàn bộ); ở đây chỉ xem.",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "period",
+  "customer",
+  "item",
+  "sales",
+  "returns",
+  "qty",
+  "cartons"
+ ],
+ "fields": [
+  {
+   "fieldname": "period",
+   "fieldtype": "Date",
+   "label": "Tháng",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Ngày 01 của tháng."
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "options": "BC Sales History Customer",
+   "label": "Khách (hệ thống cũ)",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "options": "BC Sales History Item",
+   "label": "Mã hàng (hệ thống cũ)",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "sales",
+   "fieldtype": "Currency",
+   "label": "Bán ra (trước VAT)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "returns",
+   "fieldtype": "Currency",
+   "label": "Trả về (trước VAT)",
+   "read_only": 1,
+   "description": "Số dương (vài dòng có thể âm — giữ đúng như hệ thống cũ). Thực bán = Bán ra − Trả về."
+  },
+  {
+   "fieldname": "qty",
+   "fieldtype": "Float",
+   "label": "Hộp thực bán",
+   "read_only": 1,
+   "description": "Số hộp đã trừ hàng trả về (có thể âm)."
+  },
+  {
+   "fieldname": "cartons",
+   "fieldtype": "Float",
+   "label": "Thùng",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-20 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "BC",
+ "name": "BC Sales History",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

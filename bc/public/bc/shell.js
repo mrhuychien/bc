@@ -6,7 +6,7 @@ import { showModal, closeModal } from './components/modal.js';
 import { NAV_GROUPS as REPORT_GROUPS, sectionOf } from './lib/nav.js';
 
 // Dấu vết build — PHẢI khớp SHELL_BUILD trong www/bc.py. Gõ `BC.build` trong Console.
-const BUILD = 'bc-p11-r2';
+const BUILD = 'bc-p12-r1';
 const CTX = window.BC_CONTEXT || {};
 if (!window.BC_CONTEXT) console.error('[BC] window.BC_CONTEXT missing — kiểm tra www/bc.html');
 console.log(`[BC] shell build=${BUILD} · assetVersion=${CTX.assetVersion || '?'}`);
@@ -24,6 +24,7 @@ const ALL_VIEWS = {
     '/tet': () => import(withV('./views/tet.js')),
     '/tinh-thanh': () => import(withV('./views/tinh-thanh.js')),
     '/san-pham': () => import(withV('./views/san-pham.js')),
+    '/lich-su': () => import(withV('./views/lich-su.js')),
     '/san-xuat': () => import(withV('./views/san-xuat.js')),
     '/sx-tet': () => import(withV('./views/sx-tet.js')),
     '/ton-kho': () => import(withV('./views/ton-kho.js')),
@@ -47,6 +48,7 @@ if (IS_ADMIN) {
     VIEW_MODULES['/an-sp'] = () => import(withV('./views/an-sp.js'));
     VIEW_MODULES['/an-mang'] = () => import(withV('./views/an-mang.js'));
     VIEW_MODULES['/ai'] = () => import(withV('./views/ai-quan-tri.js'));
+    VIEW_MODULES['/nap-lich-su'] = () => import(withV('./views/nap-lich-su.js'));
 }
 // Hỏi đáp (#/hoi-dap) đi theo mảng Trợ lý AI (máy chủ: _guard("tro-ly")) — không phải mảng, không có mục menu, vào từ
 // nút "Hỏi trợ lý" trên #/tro-ly. Mảng Trợ lý AI đang ẩn với người xem → route này chuyển về #/tro-ly (xử lý như màn ẩn).
@@ -60,6 +62,7 @@ if (IS_ADMIN) NAV_GROUPS.push({ title: 'Quản trị', admin: true, items: [
     { route: '/ai', label: 'Cấu hình AI', icon: 'fa-robot' },
     { route: '/chia-se', label: 'Chia sẻ lãnh đạo', icon: 'fa-share-nodes' },
     { route: '/an-sp', label: 'Ẩn sản phẩm', icon: 'fa-eye-slash' },
+    { route: '/nap-lich-su', label: 'Nạp số hệ thống cũ', icon: 'fa-file-import' },
 ] });
 const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items).filter((it) => VIEW_MODULES[it.route]);
 const TITLES = Object.fromEntries(ALL_ITEMS.map((it) => [it.route, it.label]));

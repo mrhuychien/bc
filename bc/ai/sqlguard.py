@@ -19,9 +19,9 @@ Luật (spec §2.2):
    chuỗi a.b.c, "FROM / JOIN x.y", hoặc x.y mà y là tên bảng (tab… / __…).
 4. Bảng cấm: BANG_CAM (đích danh), mọi bảng __… (bảng hệ thống của Frappe: __Auth, __global_search…), tên bảng tab…
    có chữ lương (MAU_LUONG) hoặc bắt đầu bằng TIEN_TO_CAM (tabOAuth…, tabSalary…, tabPayroll…, bảng con / bảng
-   phụ của Employee). So không phân biệt hoa thường, viết trần hay trong `…`. Tên bảng nằm trong chuỗi '…' không phải
-   tham chiếu bảng; riêng chuỗi "…" (MariaDB có chế độ ANSI_QUOTES biến "…" thành tên) bằng đúng tên bảng cấm thì
-   vẫn chặn.
+   phụ của Employee, ba bảng số hệ thống cũ tabBC Sales History…). So không phân biệt hoa thường, viết trần hay trong
+   `…`. Tên bảng nằm trong chuỗi '…' không phải tham chiếu bảng; riêng chuỗi "…" (MariaDB có chế độ ANSI_QUOTES
+   biến "…" thành tên) bằng đúng tên bảng cấm thì vẫn chặn.
    Tên `…` có ký tự # bị chặn ngay ở bộ tách từ: `#mysql50#__Auth`, `#mysql50#tabError@0020Log` (dạng tên tệp của
    MySQL 5.0) được MariaDB mở thành ĐÚNG bảng thật nhưng không giống tên nào trong luật 3, 4, 4b, 5. Tên DocType và
    tên cột của Frappe không bao giờ có #.
@@ -83,9 +83,10 @@ BANG_CAM = frozenset({
 	"tabsms log",
 })
 # Tiền tố bảng cấm (chữ thường). "tabemployee " (có dấu cách): mọi bảng con / bảng phụ của Employee (tabEmployee
-# thì được, có danh sách cột riêng).
+# thì được, có danh sách cột riêng). "tabbc sales history": ba bảng số của hệ thống cũ (BC Sales History, … Customer,
+# … Item — tên khách cũ, số từng khách; Trợ lý AI chưa dùng lịch sử bán hàng, bc.api.ls_nap nạp).
 TIEN_TO_CAM = ("taboauth", "tabsalary", "tabpayroll", "tabemployee ", "tabsx phieu luong", "tabwebhook",
-	"tabcommunication", "tabdata import")
+	"tabcommunication", "tabdata import", "tabbc sales history")
 # Chữ lương trong tên bảng tab… (chữ thường): bảng lương / chấm công tự tạo trên site.
 MAU_LUONG = ("salary", "payroll", "luong", "lương", "chamcong", "cham cong", "chấm công")
 
@@ -327,10 +328,11 @@ def _bang_cam(ten: str) -> bool:
 
 
 def doctype_allowed(doctype: str) -> bool:
-	"""get_schema: DocType có được xem cấu trúc không (cùng danh sách bảng cấm của luật 4)."""
+	"""get_schema: DocType có được xem cấu trúc không (cùng danh sách bảng cấm của luật 4). Tên so ở dạng _chuan, bỏ
+	khoảng trắng hai đầu và gộp khoảng trắng bên trong (dấu cách đôi, tab, NBSP…): " Access  Log" là "Access Log"."""
 	if not isinstance(doctype, str) or not doctype.strip() or len(doctype) > 140:
 		return False
-	return not _bang_cam(_chuan("tab" + doctype))
+	return not _bang_cam("tab" + " ".join(_chuan(doctype).split()))
 
 
 def _bat_dau_select(tus) -> bool:

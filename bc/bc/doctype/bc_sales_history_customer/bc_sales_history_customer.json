@@ -1,0 +1,93 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-20 00:00:00.000000",
+ "description": "Khách hàng của hệ thống cũ (một dòng / tên khách trong file đã nạp) và khách hàng đang dùng tương ứng. Mã LSK-… đổi sau mỗi lần nạp lại; liên kết được giữ theo đúng tên khách cũ.",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "customer_name",
+  "old_group",
+  "old_province",
+  "province",
+  "customer",
+  "manual"
+ ],
+ "fields": [
+  {
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "ignore_xss_filter": 1,
+   "length": 200,
+   "label": "Tên khách (hệ thống cũ)",
+   "read_only": 1,
+   "bold": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "old_group",
+   "fieldtype": "Data",
+   "ignore_xss_filter": 1,
+   "label": "Nhóm khách (hệ thống cũ)",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "old_province",
+   "fieldtype": "Data",
+   "ignore_xss_filter": 1,
+   "label": "Tỉnh (hệ thống cũ)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "province",
+   "fieldtype": "Data",
+   "ignore_xss_filter": 1,
+   "label": "Tỉnh / thành (34 tỉnh sau sáp nhập)",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "label": "Khách hàng hiện tại",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Khách hàng đang dùng nhận số của dòng này. Chọn khách khác hoặc xoá trống (= không có khách tương ứng) rồi Lưu: dòng thành \"Sửa tay\", nút \"Khớp lại\" không đổi liên kết này nữa."
+  },
+  {
+   "fieldname": "manual",
+   "fieldtype": "Check",
+   "label": "Sửa tay",
+   "default": "0",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Bỏ dấu rồi Lưu: liên kết bị xoá trống, nút \"Khớp lại\" tự tìm lại từ đầu."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-23 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "BC",
+ "name": "BC Sales History Customer",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "write": 1,
+   "role": "System Manager"
+  }
+ ],
+ "search_fields": "customer_name",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "customer_name",
+ "track_changes": 0
+}
