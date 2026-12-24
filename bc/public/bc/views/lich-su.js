@@ -124,6 +124,11 @@ const inParens = (marks) => (marks.length > 1 ? ` (${marks.map((x) => x.replace(
 /** "2026–27 (đến 15/12)"; năm trọn chỉ có tên. */
 const yearName = (ov, y) => y.label + inParens(yearMarks(ov, y));
 
+/** Năm year nằm trọn ở hệ thống cũ. Dòng chưa khớp (old_only): số của năm khác không đủ để đem so, năm trống là chưa biết — có thể
+ *  đang mua / bán dưới tên, mã khác ở hệ thống mới. */
+const inOld = (ov, year) => (ov.years.find((x) => x.fy === year.fy)?.end || '').slice(0, 7) <= ov.meta.cutover;
+const unknown = (ov, year, r, i) => !!r.old_only && !(r.sales[i] || r.net[i] || r.qty?.[i]) && !inOld(ov, year);
+
 /** Năm TC trọn mới nhất (null khi chưa có năm nào trọn). */
 const lastFull = (years) => years.filter((y) => y.complete).pop() || null;
 
@@ -514,8 +519,9 @@ function matrixTable(ov, mt, dim, k, ui, rows) {
         const marks = yearMarks(ov, years[i]);
         return shortFy(years[i].label) + (marks.length ? `\n(${marks.join(',\n')})` : '');
     };
-    const col = (i) => ({ key: `y${years[i].fy}`, label: head(i), sortValue: (r) => r[ui.m][i], render: (r) => show(r[ui.m][i]) });
-    const delta = (r) => (c.compare ? calcGrowth(r[ui.m][c.main], r[ui.m][c.prev]) : null);
+    const col = (i) => ({ key: `y${years[i].fy}`, label: head(i), sortValue: (r) => r[ui.m][i],
+        render: (r) => (unknown(ov, years[i], r, i) ? dash : show(r[ui.m][i])) });
+    const delta = (r) => (c.compare && (!r.old_only || inOld(ov, years[c.main])) ? calcGrowth(r[ui.m][c.main], r[ui.m][c.prev]) : null);
     const sum = (r) => r[ui.m].reduce((a, v) => a + v, 0);
     const columns = [
         { key: 'name', label: d.col, align: 'left', sortValue: (r) => d.of(r),
@@ -535,7 +541,8 @@ function matrixTable(ov, mt, dim, k, ui, rows) {
         c.compare && `Δ % = NTC ${years[c.main].label} so với NTC ${years[c.prev].label}.`,
         wide && `Tổng = cộng từ ${monthYear(ov.meta.first)} đến ${until}.`,
         ui.m === 'qty' && 'Số hộp đã trừ hộp khách trả.',
-        list.some((r) => r.old_only) && `“chưa khớp” = ${d.one} chỉ có trong hệ thống cũ, chưa nối được với ${d.one} nào của hệ thống mới.`,
+        list.some((r) => r.old_only) && `“chưa khớp” = ${d.one} chỉ có trong hệ thống cũ, chưa nối được với ${d.one} nào của hệ thống mới; `
+            + `có thể đang ${dim === 'hang' ? 'bán dưới mã' : 'mua dưới tên'} khác nên năm đã sang hệ thống mới để “—”.`,
         dim === 'khach' && k && 'Kênh ở bảng này là kênh hiện tại của khách nên tổng có thể khác tab Tổng quan (tính theo kênh lúc bán).',
         dim === 'hang' && 'Không gồm hàng đang ẩn và phần hệ thống cũ không ghi rõ mã nên tổng có thể thấp hơn tab Tổng quan.',
         dim === 'tinh' && list.some((r) => r.province === 'Khác') && '“Khác” = không xác định được tỉnh.',
@@ -554,12 +561,13 @@ function matrixTable(ov, mt, dim, k, ui, rows) {
 function openRow(ov, mt, dim, m, r) {
     const d = DIMS[dim], years = mt.meta.years;
     const rows = years.map((y, i) => ({
-        y, qty: r.qty ? r.qty[i] : null, sales: r.sales[i], returns: r.sales[i] - r.net[i], net: r.net[i],
-        growth: i > 0 && y.complete && years[i - 1].complete && years[i - 1].fy === y.fy - 1 ? calcGrowth(r[m][i], r[m][i - 1]) : null,
+        y, i, qty: r.qty ? r.qty[i] : null, sales: r.sales[i], returns: r.sales[i] - r.net[i], net: r.net[i],
+        growth: i > 0 && y.complete && years[i - 1].complete && years[i - 1].fy === y.fy - 1 && (!r.old_only || inOld(ov, y))
+            ? calcGrowth(r[m][i], r[m][i - 1]) : null,
     }));
     const label = { qty: 'Hộp', sales: 'Bán ra', returns: 'Trả về', net: 'Thực bán' };
     const others = Object.keys(label).filter((key) => key !== m && (key !== 'qty' || r.qty));
-    const col = (key) => ({ key, label: label[key], render: (x) => showOf(key)(x[key]) });
+    const col = (key) => ({ key, label: label[key], render: (x) => (unknown(ov, x.y, r, x.i) ? dash : showOf(key)(x[key])) });
     const sum = (key) => showOf(key)(rows.reduce((a, x) => a + x[key], 0));
     const about = [
         ...(dim === 'khach' ? [`Kênh hiện tại: ${CH_LABEL[r.channel] || 'Khác'}`] : []),

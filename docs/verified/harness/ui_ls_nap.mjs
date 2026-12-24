@@ -191,6 +191,7 @@ async function mo(base, { mobile = false, width = 390, truoc, hash = '#/nap-lich
         ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }
         : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
     ctx.setDefaultTimeout(20000);
+    ctx.setDefaultNavigationTimeout(60000);   // kbHiemGap mở cả chục trang một lúc: máy đang bận thì lượt tải đầu quá 20 giây
     const P = await ctx.newPage();
     Object.assign(P, { base, cham: mobile, loi: [], goi: [], dap: [], hop: [] });
     P.on('pageerror', (e) => P.loi.push('pageerror: ' + e.message));

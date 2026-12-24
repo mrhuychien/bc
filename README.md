@@ -144,7 +144,8 @@ Quy ước cần biết khi đọc số:
 - **Kênh**: tab Tổng quan và Mùa Tết tính theo kênh lúc bán (nhóm khách ghi trên hoá đơn; số cũ theo nhóm khách của hệ thống
   cũ). Tab Khách hàng theo kênh **hiện tại** của khách, nên tổng có thể khác tab Tổng quan.
 - **Loại hàng**: mã cũ đã khớp theo nhóm hàng đang dùng; mã chưa khớp theo bảng "Nhóm hàng cũ → loại hàng" trên trang nạp.
-- Khách / mã hàng cũ **chưa khớp** với bản ghi đang dùng vẫn được tính, đứng thành dòng riêng có nhãn "chưa khớp".
+- Khách / mã hàng cũ **chưa khớp** với bản ghi đang dùng vẫn được tính, đứng thành dòng riêng có nhãn "chưa khớp". Năm đã sang hệ
+  thống mới của dòng đó để "—", không phải 0, và không tính Δ %: có thể đang mua / bán dưới tên, mã khác.
 - Tab Sản phẩm không gồm hàng đang ẩn và phần hệ thống cũ không ghi rõ mã, nên tổng có thể thấp hơn tab Tổng quan.
 
 ### Nạp số cũ (chỉ quản trị)
@@ -238,7 +239,8 @@ trong khối `fy`), màn đọc qua `lib/so-cu.js`. `get_provinces`, `get_item_g
 **App khác trên cùng site** đọc số cũ qua `bc/api/_ls_app.py` (hiện: app `pkd`, cổng `/kd`), không đọc thẳng ba bảng
 `BC Sales History*`. File này không có method gọi được từ trình duyệt và không kiểm quyền: app gọi tự kiểm quyền của mình, và mảng
 ẩn trong BC Settings không áp cho app đó. Mốc và công tắc "Dùng trong báo cáo" là chung: đổi ở `#/nap-lich-su` thì cả hai cổng đổi
-theo. Đổi nghĩa hay bỏ một hàm của file thì tăng `PHIEN_BAN` (app gọi gặp số khác thì coi như không có số cũ, không vỡ màn).
+theo. Đổi nghĩa, bỏ một hàm của file hay thêm thứ app gọi bắt buộc phải có thì tăng `PHIEN_BAN` (app gọi gặp số khác thì coi như
+không có số cũ, không vỡ màn). App tự có quy ước nhóm nào là hàng Tết thì truyền `nhom_tet` để số cũ theo cùng quy ước.
 
 ## Công nợ (`#/cong-no`, `#/phai-tra`)
 
@@ -815,7 +817,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r3` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r4` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -875,8 +877,9 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r3`** (Tỉnh thành và hai bảng Ngành hàng, Top khách hàng ở Tổng quan có cùng kỳ, tăng trưởng, cả năm ngoái —
-không cần migrate; `bc-p12-r2`: số cũ làm kỳ so sánh trong các báo cáo khác, tắt được ở trang nạp; Theo tháng chỉ so trên
+Dấu build hiện tại **`bc-p12-r4`** (Lịch sử bán hàng: khách, mã cũ chưa khớp để “—” ở năm đã sang hệ thống mới, không tính Δ %; cổng số cũ cho
+app khác lên phiên bản 2: app pkd bản có tab Lịch sử bán hàng cần bc từ bản này, cập nhật bc trước — không cần migrate; `bc-p12-r3`: Tỉnh
+thành và hai bảng Ngành hàng, Top khách hàng ở Tổng quan có cùng kỳ, tăng trưởng, cả năm ngoái — không cần migrate; `bc-p12-r2`: số cũ làm kỳ so sánh trong các báo cáo khác, tắt được ở trang nạp; Theo tháng chỉ so trên
 các tháng đã trọn; **cần `bench migrate`**: site đã nạp số cũ thì từ lúc đó các báo cáo dùng số cũ; `bc-p12-r1`: màn Lịch sử bán
 hàng + trang Nạp số hệ thống cũ — **cần `bench migrate`** để tạo ba bảng số cũ; chưa migrate thì trang nạp báo rõ, màn khác không bị ảnh hưởng; `bc-p11-r2`: màn Kinh doanh › Theo ngày có lại lịch tháng kèm bán ra từng ngày; `bc-p11-r1`: màn này viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
 chưa nhập kho" theo mốc tính nợ vào hộp của sx — D230): sau `bench build` + `restart`, gõ `BC.build` trong

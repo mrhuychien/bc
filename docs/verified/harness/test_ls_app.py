@@ -22,7 +22,7 @@ import frappe  # noqa: E402  (giả)
 import ls_fixture as F  # noqa: E402
 from paths import BC_ROOT  # noqa: E402
 
-from bc.api import _ls, _ls_app, _ls_kd, ls  # noqa: E402
+from bc.api import _common, _ls, _ls_app, _ls_kd, ls  # noqa: E402
 
 D = datetime.date
 KENH = ("npp", "mt", "dulich", "showroom", "khac")
@@ -57,6 +57,18 @@ def rieng(w, khach):
 	return w2
 
 
+def nhom_tet_la(w, nhom):
+	"""Thế giới mà hàng Tết của mã ĐÃ NỐI là các Item Group trong `nhom`, không phải một nhóm của BC Settings; mã chưa nối giữ
+	nguyên loại."""
+	w2 = copy.copy(w)
+	w2.kind = dict(w.kind)
+	for ma, song in w.links["items"].items():
+		g = w.item_group.get(song) if song else None
+		if g:
+			w2.kind[ma] = "tet" if g in nhom else "traditional" if g == "Hàng truyền thống" else "other"
+	return w2
+
+
 def so(row):
 	return {k: row[k] for k in SO}
 
@@ -70,19 +82,20 @@ def ma_nguon():
 	print("\n── hợp đồng ──")
 	cay = ast.parse(open(os.path.join(BC_ROOT, "bc", "api", "_ls_app.py"), encoding="utf-8").read())
 	ham = {n.name: n for n in cay.body if isinstance(n, ast.FunctionDef)}
-	c("PHIEN_BAN = 1", _ls_app.PHIEN_BAN == 1)
+	c("PHIEN_BAN = 2", _ls_app.PHIEN_BAN == 2)
 	c("đủ hàm công khai của hợp đồng", {k for k in ham if not k.startswith("_")} == {"trang_thai", "do_phu", "tong_quan",
-		"bang", "thang", "cua_so", "theo_thang", "moc_khach", "nhan"})
+		"bang", "thang", "cua_so", "theo_thang", "moc_khach", "nhan", "quen_kenh"})
 	c("không hàm nào whitelisted", all(not n.decorator_list for n in ham.values()))
 	chu = {x.attr if isinstance(x, ast.Attribute) else x.id for x in ast.walk(cay) if isinstance(x, (ast.Attribute, ast.Name))}
 	c("không _guard, không ghi log, không ghi DB", not chu & {"_guard", "log_error", "set_value", "set_single_value",
 		"commit", "whitelist"})
 	chu_ky = {k: list(inspect.signature(getattr(_ls_app, k)).parameters) for k in ("trang_thai", "do_phu", "tong_quan", "bang",
-		"thang", "cua_so", "theo_thang", "moc_khach", "nhan")}
+		"thang", "cua_so", "theo_thang", "moc_khach", "nhan", "quen_kenh")}
 	c("tham số từng hàm", chu_ky == {"trang_thai": [], "do_phu": [], "tong_quan": ["channel", "refresh"],
 		"bang": ["dim", "channel", "refresh"], "thang": ["year", "month", "channel", "refresh"],
-		"cua_so": ["ky", "by", "kind", "channels", "channel_mode", "tet", "khach", "phu"],
-		"theo_thang": ["tu", "den", "by", "kind", "channels", "channel_mode", "khach"], "moc_khach": [], "nhan": ["by"]},
+		"cua_so": ["ky", "by", "kind", "channels", "channel_mode", "tet", "khach", "phu", "nhom_tet"],
+		"theo_thang": ["tu", "den", "by", "kind", "channels", "channel_mode", "khach", "nhom_tet"], "moc_khach": [],
+		"nhan": ["by"], "quen_kenh": []},
 		chu_ky)
 	cay = ast.parse(open(os.path.join(BC_ROOT, "bc", "api", "ls.py"), encoding="utf-8").read())
 	ham = {n.name: n for n in cay.body if isinstance(n, ast.FunctionDef)}
@@ -128,8 +141,8 @@ def trang_thai(w):
 	print("\n── trạng thái ──")
 	t = _ls_app.trang_thai()
 	c("đang dùng", (t["v"], t["ready"], t["available"], t["in_reports"], t["ly_do"], t["cutover"], t["first"],
-		t["fy_start_month"], t["season_start_month"]) == (1, True, True, True, None, "2026-04", w.first, 5, 11), t)
-	c("lúc nạp + dấu", bool(t["imported_at"]) and t["stamp"] == _ls.stamp())
+		t["fy_start_month"], t["season_start_month"]) == (2, True, True, True, None, "2026-04", w.first, 5, 11), t)
+	c("lúc nạp + dấu", bool(t["imported_at"]) and t["stamp"].startswith(_ls.stamp() + "|"))
 	dau = t["stamp"]
 	frappe.db.set_single_value("BC Settings", "ls_in_reports", 0)
 	t = _ls_app.trang_thai()
@@ -148,6 +161,44 @@ def trang_thai(w):
 		and _ls_app.theo_thang("2025-01", "2025-12") == {} and _ls_app.moc_khach() == {})
 	frappe.db.set_single_value("BC Settings", "ls_cutover", "2026-04")
 	c("về như cũ", _ls_app.trang_thai()["stamp"] == dau)
+	khach = next(x for x in w.links["customers"].values() if x)
+	ma = next(x for x in w.links["items"].values() if x)
+	tet = frappe.get_cached_doc("BC Settings").tet_dates[0].name
+
+	def doi(viec, tra):
+		viec()
+		moi = _ls_app.trang_thai()["stamp"]
+		tra()
+		return moi != dau and _ls_app.trang_thai()["stamp"] == dau
+
+	def cot(dt, ten, truong, gia_tri):
+		cu = frappe.db.get_value(dt, ten, truong)
+		return doi(lambda: frappe.db.set_value(dt, ten, truong, gia_tri), lambda: frappe.db.set_value(dt, ten, truong, cu))
+
+	c("đổi nhóm / tên một khách, một mã hàng đang dùng, nhóm Tết, nhóm truyền thống, ngày Tết: dấu đổi; đổi lại thì về như cũ", all([
+		cot("Customer", khach, "customer_group", "Nhóm khác (thử)"), cot("Customer", khach, "customer_name", "Tên khác (thử)"),
+		cot("Item", ma, "item_group", "Nhóm khác (thử)"), cot("Item", ma, "item_name", "Tên khác (thử)"),
+		*(doi(lambda f=f: frappe.db.set_single_value("BC Settings", f, "Nhóm khác (thử)"),
+			lambda f=f, x=frappe.db.get_single_value("BC Settings", f): frappe.db.set_single_value("BC Settings", f, x))
+			for f in ("tet_item_group", "traditional_item_group")),
+		cot("BC Tet Date", tet, "tet_date", "2023-01-23")]))
+	c("sửa thứ khác của khách / mã hàng: dấu giữ nguyên", not cot("Item", ma, "modified", "2031-01-01")
+		and not cot("Customer", khach, "modified", "2031-01-01"))
+
+
+def kenh(w):
+	print("\n── bản đồ nhóm khách → kênh ──")
+	doc = lambda: so(_ls_app.cua_so({"x": ("2025-05-01", "2026-04-30")}, channels="mt", channel_mode="current")["x"]["total"])  # noqa: E731
+	goc = doc()
+	nhom = next(g for g, k in _common.channel_map().items() if k == "npp" and any(
+		w.customer_group.get(x) == g for x in w.links["customers"].values() if x))
+	that = _common.channel_map
+	ban_do = {**that(), nhom: "mt"}
+	frappe.cache().set_value(_common._CHANNEL_KEY, ban_do)
+	moi = doc()
+	c("số theo kênh đi theo bản đồ đang nhớ", moi["sales"] > goc["sales"], (goc, moi))
+	_ls_app.quen_kenh()
+	c("quen_kenh: đọc lại bản đồ, số về đúng", doc() == goc and that() == {**ban_do, nhom: "npp"})
 
 
 def chua_co():
@@ -186,6 +237,21 @@ def cua_so(w):
 		if x["total"] != S.published(n["total"]) or {k: so(v) for k, v in x["rows"].items()} != cong_bo(n):
 			sai.append((a, b, by, mode, kenh, loai, khach))
 	c("140 cửa sổ ngẫu nhiên khớp dòng trần (mọi chiều, kênh, loại, khách)", not sai, sai[:3])
+	sai, khac = [], 0
+	for i in range(60):   # app gọi tự khai nhóm hàng Tết
+		nhom = r.choice((["Hàng Tết", "Sản phẩm khác"], {"Hàng truyền thống"}, ("Hàng Tết",), [], ["Nhóm không có thật"]))
+		a = D(2023, 1, 1) + datetime.timedelta(days=r.randrange(1100))
+		b = a + datetime.timedelta(days=r.randrange(400))
+		by, loai = r.choice((None, "channel", "customer", "item", "kind", "period")), r.choice((None, "tet", "tet", "traditional", "other"))
+		x = _ls_app.cua_so({"x": (a, b)}, by=by, kind=loai, channel_mode="current", nhom_tet=nhom)["x"]
+		n = S.naive_hist(nhom_tet_la(w, nhom), a, b, kind=loai, by=by, mode="current")
+		if x["total"] != S.published(n["total"]) or {k: so(v) for k, v in x["rows"].items()} != cong_bo(n):
+			sai.append((a, b, by, loai, nhom))
+		khac += x["total"] != _ls_app.cua_so({"x": (a, b)}, by=by, kind=loai, channel_mode="current")["x"]["total"]
+	c("nhom_tet: 60 cửa sổ khớp dòng trần, và có chỗ khác hẳn khi không truyền", not sai and khac > 10, (sai[:3], khac))
+	nam = ("2025-05-01", "2026-04-30")
+	c("nhom_tet = nhóm của BC Settings: y như không truyền", all(_ls_app.cua_so({"x": nam}, by=b, kind=k, nhom_tet=["Hàng Tết"]) ==
+		_ls_app.cua_so({"x": nam}, by=b, kind=k) for b in ("item", "kind", "customer", "group") for k in (None, "tet", "other")))
 	x = _ls_app.cua_so({"a": ("2025-05-01", "2026-04-30"), "b": ("2025-12-01", "2025-12-24"), "c": ("2026-06-01", "2026-06-30")})
 	c("nhiều cửa sổ một lần: chất lượng, dùng / không dùng", [(v["used"], v["q"], v["gap"]) for v in x.values()] ==
 		[(True, "exact", []), (True, "est", []), (False, "exact", [])])
@@ -228,6 +294,16 @@ def theo_thang(w):
 		if x != mong:
 			sai.append((t1, t2, by, mode, kenh, khach))
 	c("60 khoảng tháng ngẫu nhiên khớp dòng trần", not sai, sai[:3])
+	w2 = nhom_tet_la(w, {"Hàng Tết", "Sản phẩm khác"})
+	mong, t = {}, "2024-11"
+	while t <= "2026-04":
+		for k, v in S.naive_hist(w2, _ls.month_start(t), _ls.month_end(t), kind="tet", by="customer", mode="current")["rows"].items():
+			mong.setdefault(k, {})[t] = S.published(v)
+		t = _ls.add_month(t, 1)
+	x = _ls_app.theo_thang("2024-11", "2026-04", by="customer", kind="tet", channel_mode="current", nhom_tet=["Hàng Tết",
+		"Sản phẩm khác"])
+	c("nhom_tet: theo tháng khớp dòng trần, khác khi không truyền", x == mong and x != _ls_app.theo_thang("2024-11", "2026-04",
+		by="customer", kind="tet", channel_mode="current"))
 	c("tháng sai mẫu: lỗi lập trình", loi(_ls_app.theo_thang, "2025-13", "2026-01") == "ValueError"
 		and loi(_ls_app.theo_thang, "2025-01", "04/2026") == "ValueError")
 	tron = _ls.series(by="customer", group="fy", channel_mode="current")
@@ -315,6 +391,7 @@ def main():
 	w = S.world()
 	payload(w)
 	trang_thai(w)
+	kenh(w)
 	cua_so(w)
 	theo_thang(w)
 	moc(w)

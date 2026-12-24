@@ -241,6 +241,10 @@ function choHop(o) {
         tien(k.other.sales[i])]).reverse();
 }
 
+/** Khách / mã cũ chưa khớp: năm chưa nằm trọn ở hệ thống cũ thì trống là chưa biết ("—"), và không đem so. */
+const trongCu = (o, fy) => o.years.find((y) => y.fy === fy).end.slice(0, 7) <= o.meta.cutover;
+const chuaBiet = (o, y, r, i) => r.old_only && !trongCu(o, y.fy) && ![r.sales, r.net, r.qty].some((v) => v?.[i]);
+
 /** Bảng × năm: {head, rows, total, an (số dòng bị công tắc ẩn), tu (nhãn năm đầu của công tắc), list}. loc: {m, kind, q, gan, k};
  *  rong: màn từ 1100px. Công tắc giữ mọi dòng có số từ năm GỐC của Δ % trở đi, nên không đổi hai số của Δ %. */
 function choBang(o, mt, dim, loc, rong) {
@@ -253,10 +257,11 @@ function choBang(o, mt, dim, loc, rong) {
     const prev = main > 0 && ys[main - 1].fy === ys[main].fy - 1 ? main - 1 : null, tu = prev ?? main, sau = [], cu = [];
     ys.forEach((_, i) => { if (i > main) sau.push(i); else if (i < main - 1) cu.unshift(i); });
     const dau = (i) => { const g = ghiChu(o, ys[i].fy); return ngan(ys[i].label) + (g ? ` (${g})` : ''); };
-    const delta = (r) => (prev !== null && coTron && ys[prev].complete ? soVoi(r[m][main], r[m][prev]) : null);
+    const delta = (r) => (prev !== null && coTron && ys[prev].complete && (!r.old_only || trongCu(o, ys[main].fy)) ? soVoi(r[m][main], r[m][prev]) : null);
     const head = [b.cot, dau(main), ...(prev === null ? [] : [dau(prev), 'Δ %']), ...sau.map(dau), ...(rong ? [...cu.map(dau), 'Tổng'] : [])];
-    const oSo = (r) => [f(r[m][main]), ...(prev === null ? [] : [f(r[m][prev]), tang(delta(r))]), ...sau.map((i) => f(r[m][i])),
-        ...(rong ? [...cu.map((i) => f(r[m][i])), f(r[m].reduce((a, v) => a + v, 0))] : [])];
+    const o1 = (r, i) => (chuaBiet(o, ys[i], r, i) ? '—' : f(r[m][i]));
+    const oSo = (r) => [o1(r, main), ...(prev === null ? [] : [o1(r, prev), tang(delta(r))]), ...sau.map((i) => o1(r, i)),
+        ...(rong ? [...cu.map((i) => o1(r, i)), f(r[m].reduce((a, v) => a + v, 0))] : [])];
     const khop = mt.rows.filter((r) => (!k || dim !== 'khach' || r.channel === k) && (!kind || r.kind === kind)
         && bo(`${b.ten(r)} ${b.ma(r)}`).includes(bo(q)));
     const list = khop.filter((r) => !gan || ys.some((_, i) => i >= tu && (r.sales[i] || r.net[i] || (r.qty && r.qty[i]))));
@@ -276,8 +281,10 @@ function choHopChiTiet(o, mt, dim, m, r) {
     const xem = cot.find((c) => c[0] === m), con = cot.filter((c) => c[0] !== m && c[2]), f = (c, v) => (c[0] === 'qty' ? so(v) : tien(v));
     return { title: squash(b.ten(r)), about,
         head: ['Năm TC', xem[1], `Tăng trưởng (${SO_DO[m].toLowerCase()})`, ...con.map((c) => c[1])],
-        rows: ys.map((y, i) => [oNam(o, o.years.find((x) => x.fy === y.fy)), f(xem, xem[2][i]),
-            tang(i && y.complete && ys[i - 1].complete ? soVoi(xem[2][i], xem[2][i - 1]) : null), ...con.map((c) => f(c, c[2][i]))]).reverse(),
+        rows: ys.map((y, i) => {
+            const o1 = (c) => (chuaBiet(o, y, r, i) ? '—' : f(c, c[2][i])), so2 = i && y.complete && ys[i - 1].complete && (!r.old_only || trongCu(o, y.fy));
+            return [oNam(o, o.years.find((x) => x.fy === y.fy)), o1(xem), tang(so2 ? soVoi(xem[2][i], xem[2][i - 1]) : null), ...con.map(o1)];
+        }).reverse(),
         total: ['Tổng', f(xem, cong(xem[2])), '', ...con.map((c) => f(c, cong(c[2])))] };
 }
 
@@ -529,7 +536,8 @@ async function soBang(page, tag, o, mt, dim, loc, rong) {
         tron.length > 1 && tron[tron.length - 2].fy === c.fy - 1 && `Δ % = NTC ${c.label} so với NTC ${tron[tron.length - 2].label}.`,
         rong && `Tổng = cộng từ ${my(o.meta.first)} đến ${duSo(o, o.meta.today.slice(0, 7)) ? dmy(o.meta.today) : `hết ${my(o.meta.last)}`}.`,
         m === 'qty' && 'Số hộp đã trừ hộp khách trả.',
-        w.list.some((r) => r.old_only) && `“chưa khớp” = ${b.dem} chỉ có trong hệ thống cũ, chưa nối được với ${b.dem} nào của hệ thống mới.`,
+        w.list.some((r) => r.old_only) && `“chưa khớp” = ${b.dem} chỉ có trong hệ thống cũ, chưa nối được với ${b.dem} nào của hệ thống mới; có thể đang ${
+            dim === 'hang' ? 'bán dưới mã' : 'mua dưới tên'} khác nên năm đã sang hệ thống mới để “—”.`,
         dim === 'khach' && loc.k && 'Kênh ở bảng này là kênh hiện tại của khách nên tổng có thể khác tab Tổng quan (tính theo kênh lúc bán).',
         dim === 'hang' && 'Không gồm hàng đang ẩn và phần hệ thống cũ không ghi rõ mã nên tổng có thể thấp hơn tab Tổng quan.',
         dim === 'tinh' && w.list.some((r) => r.province === 'Khác') && '“Khác” = không xác định được tỉnh.'].filter(Boolean).join(' ');
@@ -666,7 +674,8 @@ function soViet(d) {
         o.years.every((y, i) => tung[i].reduce((a, v) => a + v, 0) === y.sales && tung[i].every((v) => v < y.sales)), J(tung));
     check('dữ liệu thử: công tắc "Dùng trong báo cáo" đang TẮT', d.tt && !d.tt.in_reports, J(d.tt).slice(0, 300));
     check('dữ liệu thử: có khách và mã chưa khớp, có khách / mã / tỉnh chỉ phát sinh các năm trước', ['khach', 'hang'].every((x) => d.mt[`${x}|`].rows.some((r) => r.old_only))
-        && ['khach', 'hang', 'tinh'].every((x) => choBang(o, d.mt[`${x}|`], x, {}, false).an > 0));
+        && ['khach', 'hang', 'tinh'].every((x) => choBang(o, d.mt[`${x}|`], x, {}, false).an > 0)
+        && ['khach', 'hang'].every((x) => d.mt[`${x}|`].rows.some((r) => r.old_only && chuaBiet(o, d.mt[`${x}|`].meta.years.at(-1), r, d.mt[`${x}|`].meta.years.length - 1))));
 }
 
 // ═══ Lượt "đủ số": thao tác ═══════════════════════════════════════════════════
@@ -1387,6 +1396,21 @@ them('Mùa Tết từ tháng 10', async (d, tag, errors) => {
     const b = await docBang(page, '#ls-seasons');
     check(`${tag} cột đầu là "hết T10"; mùa 2023 ghi "chỉ có T1"; 05/10/2026 mùa 2026 đã hết hạn trả hàng`, b.head[1] === 'hết T10' && b.rows[0][1] === '70 tr'
         && b.rows[3][5].endsWith('| chỉ có T1') && !b.rows[0][6].includes('đến'), J(b.rows));
+    return page;
+});
+
+them('Mốc giữa năm', async (d, tag, errors) => {
+    // Mốc 12/2025: năm 2025–26 trọn mà phần sau ở hệ thống mới — khách chưa khớp thì không đem so, năm trống là chưa biết, không phải 0.
+    const o = saoChep(d.o['']);
+    o.meta.cutover = '2025-12';
+    const [page, mt] = await moGia(o, d.mt['khach|'], 't=khach', errors, false);
+    await xong(page, 'khach');
+    await page.uncheck('#ls-recent');
+    const { list, rows } = await soBang(page, `${tag}`, o, mt, 'khach', { gan: false }, true);
+    const cu = list.map((r, i) => [r.sales[3], ...rows[i]]).filter((r) => / \| chưa khớp$/.test(r[1]));
+    check(`${tag} khách chưa khớp: có số thì vẫn hiện, trống là "—", không dòng nào có phần trăm`, cu.some((r) => r[0]) && cu.some((r) => !r[0])
+        && cu.every((r) => (r[2] === '—') === !r[0] && r[4] === '—'), J(cu));
+    await soHop(page, `${tag}`, o, mt, 'khach', 'sales', list, 15);
     return page;
 });
 
