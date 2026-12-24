@@ -1,6 +1,6 @@
 // #/nap-lich-su — Nạp số hệ thống cũ (CHỈ System Manager; máy chủ guard mọi method của bc.api.ls_nap). Một lượt get_status()
-// vẽ các khối: Trạng thái · Mốc dùng số cũ · Khớp khách hàng, mã hàng · Nhóm cũ → kênh, loại hàng · Nạp file · Xoá dữ liệu lịch
-// sử. Chưa nạp gì thì chỉ có Trạng thái và Nạp file.
+// vẽ các khối: Trạng thái · Mốc dùng số cũ · Dùng trong báo cáo · Khớp khách hàng, mã hàng · Nhóm cũ → kênh, loại hàng · Nạp
+// file · Xoá dữ liệu lịch sử. Chưa nạp gì thì chỉ có Trạng thái và Nạp file.
 //
 // Nạp file đi hai bước trên CÙNG một bản byte đọc sẵn vào bộ nhớ: "Kiểm tra file" (preview, không ghi gì) rồi "Nạp vào hệ thống"
 // (commit, máy chủ so lại mã SHA-256 và `state` — dấu vết của số cũ, mốc, loại hàng, liên kết lúc kiểm tra: đã đổi thì từ chối).
@@ -363,8 +363,7 @@ function khoiMoc() {
         admin: 'Lần nạp sau vẫn giữ mốc này, miễn là file mới còn có số của tháng đó.',
     }[t.cutover_by] || '';
     const y = (m) => `<option value="${m}" ${m === chon ? 'selected' : ''}>${my(m)}${m === goiY ? ' — gợi ý' : ''}</option>`;
-    return khoi('moc', 'Mốc dùng số cũ', `Tháng cuối cùng lấy số hệ thống cũ. Từ tháng kế tiếp, màn Lịch sử bán hàng lấy số hệ thống
-            mới.`, `
+    return khoi('moc', 'Mốc dùng số cũ', 'Tháng cuối cùng lấy số hệ thống cũ. Từ tháng kế tiếp thì lấy số hệ thống mới.', `
         <p class="nl-ghi" id="nl-moc-dang">${t.cutover
             ? `Đang dùng: <b class="nl-nb">đến hết ${my(t.cutover)}</b> ${nhanMoc(t.cutover_by)} <span>${vi}</span>`
             : '<b>Chưa có mốc</b> nên số cũ chưa được dùng: chọn một tháng rồi bấm Lưu.'}</p>
@@ -392,8 +391,9 @@ function hoiMoc(moi) {
         !cu ? `Đặt mốc dùng số cũ: đến hết ${my(moi)}?` : cu === moi ? `Giữ cố định mốc dùng số cũ: đến hết ${my(moi)}?`
             : `Đổi mốc dùng số cũ: từ hết ${my(cu)} sang hết ${my(moi)}?`,
         '',
-        cu === moi ? '• Số trên các màn không đổi.' : `• Màn Lịch sử bán hàng tính lại: đến hết ${my(moi)} lấy số hệ thống cũ, từ ${
-            my(congThang(moi, 1))} lấy số hệ thống mới.`,
+        cu === moi ? '• Số trên các màn không đổi.' : !cu
+            ? `• Màn Lịch sử bán hàng và ${BAO_CAO}: dùng số cũ đến hết ${my(moi)}, với mọi người xem; từ ${my(congThang(moi, 1))} lấy số hệ thống mới.`
+            : `• ${manDung()} tính lại: đến hết ${my(moi)} lấy số hệ thống cũ, từ ${my(congThang(moi, 1))} lấy số hệ thống mới.`,
         thieu.length ? `• TRỐNG tháng ${gopThang(thieu)}: không dùng số cũ, mà hệ thống mới bán đều từ ${my(moiDau)}.` : null,
         moiDau ? null : `• Sau ${my(moi)} chưa có số nào: hệ thống mới chưa có hoá đơn bán.`,
         trung.length ? `• CỘNG HAI LẦN tháng ${gopThang(trung)}: cả hai hệ thống đều có số.` : null,
@@ -421,8 +421,48 @@ async function luuMoc(el) {
         const r = await goi(() => api.lsNap.setCutover(moi));
         await docLai();
         boXem();
-        bao('moc', 'ok', r.changed ? `Đã lưu: dùng số cũ đến hết ${my(r.cutover)}. Màn Lịch sử bán hàng đã tính theo mốc này.`
+        bao('moc', 'ok', r.changed ? `Đã lưu: dùng số cũ đến hết ${my(r.cutover)}. ${manDung()} đã tính theo mốc này.`
             : `Đã giữ cố định mốc hết ${my(r.cutover)} cho các lần nạp sau.`);
+    });
+}
+
+// ─── Khối Dùng trong báo cáo ─────────────────────────────────────────────────
+const BAO_CAO = 'Tổng quan, Theo ngày, Theo tháng, Hàng Tết, Sản phẩm, Thời gian thực';
+
+/** Những màn đang lấy số cũ. */
+const manDung = () => (st.tt.in_reports ? 'Màn Lịch sử bán hàng và các báo cáo dùng số cũ' : 'Màn Lịch sử bán hàng');
+
+function khoiDung() {
+    const { in_reports: bat, available: duoc } = st.tt;
+    return khoi('dung', 'Dùng trong báo cáo', `Lấy số cũ làm kỳ so sánh — cùng kỳ, năm trước, mùa Tết trước — ở các màn ${BAO_CAO}.`, `
+        <p class="nl-ghi" id="nl-dung-dang">${bat ? `<b>Đang bật</b>: mọi người xem các màn đó đều thấy số cũ. Kỳ nào dừng giữa tháng thì là số ước tính,
+            có dấu ≈, vì hệ thống cũ chỉ có số theo tháng.`
+            : `<b>Đang tắt</b>: các màn đó chỉ có số trên ERPNext.${duoc ? '' : ' Chọn mốc dùng số cũ ở trên thì các màn đó dùng số cũ luôn.'}`}</p>
+        <div class="nl-hang">${bat ? nut('dung', 'Tắt') : nut('dung', 'Bật số cũ trong báo cáo', { kieu: 'bc-btn-primary', tat: !duoc })}</div>
+        ${oTin('dung')}`, bat ? nhan('Đang bật', 'success') : nhan('Đang tắt', 'muted'));
+}
+
+const hoiDung = (bat) => (bat ? [
+    'Bật số hệ thống cũ trong các báo cáo?',
+    '',
+    `• Cùng kỳ, năm trước, mùa Tết trước ở ${BAO_CAO} sẽ tính cả số cũ đến hết ${my(st.tt.cutover)}, với mọi người xem.`,
+    '• Kỳ dừng giữa tháng là số ước tính (dấu ≈); tăng trưởng khi đó chỉ tính trên các tháng đã trọn.',
+    '',
+    'Số đã nạp không bị sửa; tắt lại lúc nào cũng được.',
+] : [
+    'Tắt số hệ thống cũ trong các báo cáo?',
+    '',
+    `• ${BAO_CAO} trở lại chỉ dùng số trên ERPNext: cùng kỳ năm trước sẽ thiếu hoặc trống.`,
+    '• Màn Lịch sử bán hàng không đổi.',
+]).join('\n');
+
+async function doiDung(el) {
+    const bat = !st.tt.in_reports;
+    if (!window.confirm(hoiDung(bat))) { bao('dung', 'tin', `Chưa đổi gì — vẫn đang ${bat ? 'tắt' : 'bật'}.`); veTin(); return; }
+    await chay('dung', bat ? 'Đang bật…' : 'Đang tắt…', el, async () => {
+        const r = await goi(() => api.lsNap.setInReports(bat));
+        await docLai();
+        bao('dung', 'ok', r.in_reports ? `Đã bật: ${BAO_CAO} đã có số cũ làm kỳ so sánh.` : 'Đã tắt: các báo cáo chỉ còn dùng số trên ERPNext.');
     });
 }
 
@@ -664,24 +704,30 @@ function hoiNap(x) {
         t.kinds.kept.length ? `• Loại hàng đổi tay được giữ: ${keNhom(t.kinds.kept)}.` : null,
         t.kinds.lost.length ? `• Loại hàng đổi tay BỊ BỎ: ${keNhom(t.kinds.lost)} (file này không còn nhóm đó).` : null,
         x.overlap.length ? `• CỘNG HAI LẦN tháng ${gopThang(x.overlap.map((o) => o.month))}: cả hai hệ thống đều có số.` : null,
+        st.tt.in_reports ? (m.value ? '• Các báo cáo đang dùng số cũ sẽ đổi theo file này ngay.'
+            : `• ${BAO_CAO}: THÔI dùng số cũ, với mọi người xem, cho tới khi chọn mốc.`)
+            : m.value && !co?.cutover ? `• ${BAO_CAO}: có số cũ làm kỳ so sánh ngay khi nạp xong, với mọi người xem.` : null,
         '',
         'Khách hàng, mã hàng, hoá đơn của hệ thống mới không bị đụng tới.',
     ].filter((y) => y !== null).join('\n');
 }
 
-const LINK_LICH_SU = ' <a href="#/lich-su">Xem màn Lịch sử bán hàng</a>';
+const LINK_LICH_SU = ' <a href="#/lich-su">Xem màn Lịch sử bán hàng</a>.';
 
 /** Nạp xong (biết ngay, hoặc hỏi lại mới biết): bỏ file khỏi bộ nhớ, báo số vừa vào. r: phản hồi commit(), hoặc ghép từ
- *  get_status(). */
+ *  get_status(). Các báo cáo chưa dùng số cũ = quản trị đã tắt từ trước (lần nạp đầu tự bật). */
 function daNapXong(r, dau) {
     st.tep = st.xem = st.do = st.moc = null;
+    const chuaDung = r.cutover && !r.in_reports;
     bao('nap', 'ok', [
         `${dau} ${soDong(r)}, ${khoang(r.first, r.last)}.`,
         r.cutover ? `Dùng số cũ đến hết ${my(r.cutover)} (${AI_DAT[r.cutover_by] || 'chưa rõ ai đặt'}).`
             : 'Chưa có mốc: chọn ở khung Mốc dùng số cũ thì số cũ mới được dùng.',
         `Đã khớp ${fmtNum(r.linked.customers)} khách, ${fmtNum(r.linked.items)} mã hàng.`,
+        chuaDung ? 'Các báo cáo khác vẫn đang tắt số cũ.' : r.cutover ? `${BAO_CAO} đã có số cũ làm kỳ so sánh.` : '',
         st.cu ? 'Chưa đọc lại được trạng thái: các số khác trên màn có thể là số trước khi nạp.' : '',
-    ].filter(Boolean).join(' '), r.cutover ? LINK_LICH_SU : '');
+    ].filter(Boolean).join(' '), `${r.cutover ? LINK_LICH_SU : ''}${chuaDung
+        ? ` ${nut('toi-dung', 'Tới khung Dùng trong báo cáo', { kieu: 'bc-btn-sm' })}` : ''}`);
 }
 
 /** Lượt nạp chưa rõ kết quả (st.do) đối chiếu với trạng thái vừa đọc → đã ghi xong thì báo và trả true. Đã ghi = mã file trong máy
@@ -689,7 +735,8 @@ function daNapXong(r, dau) {
 function daGhi() {
     const { xem, truoc } = st.do, ma = xem.sha256.slice(0, 16), { info, cutover, cutover_by, match } = st.tt;
     if (info?.sha !== ma || (truoc?.sha === ma && truoc.at === info.at)) return false;
-    daNapXong({ ...info, cutover, cutover_by, linked: { customers: match.customers.linked, items: match.items.linked } },
+    daNapXong({ ...info, cutover, cutover_by, in_reports: st.tt.in_reports,
+        linked: { customers: match.customers.linked, items: match.items.linked } },
         'Đã nạp xong (lượt nạp bị ngắt giữa chừng, vừa hỏi lại máy chủ):');
     return true;
 }
@@ -781,8 +828,10 @@ function hoiXoa() {
         tay ? `• ${fmtNum(tay)} liên kết sửa tay` : null,
         t.cutover ? `• Mốc dùng số cũ: đến hết ${my(t.cutover)}` : null,
         loai ? `• ${fmtNum(loai)} nhóm hàng đã đổi loại` : null,
+        t.cutover && !t.in_reports ? '• Lựa chọn tắt số cũ trong các báo cáo: nạp lại thì các báo cáo dùng số cũ luôn' : null,
         '',
         'Màn Lịch sử bán hàng sẽ trống cho tới khi nạp lại file.',
+        t.in_reports ? `${BAO_CAO} thôi dùng số cũ: cùng kỳ năm trước sẽ thiếu hoặc trống.` : null,
         'Khách hàng, mã hàng, hoá đơn của hệ thống mới không bị đụng tới.',
     ].filter((x) => x !== null).join('\n');
 }
@@ -800,12 +849,11 @@ async function xoa(el) {
 }
 
 // ─── Vẽ ──────────────────────────────────────────────────────────────────────
-const KHOI = { tt: khoiTrangThai, moc: khoiMoc, khop: khoiKhop, nhom: khoiNhom, nap: khoiNap, xoa: khoiXoa };
+const KHOI = { tt: khoiTrangThai, moc: khoiMoc, dung: khoiDung, khop: khoiKhop, nhom: khoiNhom, nap: khoiNap, xoa: khoiXoa };
 
 function thuTu() {
     if (!st.tt.ready) return ['tt'];
-    // Đợt 2: khối "Dùng trong báo cáo" (set_in_reports) đặt giữa 'moc' và 'khop'.
-    return coSo() ? ['tt', 'moc', 'khop', 'nhom', 'nap', 'xoa'] : ['tt', 'nap'];
+    return coSo() ? ['tt', 'moc', 'dung', 'khop', 'nhom', 'nap', 'xoa'] : ['tt', 'nap'];
 }
 
 /** Lời nhắc đầu màn: thao tác vừa rồi đã xong nhưng chưa đọc lại được trạng thái. */
@@ -832,6 +880,11 @@ const LENH = {
         if (st.cu) bao('cu', 'loi', st.cu); else boXem();
     })),
     'luu-moc': luuMoc,
+    'dung': doiDung,
+    'toi-dung': () => {
+        cuonToi('nl-dung', 'center');
+        document.querySelector('#nl-dung [data-lenh="dung"]')?.focus({ preventScroll: true });
+    },
     'khop-lai': khopLai,
     'kiem-tra': kiemTra,
     'bo-tep': () => {
@@ -860,7 +913,7 @@ export async function render({ container, isCurrent }) {
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Nạp số hệ thống cũ</div>
-                <div class="bc-view-banner-sub">Số bán hàng theo tháng của hệ thống cũ, cho màn Lịch sử bán hàng</div></div>
+                <div class="bc-view-banner-sub">Số bán hàng theo tháng của hệ thống cũ, cho màn Lịch sử bán hàng và kỳ so sánh của các báo cáo</div></div>
             <span class="bc-view-banner-badge">📥 Quản trị</span>
         </div>
         <div class="nl-an" id="nl-doc" role="status" aria-live="polite"></div>

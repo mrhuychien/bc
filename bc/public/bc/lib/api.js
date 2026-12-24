@@ -43,10 +43,12 @@ export async function call(method, args = {}) {
     return data.message;
 }
 
+// hist: 1 = xin ghép số hệ thống cũ làm kỳ so sánh; máy chủ chỉ ghép khi "Dùng trong báo cáo" (màn Nạp số hệ thống
+// cũ) đang bật và khi đó trả thêm meta.history. Tab mở từ trước không gửi hist nên vẫn nhận đúng payload cũ.
 export const kd = {
-    summary:      ()             => call('bc.api.kd.get_summary'),
-    channels:     ()             => call('bc.api.kd.get_channels'),
-    monthly:      ()             => call('bc.api.kd.get_monthly'),
+    summary:      ()             => call('bc.api.kd.get_summary', { hist: 1 }),
+    channels:     ()             => call('bc.api.kd.get_channels', { hist: 1 }),
+    monthly:      ()             => call('bc.api.kd.get_monthly', { hist: 1 }),
     daily:        (year, month)  => call('bc.api.kd.get_daily', { year, month }),
     // Màn Theo ngày: báo cáo tháng theo kênh (channel rỗng = mọi kênh) — tổng, từng ngày, kênh, khách, luỹ kế.
     dailyReport:  (year, month, channel) => call('bc.api.kd.get_daily_report', { year, month, channel: channel || undefined }),
@@ -54,14 +56,14 @@ export const kd = {
     provinces:    ()             => call('bc.api.kd.get_provinces'),
     itemGroups:   ()             => call('bc.api.kd.get_item_groups'),
     topCustomers: (limit = 8)    => call('bc.api.kd.get_top_customers', { limit }),
-    topProducts:  (group = 'all') => call('bc.api.kd.get_top_products', { group }),
+    topProducts:  (group = 'all') => call('bc.api.kd.get_top_products', { group, hist: 1 }),
 };
 
 export const tet = {
-    nppGrowth: () => call('bc.api.tet.get_npp_growth'),
-    nppDetail: () => call('bc.api.tet.get_npp_detail'),
-    mtDetail:  () => call('bc.api.tet.get_mt_detail'),
-    items:     () => call('bc.api.tet.get_items'),
+    nppGrowth: () => call('bc.api.tet.get_npp_growth', { hist: 1 }),
+    nppDetail: () => call('bc.api.tet.get_npp_detail', { hist: 1 }),
+    mtDetail:  () => call('bc.api.tet.get_mt_detail', { hist: 1 }),
+    items:     () => call('bc.api.tet.get_items', { hist: 1 }),
 };
 
 // Lịch sử bán hàng: số hệ thống cũ (theo tháng, đến hết mốc) ghép số hệ thống mới. channel rỗng = mọi kênh.

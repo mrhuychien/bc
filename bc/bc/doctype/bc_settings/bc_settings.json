@@ -415,7 +415,7 @@
    "default": "0",
    "read_only": 1,
    "permlevel": 1,
-   "description": "Tắt: Tổng quan, Theo tháng, Theo ngày, Hàng Tết, Sản phẩm tính như chưa có số hệ thống cũ (màn Lịch sử bán hàng vẫn xem được)."
+   "description": "Tự bật khi số hệ thống cũ có mốc lần đầu (thường là lần nạp đầu). Tắt: Tổng quan, Theo tháng, Theo ngày, Hàng Tết, Sản phẩm, Thời gian thực tính như chưa có số hệ thống cũ (màn Lịch sử bán hàng vẫn xem được)."
   },
   {
    "fieldname": "ls_kind_map",

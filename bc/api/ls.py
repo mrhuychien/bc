@@ -149,6 +149,11 @@ def _thang_co_hd(today: datetime.date) -> dict:
 	return {_thang(y, m): {"month": _thang(y, m), "sales": _d(s), "rows": int(n)} for y, m, s, n in rows}
 
 
+def _dau_moi(song: dict) -> str | None:
+	"""Tháng hệ thống mới BẮT ĐẦU BÁN ĐỀU; song = _thang_co_hd(). Chưa có hoá đơn nào → None."""
+	return thang_dau_deu([song[m] for m in sorted(song)], moi=True)
+
+
 def _khung(c: dict, today: datetime.date, start: int, song: dict) -> dict:
 	"""Khung chung — KHÔNG phụ thuộc kênh (độ phủ là của hai hệ thống, không của một kênh).
 
@@ -164,7 +169,7 @@ def _khung(c: dict, today: datetime.date, start: int, song: dict) -> dict:
 	  tháng đầu số cũ được dùng. running: hôm nay nằm trong năm."""
 	cu = [p["month"] for p in _ls.parts(datetime.date(1900, 1, 1), _ls.cutover_end(c["cutover"]))]
 	running, sau_moc = _ls.month_of(today), _ls.add_month(c["cutover"], 1)
-	moi_dau = thang_dau_deu([song[m] for m in sorted(song)], moi=True)
+	moi_dau = _dau_moi(song)
 	phu = set(cu)
 	if moi_dau:
 		phu.update(_thang_ds(max(moi_dau, sau_moc), running))
@@ -607,6 +612,9 @@ def get_month_ref(year, month, channel=None, refresh=0):
 
 	{meta: {available, year, month, channel, cutover}, ly: {year, month, sales, returns, net} | null,
 	 this: {sales, returns, net} | null}
+	Thêm mixed = true ở ly / this (chỉ khi có) khi số đó gồm cả hoá đơn trên hệ thống mới → màn ghi rõ là số cộng.
+	Thêm meta.gap = true (chỉ khi có) khi có ly mà tháng đang xem nằm sau mốc nhưng hệ thống mới chưa bán đều: không hệ
+	thống nào có đủ số của tháng đó → màn không đem so.
 
 	Số của một tháng = số cũ cả tháng (_ls.window, kênh của nhóm khách cũ) + số mới của tháng đó (đến hết hôm nay,
 	nhóm ghi trên hoá đơn) — §3.1. Tháng sau mốc, hay trước tháng hệ thống cũ bắt đầu bán đều (số cũ không phủ) → null."""
@@ -628,12 +636,17 @@ def _month_ref(c: dict, ok: bool, year: int, month: int, channel, today: datetim
 	if not ok:
 		return ra
 	ra["meta"].update(available=True, cutover=c["cutover"])
+	m = _thang(year, month)
 	with localcontext() as ctx:
 		ctx.prec = _PREC
-		ra["this"] = _thang_ref(c, _thang(year, month), channel, today)
+		ra["this"] = _thang_ref(c, m, channel, today)
 		ly = _thang_ref(c, _thang(year - 1, month), channel, today)
 	if ly is not None:
 		ra["ly"] = {"year": year - 1, "month": month, **ly}
+		if c["cutover"] < m <= _ls.month_of(today):
+			dau = _dau_moi(_thang_co_hd(today))
+			if not dau or m < dau:
+				ra["meta"]["gap"] = True
 	return ra
 
 
@@ -657,4 +670,4 @@ def _thang_ref(c: dict, m: str, channel, today: datetime.date) -> dict | None:
 			s += _d(x)
 			r += _d(y)
 	ban, tra = w["total"]["sales"] + _dong(s), w["total"]["returns"] + _dong(r)
-	return {"sales": ban, "returns": tra, "net": ban - tra}
+	return {"sales": ban, "returns": tra, "net": ban - tra, **({"mixed": True} if s or r else {})}

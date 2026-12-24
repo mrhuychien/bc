@@ -701,7 +701,8 @@ def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", t
 	 "rows":  {khoá: {cùng năm số, + với by="customer": "customer_name", "linked"; với by="item": "item_code",
 	                  "item_name", "kind", "linked", "placeholder"}},
 	 "used": cửa sổ chạm ít nhất một tháng số cũ, "q": "exact" | "conv" | "est" (tháng tệ nhất),
-	 "est": [{"month", "days", "of"}] — các tháng ước tính theo tỷ lệ ngày}
+	 "est": [{"month", "days", "of"}] — các tháng ước tính theo tỷ lệ ngày; thêm "tet_day" khi tháng đó chia theo mùng 1
+	         Tết (§3.3): trọng số bán ra là min(days, tet_day) / tet_day, không phải days / of}
 
 	by: None (chỉ total; rows = {}) | "channel" (npp / mt / dulich / showroom / khac theo channel_mode) | "customer"
 	(khoá khách, xem dims()) | "item" (khoá mã) | "kind" (tet / traditional / other) | "province" | "period"
@@ -728,7 +729,8 @@ def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", t
 		return ra
 	ra["used"] = True
 	ra["q"] = max((p["q"] for p in ps), key=lambda q: _Q[q])
-	ra["est"] = [{"month": p["month"], "days": p["days"], "of": p["of"]} for p in ps if p["q"] == "est"]
+	ra["est"] = [{"month": p["month"], "days": p["days"], "of": p["of"], **({"tet_day": p["tet_day"]} if p["tet_day"] else {})}
+		for p in ps if p["q"] == "est"]
 	w = {p["month"]: (p["w_sales"], p["w_returns"], p["w_qty"]) for p in ps}
 	tong, nhom, nhan = {}, {}, {}
 	with localcontext() as ctx:

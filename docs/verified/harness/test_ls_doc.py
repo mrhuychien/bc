@@ -1473,6 +1473,9 @@ DUC = "Đại lý thử Đức"
 ck("liên kết đã thua ở bước sớm không còn cản bước muộn: 'Lân' chuyển sang khách đúng tên, khách cũ của nó về dòng khớp"
 	" nó — trong một lượt, không phải bấm lần hai", [LAAN, "Dai ly thu Duc"], [(DUC, LAN), (LAAN, LAAN)], {0: (DUC, 0)},
 	[(LAAN, 0), (DUC, 0)])
+ck("… khách đúng tên 'Lân' đã gán tay cho dòng khác thì dòng 'Lân' ở lại khách cũ; dòng kia cũng chỉ khớp lỏng tới khách"
+	" đó, CÙNG bước → không thắng", [LAAN, "Dai ly thu Duc", B_], [(DUC, LAN), (LAAN, LAAN)], {0: (DUC, 0), 2: (LAAN, 1)},
+	[(DUC, 0), KHONG, (LAAN, 1)])
 ck("sửa tay giữ nguyên, kể cả khi có khách đúng tên hơn", [LAAN], [(LAN, LAN), (LAAN, LAAN)], {0: (LAN, 1)}, [(LAN, 1)])
 ck("sửa tay để trống giữ nguyên, dù khớp được", [A], [(A, A)], {0: (None, 1)}, [(None, 1)])
 ck("kết quả tự khớp ở dòng sửa tay bị bỏ qua hoàn toàn: không đẩy dòng khác đang nối lỏng vào khách đó", [LAN, LAAN],

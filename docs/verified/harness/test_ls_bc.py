@@ -456,7 +456,8 @@ def kv_mt(w, dim: str, hom_nay: D, kenh=None, an=frozenset()) -> dict:
 
 
 def kv_ref(w, nam: int, th: int, kenh, hom_nay: D) -> dict:
-	"""Payload get_month_ref kỳ vọng: số của CẢ tháng (số cũ + số mới đến hôm nay) khi tháng ≤ mốc và số cũ phủ."""
+	"""Payload get_month_ref kỳ vọng: số của CẢ tháng (số cũ + số mới đến hôm nay) khi tháng ≤ mốc và số cũ phủ; có ly mà
+	tháng đang xem là tháng hở (khung()["gap"]) → meta.gap = True; số nào gồm cả hoá đơn mới → mixed = True."""
 	co = bool(w.published and w.history_ok())
 	if not co:
 		return rong_ref(nam, th, kenh)
@@ -468,10 +469,13 @@ def kv_ref(w, nam: int, th: int, kenh, hom_nay: D) -> dict:
 		h = nh(w, a, b, channels=kenh)["total"]
 		l_ = nl(w, a, min(b, hom_nay), channels=kenh)["total"] if a <= hom_nay else None
 		s, r = _hai(h, l_, "sales"), _hai(h, l_, "returns")
-		return {"sales": s, "returns": r, "net": s - r}
+		return {"sales": s, "returns": r, "net": s - r,
+			**({"mixed": True} if l_ and (l_["sales"] or l_["returns"]) else {})}
 
-	this, ly = mot(f"{nam:04d}-{th:02d}"), mot(f"{nam - 1:04d}-{th:02d}")
-	return {"meta": {"available": True, "year": nam, "month": th, "channel": kenh, "cutover": w.cutover},
+	t = f"{nam:04d}-{th:02d}"
+	this, ly = mot(t), mot(f"{nam - 1:04d}-{th:02d}")
+	ho = {"gap": True} if ly is not None and t in khung(w, hom_nay)["gap"] else {}
+	return {"meta": {"available": True, "year": nam, "month": th, "channel": kenh, "cutover": w.cutover, **ho},
 		"ly": None if ly is None else {"year": nam - 1, "month": th, **ly}, "this": this}
 
 
@@ -1089,6 +1093,7 @@ def phan_k1():
 	with S.on_day(D(2026, 10, 27)):
 		p = goi(ls.get_overview)
 		r = goi(ls.get_month_ref, 2026, 5)
+		r2, r3 = goi(ls.get_month_ref, 2027, 5), goi(ls.get_month_ref, 2026, 4)
 	m = {x["period"]: x for x in p["months"]}
 	ban_moi = R(nl(w, D(2026, 5, 1), D(2026, 5, 31))["total"]["sales"])
 	c("05/2026: source ghep, bán ra = 62 triệu (số cũ, BAN_RA) + số mới của tháng", m["2026-05"]["source"] == "ghep"
@@ -1098,6 +1103,19 @@ def phan_k1():
 		"last": "2026-06", "sales": 15_000_000, "returns": 6_000_000, "net": 9_000_000})
 	c("get_month_ref 05/2026: this = cả tháng (số cũ + số mới), ly = 05/2025", r["this"]["sales"] == m["2026-05"]["sales"]
 		and r["ly"]["sales"] == F.BAN_RA["2025-05"])
+	c("… có cả hoá đơn mới → mixed = true: this của 05/2026, ly của 05/2027; tháng chỉ có số cũ (04/2026, 05/2025) không có khoá",
+		r["this"].get("mixed") is True and r2["ly"].get("mixed") is True and not any("mixed" in x for x in (r["ly"], r3["this"],
+			r3["ly"])), (r, r2, r3))
+	# Tháng của hệ thống cũ mà trên ERPNext chỉ có một hoá đơn trả hàng, không bán gì: cũng là số cộng của hai hệ thống
+	d = D(2026, 10, 27)
+	with S.on_day(d):
+		truoc = goi(ls.get_month_ref, 2026, 2)["this"]
+	chen_hd(w, "SI-LSBC-TRA", D(2026, 2, 10), [("MH05", 10, 600_000)], tra=True)
+	with S.on_day(d):
+		r = goi(ls.get_month_ref, 2026, 2)
+	so("02/2026 thêm một hoá đơn trả hàng trên ERPNext = kỳ vọng", r, kv_ref(w, 2026, 2, None, d))
+	c("… bán ra giữ nguyên, trả về thêm 600.000, mixed = true (trước đó không có khoá)", "mixed" not in truoc
+		and r["this"] == {**truoc, "returns": truoc["returns"] + 600_000, "net": truoc["net"] - 600_000, "mixed": True}, (truoc, r))
 
 
 def phan_k2():
@@ -1121,6 +1139,12 @@ def phan_k2():
 		" không có tỷ lệ trả; mùa 2025 (→ 10/2025) có", mua[2026]["complete"] and mua[2026]["growth_pct"] is not None
 		and mua[2026]["returns_gap"] == ["2026-03", "2026-04"] and mua[2026]["return_rate"] is None
 		and mua[2025]["returns_gap"] == [] and mua[2025]["return_rate"] is not None, mua)
+	with S.on_day(D(2026, 10, 27)):
+		r = {t: goi(ls.get_month_ref, int(t[:4]), int(t[5:])) for t in ("2026-02", "2026-03", "2026-04", "2026-05", "2027-03")}
+	c("get_month_ref 03, 04/2026 (tháng hở, năm trước có số cũ): meta.gap = true, this null; 02, 05/2026 và 03/2027 (năm trước"
+		" chính là tháng hở → ly null): không có khoá gap", [(t, x["meta"].get("gap"), x["this"] is None, x["ly"] is None)
+		for t, x in r.items()] == [("2026-02", None, False, False), ("2026-03", True, True, False), ("2026-04", True, True,
+		False), ("2026-05", None, True, False), ("2027-03", None, True, True)] and "gap" not in r["2026-05"]["meta"], r)
 
 
 def phan_k3():
@@ -1196,6 +1220,10 @@ def phan_k4():
 	mua = {x["tet_year"]: x for x in p["seasons"]}
 	c("mùa 2026: trả về thiếu 05 → 10/2026 (kể cả tháng đang chạy), không có tỷ lệ trả",
 		mua[2026]["returns_gap"] == thang_ds("2026-05", "2026-10") and mua[2026]["return_rate"] is None, mua[2026])
+	with S.on_day(D(2026, 10, 27)):
+		r = {t: goi(ls.get_month_ref, int(t[:4]), int(t[5:]))["meta"].get("gap") for t in ("2026-05", "2026-10", "2026-11")}
+	c("get_month_ref 05, 10/2026: meta.gap = true (hệ thống mới chưa bán gì); 11/2026 là tháng chưa tới → không ghi",
+		r == {"2026-05": True, "2026-10": True, "2026-11": None}, r)
 
 
 def phan_k5():
@@ -1448,6 +1476,10 @@ def phan_k13():
 	c("… 08/2025 = số cũ + hoá đơn đó", th["2025-08"] == F.BAN_RA["2025-08"] + to, th["2025-08"])
 	chen_hd(w, "SI-LSBC-Z2", D(2025, 9, 5), [("MH05", 1_000, to)])
 	kiem("hai tháng liền nhau, mỗi tháng một hoá đơn to (08, 09/2025): không đủ số hoá đơn")
+	for i in range(1, 15):  # 14 hoá đơn trả hàng mỗi tháng: không phải hoá đơn bán, không làm tháng đó thành bán đều
+		for t in (8, 9):
+			chen_hd(w, f"SI-LSBC-ZT{t}-{i:02d}", D(2025, t, 10 + i), [("MH05", 1, 60_000)], tra=True)
+	kiem("… thêm 14 hoá đơn trả hàng mỗi tháng: vẫn chỉ có một hoá đơn bán")
 	for i in range(1, 13):  # đủ bán ra, đủ số hoá đơn (≥ 10 % tháng thường) — nhưng đứng riêng
 		chen_hd(w, f"SI-LSBC-Z3-{i:02d}", D(2025, 11, i), [("MH06", 100, to // 10)])
 	kiem("thêm một tháng chạy thử 11/2025 với 12 hoá đơn")

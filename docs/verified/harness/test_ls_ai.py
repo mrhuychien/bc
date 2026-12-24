@@ -4,7 +4,7 @@ A. Tĩnh: redact.NGUON (mục Customer) có nguồn chép tên BC Sales History 
    chép trong redact = bảng gốc của bc.api; sqlguard.TIEN_TO_CAM có "tabbc sales history"; bc/ai/collect.py không
    nhắc hist.
 B. Mã giả (bc.ai.redact) trên thế giới của ls_fixture (22 khách đang dùng + một NCC), nạp file thử như bộ nạp
-   (ls_nap.load_file, mốc 2026-04, CHƯA bật trong báo cáo): mọi tên khách cũ là tên đã biết — che trong gói số (cả
+   (ls_nap.load_file, mốc 2026-04, đã TẮT trong báo cáo): mọi tên khách cũ là tên đã biết — che trong gói số (cả
    khoá không phải khoá đối tác), chữ tự do, câu hỏi (gõ thường / HOA / không dấu / NFD), câu trả lời cũ gửi lại, kết
    quả công cụ (xem_mang, run_select); cặp chỉ khác dấu → hai mã khác nhau; tên cũ đã nối → mã của khách đang dùng;
    tên chưa nối → mã riêng, ổn định qua hai lượt, nạp lại, đổi thứ tự khách trong file; nối tay; chỉ SELECT, bỏ trùng
@@ -19,8 +19,8 @@ C. Soát SQL: ba bảng bị từ chối ở FROM / JOIN / truy vấn con / CTE 
    biến: bỏ tiền tố mới → tài khoản chỉ đọc đọc được bảng khách cũ — luật 4b không chặn phân hệ BC). Thiếu cột /
    thiếu bảng → mã giả y như khi chưa có số cũ, không lỗi.
 D. Bộ gom số (bc.ai.collect) trên seed gộp seed_ui2 + bản ghi đang dùng của ls_fixture: đúng 26 lời gọi như trước
-   (bảng viết tay, như test_ai_store), không lời nào truyền hist, không gọi API Lịch sử bán hàng; nạp số cũ VÀ bật
-   (ls_nap.set_in_reports → ls_in_reports = 1) → gói số GIỐNG HỆT gói khi chưa có số cũ (cùng seed, cùng đồng hồ giả).
+   (bảng viết tay, như test_ai_store), không lời nào truyền hist, không gọi API Lịch sử bán hàng; nạp số cũ (lần đầu
+   tự bật ls_in_reports = 1) → gói số GIỐNG HỆT gói khi chưa có số cũ (cùng seed, cùng đồng hồ giả).
 E. Đề bài đầu-cuối (dựng như test_ai_p2_e2e: lượt ngày người viết + phản biện, bản tin tuần / tháng, mô hình giả chép
    đề bài) khi năm khách cũ chưa nối mang tên nhãn CÓ THẬT trong đề bài (hai kênh, tỉnh, Customer Group, Item Group) và
    một khách cũ đã nối trùng tên kênh: gói số GIỐNG HỆT, mọi đề bài giống hệt lượt chưa có số cũ trừ mã giả dưới khoá
@@ -162,7 +162,7 @@ def the_gioi(*them):
 
 
 def nap(raw=None, ten="bang_cu_thu.html") -> dict:
-	"""Nạp file thử như bench execute (ls_nap.load_file, mốc 2026-04) — không bật trong báo cáo."""
+	"""Nạp file thử như bench execute (ls_nap.load_file, mốc 2026-04) — lần đầu thì tự bật trong báo cáo."""
 	return ls_nap.load_file(F.ghi_html(DL["raw"] if raw is None else raw, TMP, ten=ten), cutover="2026-04")
 
 
@@ -324,8 +324,9 @@ with nguon_cu():
 eq("(đối chứng) NGUON như trước phần này, cùng DB: cũng ra đúng bảng ấy", M_CU, M0)
 
 kq = nap()
-c("nạp file thử: 3249 dòng, 30 khách cũ; số cũ CHƯA bật trong báo cáo", kq["rows"] == 3249 and kq["customers"] == 30
-	and not _ls.in_reports(), kq)
+single("BC Settings", ls_in_reports=0)
+c("nạp file thử: 3249 dòng, 30 khách cũ; số cũ đang TẮT trong báo cáo (tên cũ vẫn phải che)", kq["rows"] == 3249
+	and kq["customers"] == 30 and _ls.available() and not _ls.in_reports(), kq)
 dong = frappe.db.sql(f"SELECT customer_name, customer FROM `tab{KH}`")
 eq("(tiền đề) bảng khách cũ: 30 dòng, tên lưu nguyên chữ (NFD, HOA hai dấu cách), liên kết như KHOP_KHACH",
 	(len(dong), {r[0]: r[1] or None for r in dong}), (30, F.KHOP_KHACH))
@@ -1320,10 +1321,8 @@ eq("chưa có số cũ: đúng 26 lời gọi của bảng viết tay, theo th�
 	[(m, f, a, kw) for sau, m, f, a, kw in so_a1 if sau == 0], MONG_GOI)
 
 kq = nap()
-bat = ls_nap.set_in_reports(1)
-c("nạp + BẬT số cũ trong báo cáo (ls_nap.set_in_reports): 3249 dòng; ls_in_reports = 1; _ls.in_reports() đúng",
-	kq["rows"] == 3249 and bat == {"in_reports": True, "changed": True} and _ls.in_reports()
-	and frappe.db.get_single_value("BC Settings", "ls_in_reports") in (1, "1"), (kq, bat))
+c("nạp lần đầu: 3249 dòng; các báo cáo dùng số cũ luôn (ls_in_reports = 1; _ls.in_reports() đúng)", kq["rows"] == 3249
+	and _ls.in_reports() and frappe.db.get_single_value("BC Settings", "ls_in_reports") in (1, "1"), kq)
 B, so_b, goc_b = ghi_lai(lambda: collect.build(TODAY))
 eq("đã nạp + bật số cũ: vẫn đúng 26 lời gọi ấy (không thêm, không đổi tham số)",
 	[(m, f, a, kw) for sau, m, f, a, kw in so_b if sau == 0], MONG_GOI)
@@ -1480,7 +1479,7 @@ goi_a, de_a, tt_a = luot()
 _g, de_a2, _tt = luot()
 frappe.set_user("Administrator")
 kq = nap()
-bat = ls_nap.set_in_reports(1)
+bat = _ls.in_reports()
 frappe.session.user = nguoi_goi
 goc_nhan = redact._nhan_bao_cao
 with khach_cu(NHAN_E):
@@ -1494,7 +1493,7 @@ with khach_cu(NHAN_E):
 loai_a = [d[0] for d in de_a]
 c("(tiền đề) mỗi lượt chạy trọn, không Error Log; có đề bài người viết, phản biện, bản tin tuần và tháng; số cũ đã nạp "
 	"và bật", tt_a == tt_b == ["ok", "ok", "ok", 0] and loai_a.count("viet") >= 5 and loai_a.count("phan_bien") >= 3
-	and loai_a.count("ban_tin") == 2 and kq["rows"] == 3249 and bat["in_reports"], (tt_a, tt_b, loai_a))
+	and loai_a.count("ban_tin") == 2 and kq["rows"] == 3249 and bat, (tt_a, tt_b, loai_a))
 eq("(đối chứng) hai lượt khi chưa có số cũ: mọi đề bài giống hệt — phép so dưới đây có nghĩa", khac_de(de_a, de_a2), [])
 eq("(tiền đề) cả sáu nhãn có thật trong đề bài người viết; ít nhất ba nhãn trong đề bài phản biện",
 	(nhan_trong(de_a, "viet"), nhan_trong(de_a, "phan_bien") >= {"Du lịch", "NPP", NHOM_MT}), (set(NHAN_E.values()), True))

@@ -733,7 +733,7 @@ def phan_cd(d, B0):
 	c("… kết quả: số đếm, mốc gợi ý, số liên kết", kq == {"ok": True, "sha256": sha(B0), "rows": 3249, "customers": 30,
 		"items": 16, "months": 42, "first": "2023-01", "last": "2026-06", "cutover": F.MOC, "cutover_why": "goi_y",
 		"cutover_by": "auto", "suggested": F.MOC, "linked": {"customers": 19, "items": 10},
-		"manual": {"customers": 0, "items": 0}, "at": LUC}, kq)
+		"manual": {"customers": 0, "items": 0}, "in_reports": True, "at": LUC}, kq)
 	c("… bảng số: 3.249 dòng LS-0000001…, thứ tự file, tháng / khách / mã / tiền / hộp / thùng đúng từng dòng",
 		dong_so() == ky_vong_so(d))
 	c("… khách: LSK-00001… theo vị trí, nhóm / tỉnh cũ, tỉnh mới = TINH_MOI, liên kết = KHOP_KHACH, manual 0",
@@ -758,11 +758,10 @@ def phan_cd(d, B0):
 	c("… ls_cutover = mốc gợi ý; ls_info không có tên: chín khoá + cutover_by = auto", ls.get("ls_cutover") == F.MOC
 		and info == {"at": LUC, "rows": 3249, "customers": 30, "items": 16, "first": "2023-01", "last": "2026-06",
 		"sha": sha(B0)[:16], "suggested": F.MOC, "regular_from": "2023-01", "cutover_by": "auto"}, (ls, info))
-	c("… ls_in_reports chưa bật (lần nạp đầu chưa vào báo cáo), ls_kind_map không đụng",
-		not _ls.in_reports() and _ls.available() and not ls.get("ls_kind_map")
-		and ls.get("ls_in_reports") in (None, "0"), ls)
-	c("… một dòng Version cho ls_cutover (\"\" → 2026-04)", versions() == [("BC Settings", "BC Settings",
-		[["ls_cutover", "", F.MOC]])], versions())
+	c("… lần nạp đầu tự bật ls_in_reports (các báo cáo dùng số cũ luôn), ls_kind_map không đụng",
+		_ls.in_reports() and _ls.available() and not ls.get("ls_kind_map") and ls.get("ls_in_reports") == "1", ls)
+	c("… một dòng Version ghi cả hai: ls_cutover (\"\" → 2026-04), ls_in_reports (0 → 1)", versions() == [("BC Settings",
+		"BC Settings", [["ls_cutover", "", F.MOC], ["ls_in_reports", 0, 1]])], versions())
 	c("… cache bc xoá ngay + hẹn xoá lần nữa sau commit", "bc:thu" not in frappe.cache().store
 		and len(frappe.db.after_commit) > cho)
 	frappe.cache().store["bc:thu2"] = "1"
@@ -840,8 +839,8 @@ def phan_cd(d, B0):
 	print("\nG. get_status(): mọi số đọc lại từ DB = kỳ vọng tự tính")
 	st, loi = goi(ls_nap.get_status)
 	c("get_status chạy được", loi is None, loi)
-	c("… ready, available, chưa in_reports, mốc, info", st["ready"] is True and st["available"] is True
-		and st["in_reports"] is False and st["cutover"] == F.MOC and st["info"] == {"at": LUC, "rows": 3249,
+	c("… ready, available, in_reports, mốc, info", st["ready"] is True and st["available"] is True
+		and st["in_reports"] is True and st["cutover"] == F.MOC and st["info"] == {"at": LUC, "rows": 3249,
 		"customers": 30, "items": 16, "first": "2023-01", "last": "2026-06", "sha": sha(B0)[:16],
 		"suggested": F.MOC, "regular_from": "2023-01"}, st["info"])
 	c("… cutover_by = auto (mốc do lần nạp tự đặt theo gợi ý)", st["cutover_by"] == "auto", st["cutover_by"])
@@ -1280,6 +1279,11 @@ def phan_j(d, B0):
 		thu(f"set_in_reports({v!r}) → từ chối (chỉ 0 / 1 / true / false)", ls_nap.set_in_reports, v,
 			chua=("0 hoặc 1",))
 	nv = len(versions())
+	kq, loi = goi(ls_nap.set_in_reports, "0")
+	c("set_in_reports(\"0\") khi đang bật (lần nạp đầu tự bật): tắt, Version [ls_in_reports 1 → 0]", loi is None
+		and kq == {"in_reports": False, "changed": True} and not _ls.in_reports() and ls_luu()["ls_in_reports"] == "0"
+		and versions()[nv:] == [("BC Settings", "BC Settings", [["ls_in_reports", 1, 0]])], (loi, kq))
+	nv = len(versions())
 	kq, loi = goi(ls_nap.set_in_reports, "1")
 	c("set_in_reports(\"1\"): bật, Version [ls_in_reports 0 → 1]", loi is None and kq == {"in_reports": True,
 		"changed": True} and _ls.in_reports() and versions()[nv:] == [("BC Settings", "BC Settings",
@@ -1346,8 +1350,8 @@ def phan_j(d, B0):
 	kq, loi = goi(ls_nap.rematch)
 	c("rematch khi chưa nạp: số đếm 0", loi is None and kq["customers"]["total"] == 0 and kq["items"]["total"] == 0)
 	_, loi = nap(B0)
-	c("nạp lại file mặc định sau clear: mốc gợi ý, công tắc vẫn tắt", loi is None and _ls.cfg()["cutover"] == F.MOC
-		and not _ls.in_reports())
+	c("nạp lại file mặc định sau clear: mốc gợi ý, công tắc bật như lần nạp đầu", loi is None
+		and _ls.cfg()["cutover"] == F.MOC and _ls.in_reports(), (loi, ls_luu()))
 
 
 # ═══ K. Mốc gợi ý chặn theo số hệ thống mới; tháng trùng ═════════════════════
@@ -1811,9 +1815,9 @@ def phan_q(d, B0):
 	nap_xem(B_CAT, "file cắt ở 2025-12, chưa có số cũ, không chọn mốc: preview báo = commit làm ="
 		" (2025-12, goi_y, auto)", ("2025-12", "goi_y", "auto"))
 	st, _ = goi(ls_nap.get_status)
-	c("… ls_cutover 2025-12, ls_info.cutover_by auto, get_status cutover_by auto; Version \"\" → 2025-12",
+	c("… ls_cutover 2025-12, ls_info.cutover_by auto, get_status cutover_by auto; Version \"\" → 2025-12 (và công tắc)",
 		ls_luu()["ls_cutover"] == "2025-12" and info_luu().get("cutover_by") == "auto" and st["cutover_by"] == "auto"
-		and versions()[nv:] == [("BC Settings", "BC Settings", [["ls_cutover", "", "2025-12"]])],
+		and versions()[nv:] == [("BC Settings", "BC Settings", [["ls_cutover", "", "2025-12"], ["ls_in_reports", 0, 1]])],
 		(info_luu(), st["cutover_by"], versions()[nv:]))
 	nv = len(versions())
 	nap_xem(B0, "nạp file đủ (đến 2026-06), không chọn mốc: mốc tự đặt KHÔNG được giữ → gợi ý mới"
@@ -1996,7 +2000,8 @@ def phan_s(d, B0):
 	the_gioi()
 	_, loi = nap(B0)
 	sua_tay(KH, TAM, TAM_SONG)
-	c("(chuẩn bị) nạp file mặc định, một liên kết tay", loi is None, loi)
+	goi(ls_nap.set_in_reports, 0)  # để set_in_reports(1) ở dưới có việc để ghi
+	c("(chuẩn bị) nạp file mặc định, một liên kết tay, công tắc tắt", loi is None and not _ls.in_reports(), loi)
 	p = F.ghi_html(d["raw"], TMP, ten="s.html")
 	goc = type(frappe.db).get_singles_dict
 	vet = goi(ls_nap.get_status)[0]["state"]
@@ -2270,12 +2275,16 @@ def phan_w(d, B0):
 		gio(10, phut)
 		_, loi2 = goi(ls_nap.rematch)
 		giu = [("Khớp lại không có gì đổi", vet())]
-		for nhan, fn, a in (("bật dùng trong báo cáo", ls_nap.set_in_reports, (1,)),
+		cong_tac = [ls_luu()["ls_in_reports"]]
+		for nhan, fn, a in (("tắt dùng trong báo cáo", ls_nap.set_in_reports, (0,)),
+				("bật dùng trong báo cáo", ls_nap.set_in_reports, (1,)),
 				("đặt lại đúng loại hàng mặc định", ls_nap.set_kind, ("Hộp", ""))):
 			loi2 = loi2 or goi(fn, *a)[1]
 			giu.append((nhan, vet()))
+			cong_tac.append(ls_luu()["ls_in_reports"])
 		c("việc không đổi số cũ, mốc, loại hàng, liên kết (Khớp lại không có gì mới, công tắc báo cáo) → state y nguyên",
-			loi is None and loi2 is None and {v for _n, v in giu} == {v0}, (loi, loi2, v0, giu))
+			loi is None and loi2 is None and {v for _n, v in giu} == {v0} and cong_tac == ["1", "0", "1", "1"],
+			(loi, loi2, v0, giu, cong_tac))
 		_, loi = goi(ls_nap.commit, sha(B2), None, v0, tep=B2)
 		c("… commit với state đó chạy được", loi is None and dem(FACT) < 3249, loi)
 
@@ -2295,6 +2304,65 @@ def phan_w(d, B0):
 	finally:
 		gio(10, 30)
 	frappe.db.sql("DELETE FROM `tabCustomer` WHERE name = 'KH-THU-W1'")
+
+
+# ═══ X. Công tắc "Dùng trong báo cáo" tự bật lần đầu ═════════════════════════
+def phan_x(d, B0):
+	print("\nX. Số cũ có mốc lần đầu → các báo cáo dùng luôn; từ đó công tắc chỉ đổi khi quản trị bấm")
+	the_gioi()
+	B_CAT = cat_den(d, "2025-12")
+
+	def lam(nhan, viec, moc, bat, *ghi):
+		"""Một lệnh ghi: chạy được, (ls_cutover, ls_in_reports) = (moc, bat), các dòng Version mới = `ghi`; công tắc, trạng
+		thái trang nạp đọc và khoá in_reports của kết quả nạp cùng nói một điều."""
+		nv = len(versions())
+		kq, loi = viec()
+		o, dung = ls_luu(), bool(moc) and bat == "1"
+		st, _ = goi(ls_nap.get_status)
+		c(nhan, loi is None and (o.get("ls_cutover") or "", o.get("ls_in_reports") or "0") == (moc, bat)
+			and [x[2] for x in versions()[nv:]] == list(ghi) and _ls.in_reports() is dung and st["in_reports"] is dung
+			and ("sha256" not in kq or kq["in_reports"] is dung), (loi, kq, o, versions()[nv:], st and st["in_reports"]))
+
+	tat, bat = lambda: goi(ls_nap.set_in_reports, 0), lambda: goi(ls_nap.set_in_reports, 1)
+	xoa, moc = lambda: goi(ls_nap.clear), lambda t: lambda: goi(ls_nap.set_cutover, t)
+	TU_BAT = ["ls_in_reports", 0, 1]
+	lam("nạp lần đầu, quản trị chọn mốc 2025-10: bật, một dòng Version ghi cả hai", lambda: nap(B0, "2025-10"), "2025-10", "1",
+		[["ls_cutover", "", "2025-10"], TU_BAT])
+	lam("quản trị tắt", tat, "2025-10", "0", [["ls_in_reports", 1, 0]])
+	lam("… nạp lại cùng file: vẫn tắt, không Version, kết quả nói đang tắt", lambda: nap(B0), "2025-10", "0")
+	lam("… nạp file khác, mốc khác: vẫn tắt", lambda: nap(B_CAT, "2025-12"), "2025-12", "0",
+		[["ls_cutover", "2025-10", "2025-12"]])
+	lam("… đổi mốc: vẫn tắt", moc("2025-11"), "2025-11", "0", [["ls_cutover", "2025-12", "2025-11"]])
+	lam("… load_file (bench execute): vẫn tắt", lambda: (ls_nap.load_file(F.ghi_html(d["raw"], TMP, ten="x.html"),
+		F.MOC), None), F.MOC, "0", [["ls_cutover", "2025-11", F.MOC]])
+	lam("quản trị bật lại", bat, F.MOC, "1", [TU_BAT])
+	lam("… nạp lại, đổi mốc theo file: vẫn bật, Version chỉ ghi mốc", lambda: nap(B_CAT, "2025-12"), "2025-12", "1",
+		[["ls_cutover", F.MOC, "2025-12"]])
+	lam("xoá hết: mốc và công tắc về trống / tắt", xoa, "", "0", [["ls_cutover", "2025-12", ""], ["ls_in_reports", 1, 0]])
+	lam("… nạp lại sau khi xoá: như lần đầu, bật", lambda: nap(B0), F.MOC, "1", [["ls_cutover", "", F.MOC], TU_BAT])
+	tat()
+	lam("quản trị tắt rồi xoá hết", xoa, "", "0", [["ls_cutover", F.MOC, ""]])
+	lam("… load_file sau khi xoá: như lần đầu, bật (trang nạp báo trước điều này ở câu hỏi xoá)", lambda: (ls_nap.load_file(
+		F.ghi_html(d["raw"], TMP, ten="x.html")), None), F.MOC, "1", [["ls_cutover", "", F.MOC], TU_BAT])
+	xoa()
+	hoa_don("SI-THU-X", "2022-06-10", 1_000_000)  # hệ thống mới có bán TỪ TRƯỚC tháng đầu của file → không có mốc gợi ý
+	try:
+		lam("nạp mà không có mốc nào: công tắc còn tắt, không Version", lambda: nap(B0), "", "0")
+		_, loi = goi(ls_nap.set_cutover, "2030-01")
+		c("… chọn một tháng không có trong file: từ chối, công tắc còn tắt", la_loi(loi, "tháng đã nạp")
+			and ls_luu().get("ls_in_reports") in (None, "0"), loi)
+		lam("… chọn mốc: lần đầu có mốc → bật, một dòng Version ghi cả hai", moc("2026-01"), "2026-01", "1",
+			[["ls_cutover", "", "2026-01"], TU_BAT])
+		lam("… nạp file không còn tháng đó: mất mốc, công tắc vẫn bật mà kết quả nói các báo cáo không dùng số cũ",
+			lambda: nap(B_CAT), "", "1", [["ls_cutover", "2026-01", ""]])
+		lam("… chọn mốc khác: các báo cáo dùng lại, Version không ghi công tắc (đã bật sẵn)", moc("2025-11"), "2025-11", "1",
+			[["ls_cutover", "", "2025-11"]])
+	finally:
+		frappe.db.sql("DELETE FROM `tabSales Invoice` WHERE name = 'SI-THU-X'")
+	for v in (None, "", "0"):
+		single("BC Settings", ls_cutover="2026-13", ls_in_reports=v)
+		lam(f"mốc đang lưu sai mẫu (không báo cáo nào dùng được), công tắc {v!r} → chọn mốc đúng: bật", moc("2025-11"),
+			"2025-11", "1", [["ls_cutover", "2026-13", "2025-11"], TU_BAT])
 
 
 # ═══ P. Chế độ giao dịch thật (tiến trình con) ══════════════════════════════
@@ -2422,6 +2490,29 @@ def chay_tx():
 		frappe.db.commit()
 	c("mọi method (cả clear): không tự commit / rollback, không câu lệnh DDL / TRUNCATE / COMMIT", not sai, sai)
 	c("… dữ liệu cuối cùng = file mặc định", dem_khac(FACT) == 3249)
+
+	goi(ls_nap.clear)
+	frappe.db.commit()
+	truoc, da_bat = anh_khac(), []
+
+	def gay_cuoi(ten, *a):
+		if ten == "cai_dat":
+			da_bat.append(ls_luu())
+			raise RuntimeError(f"giả lỗi {POISON}")
+
+	ls_nap._buoc = gay_cuoi
+	try:
+		_, loi = goi(ls_nap.commit, sha(B0), tep=B0)
+	finally:
+		ls_nap._buoc = goc
+	frappe.db.rollback()
+	c("lần nạp đầu hỏng SAU khi đã ghi mốc và tự bật công tắc → rollback: mốc trống, công tắc tắt, không Version",
+		la_loi(loi, "RuntimeError") and [(x["ls_cutover"], x["ls_in_reports"]) for x in da_bat] == [(F.MOC, "1")]
+		and anh_khac() == truoc == anh() and ls_luu()["ls_in_reports"] == "0" and not _ls.in_reports(), (loi, da_bat))
+	_, loi = goi(ls_nap.commit, sha(B0), tep=B0)
+	frappe.db.commit()
+	c("… nạp lại thành công: dữ liệu = file mặc định, công tắc bật", loi is None and dem_khac(FACT) == 3249
+		and _ls.in_reports(), loi)
 
 	print("   … HTTP, chế độ giao dịch")
 	srv = server.start(CONG_TX)
@@ -2558,8 +2649,10 @@ def chay_tx_khoa():
 	goc = ls_nap._buoc
 	_, loi = nap(B0)
 	sua_tay(KH, TAM, TAM_SONG)
+	goi(ls_nap.set_in_reports, 0)  # để set_in_reports(1) ở dưới có việc để ghi
 	frappe.db.commit()
-	c("(chuẩn bị) nạp file mặc định + một liên kết tay, commit", loi is None and dem_khac(FACT) == 3249, loi)
+	c("(chuẩn bị) nạp file mặc định + một liên kết tay, công tắc tắt, commit", loi is None and dem_khac(FACT) == 3249
+		and not _ls.in_reports(), loi)
 
 	print("   … lượt khác đang giữ khoá BC Settings; lệnh ghi chờ quá innodb_lock_wait_timeout (1 giây) → 1205")
 	viec = (("commit", lambda: goi(ls_nap.commit, sha(B2), tep=B2)[1]), ("load_file", lambda: no(ls_nap.load_file, p2)),
@@ -2859,6 +2952,7 @@ def chay_chinh():
 	chay(phan_t, d, B0)
 	chay(phan_v, d, B0)
 	chay(phan_w, d, B0)
+	chay(phan_x, d, B0)
 	chay_con()
 
 

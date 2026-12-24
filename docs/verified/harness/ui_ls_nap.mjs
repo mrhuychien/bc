@@ -13,6 +13,9 @@
 //   · kiểm tra → nạp: nút tắt trong lúc chạy, số xem trước = số tự cộng, lời hỏi đủ ý, bấm Huỷ thì không gửi, nạp xong số trên màn = API;
 //   · mốc (gợi ý ↔ quản trị chọn, tháng trống, tháng cộng hai lần, Huỷ), loại hàng của nhóm (đổi, về mặc định), liên kết sửa tay còn
 //     nguyên sau "Khớp lại", dòng chưa khớp mở form Desk ở tab mới, máy chủ đang bận (khoá thật từ kết nối thứ hai);
+//   · khối "Dùng trong báo cáo": chỗ của nó trên màn, hai trạng thái, chưa có mốc thì chưa bật được; lời hỏi, Huỷ, bấm đúp; bật / tắt thật
+//     thì Tổng quan của người xem có / thôi có số cũ; máy chủ từ chối, mất phản hồi; lời hỏi đổi mốc, nạp, xoá ở cả hai trạng thái; xoá số
+//     cũ là tắt luôn;
 //   · nạp file bỏ một nhóm hàng đã đổi loại: lời hỏi nêu tên nhóm và số liên kết mất, nạp xong thì hết;
 //   · người khác đổi mốc / loại hàng trước lúc kiểm tra file (màn đọc lại trạng thái) hoặc giữa lúc kiểm tra và lúc nạp (máy chủ
 //     từ chối, màn bỏ kết quả kiểm tra);
@@ -51,7 +54,8 @@ const XSS_NHOM = "Nhóm <i>thử</i> & 'cũ'";
 const LOAI = { tet: 'Hàng Tết', traditional: 'Truyền thống', other: 'Khác' };
 const DAU_NAM = 5;   // năm tài chính của thế giới thử bắt đầu tháng 5 (bảng phân tích cũ: tháng 4)
 const BAN = 'Đang có một lượt nạp / chỉnh số hệ thống cũ khác chạy — thử lại sau ít phút. Chưa thay đổi gì.';
-const DU = ['nl-tt', 'nl-moc', 'nl-khop', 'nl-nhom', 'nl-nap', 'nl-xoa'], TRONG = ['nl-tt', 'nl-nap'];
+const DU = ['nl-tt', 'nl-moc', 'nl-dung', 'nl-khop', 'nl-nhom', 'nl-nap', 'nl-xoa'], TRONG = ['nl-tt', 'nl-nap'];
+const BAO_CAO = 'Tổng quan, Theo ngày, Theo tháng, Hàng Tết, Sản phẩm, Thời gian thực';   // những màn lấy số cũ làm kỳ so sánh
 
 let bad = 0, total = 0;
 function check(label, ok, detail = '') {
@@ -317,7 +321,7 @@ const docMan = (P) => P.evaluate(() => {
     const the = (goc) => [...(goc?.querySelectorAll('.bc-kpi') || [])]
         .map((k) => ['label', 'value', 'sub'].map((x) => g(q(`.bc-kpi-${x}`, k))));
     const chu = (goc, s) => g(q(s, goc));
-    const tt = q('#nl-tt'), moc = q('#nl-moc'), xem = q('#nl-xem');
+    const tt = q('#nl-tt'), moc = q('#nl-moc'), dung = q('#nl-dung'), xem = q('#nl-xem');
     const ben = (id) => {
         const e = q(`#nl-khop-${id}`);
         return e && { dau: g(q('.nl-ben-dau', e)), ghi: [...e.querySelectorAll('.nl-ghi')].map(g), ten: chu(e, '.nl-ten-bang'),
@@ -334,6 +338,8 @@ const docMan = (P) => P.evaluate(() => {
         moc: moc && { dang: chu(moc, '#nl-moc-dang'), chon: q('#nl-moc-chon').value, y: [...q('#nl-moc-chon').options].map(g),
             chuaLuu: chu(moc, '#nl-chua-luu'), le: chu(moc, '[data-ghi="so-le"]'),
             sau: chu(moc, '[data-ghi="sau-moc"]'), thieu: chu(moc, '[data-ghi="thieu"]') },
+        dung: dung && { nhan: chu(dung, '.bc-card-head .bc-badge'), de: chu(dung, '.nl-de'), dang: chu(dung, '#nl-dung-dang'),
+            nut: [...dung.querySelectorAll('.nl-hang button')].map((b) => `${g(b)}${b.disabled ? ' (tắt)' : ''}`) },
         khach: ben('khach'), hang: ben('hang'), suaTay: chu(document, '[data-ghi="sua-tay"]'),
         nhomKhach: bang(q('#nl-nhom-khach')), nhomHang: bang(q('#nl-nhom-hang')), nhomDe: chu(document, '#nl-nhom .nl-de'),
         yLoai: [...document.querySelectorAll('#nl-nhom-hang select')].map((s) => [...s.options].map((x) => `${x.value}=${g(x)}`)),
@@ -383,6 +389,25 @@ function choTrung(ds, dang, lui) {
         lui ? ` Chuyển mốc về hết ${my(lui)} thì hết trùng.` : ''}`;
 }
 
+/** Khối "Dùng trong báo cáo" ở từng trạng thái; coMoc = false: đã nạp mà chưa đặt mốc. */
+const choDung = (bat, coMoc = true) => ({
+    nhan: bat ? 'Đang bật' : 'Đang tắt',
+    de: `Lấy số cũ làm kỳ so sánh — cùng kỳ, năm trước, mùa Tết trước — ở các màn ${BAO_CAO}.`,
+    dang: bat ? 'Đang bật: mọi người xem các màn đó đều thấy số cũ. Kỳ nào dừng giữa tháng thì là số ước tính, có dấu ≈, vì hệ thống cũ '
+        + 'chỉ có số theo tháng.' : `Đang tắt: các màn đó chỉ có số trên ERPNext.${
+        coMoc ? '' : ' Chọn mốc dùng số cũ ở trên thì các màn đó dùng số cũ luôn.'}`,
+    nut: [bat ? 'Tắt' : `Bật số cũ trong báo cáo${coMoc ? '' : ' (tắt)'}`],
+});
+/** Lời hỏi trước khi bật / tắt; moc: "MM/YYYY". */
+const choHoiDung = (bat, moc) => (bat ? ['Bật số hệ thống cũ trong các báo cáo?', '',
+    `• Cùng kỳ, năm trước, mùa Tết trước ở ${BAO_CAO} sẽ tính cả số cũ đến hết ${moc}, với mọi người xem.`,
+    '• Kỳ dừng giữa tháng là số ước tính (dấu ≈); tăng trưởng khi đó chỉ tính trên các tháng đã trọn.', '',
+    'Số đã nạp không bị sửa; tắt lại lúc nào cũng được.'] : ['Tắt số hệ thống cũ trong các báo cáo?', '',
+    `• ${BAO_CAO} trở lại chỉ dùng số trên ERPNext: cùng kỳ năm trước sẽ thiếu hoặc trống.`,
+    '• Màn Lịch sử bán hàng không đổi.']).join('\n');
+const MAN_CA_BAO_CAO = 'Màn Lịch sử bán hàng và các báo cáo dùng số cũ';
+const DA_BAT = `ok: Đã bật: ${BAO_CAO} đã có số cũ làm kỳ so sánh.`, DA_TAT = 'ok: Đã tắt: các báo cáo chỉ còn dùng số trên ERPNext.';
+
 function choMan2(t) {
     const m = t.match, dau = t.months[0], cuoi = t.months[t.months.length - 1], l = t.late, e = t.early;
     const lamMoc = t.months.filter((x) => x >= t.regular_from).reverse();
@@ -399,8 +424,8 @@ function choMan2(t) {
             rong: `${x.share}%` };
     };
     return {
-        khoi: DU, tieuDe: ['Trạng thái', 'Mốc dùng số cũ', 'Khớp khách hàng, mã hàng', 'Nhóm cũ → kênh, loại hàng', 'Nạp file',
-            'Xoá dữ liệu lịch sử'],
+        khoi: DU, tieuDe: ['Trạng thái', 'Mốc dùng số cũ', 'Dùng trong báo cáo', 'Khớp khách hàng, mã hàng', 'Nhóm cũ → kênh, loại hàng',
+            'Nạp file', 'Xoá dữ liệu lịch sử'],
         moDau: DU.map(() => true),
         tt: { nhan: `Dùng đến hết ${my(t.cutover)}`, trong: null,
             the: choThe(t.info.rows, m.customers.total, m.items.total, t.months.length, dau, cuoi),
@@ -420,6 +445,7 @@ function choMan2(t) {
             thieu: thieu.length ? `Tháng ${khoang(thieu[0], thieu[thieu.length - 1])} đang trống: ${
                 `sau mốc thì không dùng số cũ, còn hệ thống mới bán đều từ ${my(t.live_first)}.`}` : null,
         },
+        dung: choDung(t.in_reports, !!t.cutover),
         khach: ben('Khách', 'khách', m.customers, 'thực bán', m.unlinked_customers, 'Thực bán',
             (r) => [squash(r.customer), tien(r.net)],
             'đã xem trên form và để trống (không có khách tương ứng)'),
@@ -480,8 +506,8 @@ function choXem(x) {
         ].filter(Boolean),
     };
 }
-/** Lời hỏi trước khi nạp, theo preview(). */
-function choHoiNap(x) {
+/** Lời hỏi trước khi nạp, theo preview(); bat: các báo cáo đang dùng số cũ (file không có mốc dùng được thì thôi dùng). */
+function choHoiNap(x, bat = false) {
     const c = x.loaded, k = x.manual.customers, h = x.manual.items, { kept: giu, lost: bo } = x.manual.kinds;
     const o = x.overlap, e = x.early, le = e && `${khoang(e.first, e.last)}, bán ra ${tien(e.sales)}`;
     const moc = x.cutover.value ? `đến hết ${my(x.cutover.value)} (${AI[x.cutover.by]})` : 'chưa có';
@@ -495,13 +521,30 @@ function choHoiNap(x) {
             : lkGiu ? `giữ ${lkGiu}; MẤT ${lkMat}` : `MẤT HẾT (${lkMat})`}.`,
         ...(giu.length ? [`• Loại hàng đổi tay được giữ: ${keTen(giu)}.`] : []),
         ...(bo.length ? [`• Loại hàng đổi tay BỊ BỎ: ${keTen(bo)} (file này không còn nhóm đó).`] : []),
-        ...(o.length ? [`• CỘNG HAI LẦN tháng ${khoang(o[0].month, o[o.length - 1].month)}: cả hai hệ thống đều có số.`] : []), '',
+        ...(o.length ? [`• CỘNG HAI LẦN tháng ${khoang(o[0].month, o[o.length - 1].month)}: cả hai hệ thống đều có số.`] : []),
+        ...(bat ? [x.cutover.value ? '• Các báo cáo đang dùng số cũ sẽ đổi theo file này ngay.'
+            : `• ${BAO_CAO}: THÔI dùng số cũ, với mọi người xem, cho tới khi chọn mốc.`] : x.cutover.value && !c?.cutover
+            ? [`• ${BAO_CAO}: có số cũ làm kỳ so sánh ngay khi nạp xong, với mọi người xem.`] : []), '',
         'Khách hàng, mã hàng, hoá đơn của hệ thống mới không bị đụng tới.'].join('\n');
 }
+/** Lời hỏi trước khi xoá, theo get_status(); bat: các báo cáo đang dùng số cũ. */
+function choHoiXoa(t, bat) {
+    const m = t.match, tay = m.customers.manual + m.items.manual, loai = t.kinds.filter((k) => k.overridden).length;
+    return ['Xoá toàn bộ số hệ thống cũ?', '', 'Sẽ mất, không khôi phục được:',
+        `• ${soDong({ rows: t.info.rows, customers: m.customers.total, items: m.items.total })}, ${khoang(t.months[0], t.months.at(-1))}`,
+        ...(tay ? [`• ${tay} liên kết sửa tay`] : []), ...(t.cutover ? [`• Mốc dùng số cũ: đến hết ${my(t.cutover)}`] : []),
+        ...(loai ? [`• ${loai} nhóm hàng đã đổi loại`] : []),
+        ...(bat || !t.cutover ? [] : ['• Lựa chọn tắt số cũ trong các báo cáo: nạp lại thì các báo cáo dùng số cũ luôn']), '',
+        'Màn Lịch sử bán hàng sẽ trống cho tới khi nạp lại file.',
+        ...(bat ? [`${BAO_CAO} thôi dùng số cũ: cùng kỳ năm trước sẽ thiếu hoặc trống.`] : []),
+        'Khách hàng, mã hàng, hoá đơn của hệ thống mới không bị đụng tới.'].join('\n');
+}
+/** Nạp xong: các báo cáo có số cũ luôn; quản trị đã tắt từ trước thì nói vẫn tắt, kèm nút đi tới khung "Dùng trong báo cáo". */
 const choNapXong = (r, dau = 'Đã nạp xong:') => `ok: ${dau} ${soDong(r)}, ${khoang(r.first, r.last)}. `
-    + `Dùng số cũ đến hết ${my(r.cutover)} (${AI[r.cutover_by]}). `
-    + `Đã khớp ${r.linked.customers} khách, ${r.linked.items} mã hàng. Xem màn Lịch sử bán hàng`;
-const napXongTu = (t) => ({ ...t.info, cutover: t.cutover, cutover_by: t.cutover_by,
+    + `Dùng số cũ đến hết ${my(r.cutover)} (${AI[r.cutover_by]}). Đã khớp ${r.linked.customers} khách, ${r.linked.items} mã hàng.`
+    + ` ${r.in_reports ? `${BAO_CAO} đã có số cũ làm kỳ so sánh.` : 'Các báo cáo khác vẫn đang tắt số cũ.'} Xem màn Lịch sử bán hàng.${
+        r.in_reports ? '' : ' Tới khung Dùng trong báo cáo'}`;
+const napXongTu = (t) => ({ ...t.info, cutover: t.cutover, cutover_by: t.cutover_by, in_reports: t.in_reports,
     linked: { customers: t.match.customers.linked, items: t.match.items.linked } });
 const DOC_DUOC = 'ok: File đọc được. Chưa nạp gì — xem kết quả bên dưới rồi bấm “Nạp vào hệ thống”.';
 const CHUA_RO = 'loi: Chưa rõ đã nạp hay chưa. Mất kết nối tới máy chủ. Cũng chưa hỏi lại được máy chủ: có mạng lại thì hỏi lại '
@@ -704,7 +747,7 @@ async function kbMangLucTrong(n) {
     await dong(P, n);
 }
 
-/** Kiểm tra file → bấm Huỷ → nạp thật. Xong: số cũ đã nạp, mốc gợi ý 04/2026. */
+/** Kiểm tra file → bấm Huỷ → nạp thật: các báo cáo có số cũ luôn. Xong: số cũ đã nạp, mốc gợi ý 04/2026, đã tắt trong báo cáo. */
 async function kbNap(P, n) {
     await chonFile(P, 'ls.html');
     const kb = so(fs.statSync(tep('ls.html')).size / 1024);
@@ -756,13 +799,16 @@ async function kbNap(P, n) {
         [loi, (await docMan(P)).tep, (await docMan(P)).xem, (await dieuKhien(P)).tat],
         [choNapXong(napXongTu(t)), 'Chưa chọn file (.html hoặc .json, tối đa 24 MB)', null, ['kiem-tra']]);
     soDocLap(`${n} nạp xong`, t, X);
-    same(`${n} mã file trong máy chủ = SHA-256 của file, chưa bật cho báo cáo nào`,
-        [t.info.sha, t.in_reports, t.cutover, t.cutover_by], [sha('ls.html').slice(0, 16), false, '2026-04', 'auto']);
+    same(`${n} mã file trong máy chủ = SHA-256 của file; lần nạp đầu tự bật cho các báo cáo, không còn nút nhắc bật`,
+        [t.info.sha, t.in_reports, t.cutover, t.cutover_by, await P.$(nut('toi-dung'))], [sha('ls.html').slice(0, 16), true, '2026-04',
+            'auto', null]);
     check(`${n} lời báo nằm trong khung nhìn`,
         await P.evaluate(() => { const r = document.querySelector('#nl-tin-nap .nl-bao').getBoundingClientRect(); return r.top > 60
             && r.bottom < innerHeight; }));
     await soChuaKhop(P, `${n} nạp xong`, t);
     await kiemBoCuc(P, `${n} nạp xong`);
+    same(`${n} nạp xong, không bấm gì thêm: Tổng quan của người xem có số cũ ở các dòng cùng kỳ, năm ngoái`,
+        (await tongQuanNguoiXem(`${n} nạp xong`))[0].slice(0, 2), choTongQuan());
     await nhay(P, '#nl-tin-nap a');
     await P.waitForSelector('#ls-body');
     check(`${n} "Xem màn Lịch sử bán hàng" mở đúng màn, màn đó đã có số`, /^#\/lich-su/.test(await P.evaluate(() => location.hash))
@@ -770,14 +816,122 @@ async function kbNap(P, n) {
     await doiHash(P, '#/nap-lich-su');
     await choMan(P, DU);
     same(`${n} quay lại: lời báo cũ không còn`, await P.$('#nl-body .nl-bao'), null);
+    await bamHoi(P, nut('dung'), true);
+    same(`${n} tắt số cũ trong báo cáo`, [await tin(P, 'dung'), (await docMan(P)).dung], [DA_TAT, choDung(false)]);
 }
 
-/** Không có công tắc "dùng trong báo cáo" trên màn; không lượt nào gọi tới nó. */
-async function kbKhongCongTac(P, n) {
-    const chu = await P.evaluate(() => [document.querySelector('#nl-body').textContent,
-        document.querySelectorAll('#nl-body [type="checkbox"], #nl-body [role="switch"]').length]);
-    check(`${n} không có công tắc / dòng nào về dùng trong báo cáo`, !/dùng trong báo cáo|báo cáo hiện tại|in_reports/i.test(chu[0])
-        && chu[1] === 0 && !P.goi.some(([m]) => m === 'set_in_reports'));
+/** Khung "Dùng trong báo cáo" nằm trọn trong khung nhìn? và điều khiển đang giữ con trỏ bàn phím. */
+const dungO = (P) => P.evaluate(() => {
+    const r = document.querySelector('#nl-dung').getBoundingClientRect();
+    return [r.top >= 50 && r.bottom <= innerHeight, document.activeElement?.dataset.lenh ?? null];
+});
+const KHONG_SO_CU = [['Cùng kỳ 0', 'Cả năm ngoái 0', 'Tăng trưởng —'], ''];   // hệ thống mới chưa có hoá đơn nào trước 05/2026
+/** Hai dòng đầu của thẻ đó khi các báo cáo dùng số cũ, mốc 04/2026. Hôm nay của máy chủ thử 27/10/2026: cùng kỳ = 05/2025 –
+ *  27/10/2025, cả năm ngoái = 05/2025 – 04/2026. */
+function choTongQuan() {
+    const ds = giaiMa(RAW), ban = (a, b) => cong(ds.filter((r) => r.thang >= a && r.thang <= b), 'sales');
+    return [`Cùng kỳ ≈ ${tien(ban('2025-05', '2025-09') + ban('2025-10', '2025-10') * 27 / 31)}`,
+        `Cả năm ngoái ${tien(ban('2025-05', '2026-04'))}`];
+}
+/** Tổng quan của NGƯỜI XEM, mở trang mới trên máy chủ kia (chỉ đọc được cái đã commit): các dòng của thẻ Doanh số bán ra, câu ghi nguồn. */
+async function tongQuanNguoiXem(nhan) {
+    const P = await mo(viewer, { hash: '#/tong-quan', truoc: (p) => p.route(/^https:\/\/cdn\.jsdelivr\.net\//, (r) => r.fulfill({
+        contentType: 'text/javascript', body: 'window.Chart = class { destroy() {} static register() {} }; '
+            + 'Chart.defaults = { font: {}, plugins: {}, set() {} };' })) });
+    await P.waitForSelector('#tq-summary .bc-stat');
+    const kq = await P.evaluate(() => {
+        const g = (e) => e.textContent.replace(/\s+/g, ' ').trim(), the = document.querySelector('#tq-summary .bc-stat');
+        return [[...the.querySelectorAll('.bc-stat-row')].map((r) => [...r.children].map(g).join(' ')), g(document.querySelector('#tq-so-cu'))];
+    });
+    await dong(P, `${nhan}, Tổng quan của người xem`);
+    return kq;
+}
+
+/** Khối "Dùng trong báo cáo": bật, tắt thật; Tổng quan của người xem đổi theo. Trước và sau kịch bản: đang tắt, mốc 04/2026. */
+async function kbDung(P, n) {
+    const o = nut('dung'), t0 = await soMan(P, `${n} đang tắt`);
+    const ds = giaiMa(RAW), ban = (a, b) => cong(ds.filter((r) => r.thang >= a && r.thang <= b), 'sales');
+    same(`${n} đang tắt: Tổng quan của người xem chưa có số cũ nào`, await tongQuanNguoiXem(`${n} đang tắt`), KHONG_SO_CU);
+
+    // Huỷ; máy chủ từ chối thật vì đang bận
+    P.goi.length = 0;
+    same(`${n} lời hỏi trước khi bật`, await bamHoi(P, o, false), choHoiDung(true, '04/2026'));
+    same(`${n} bấm Huỷ: không gửi, vẫn tắt`, [await tin(P, 'dung'), P.goi, await trangThai(P)],
+        ['tin: Chưa đổi gì — vẫn đang tắt.', [], t0]);
+    const nha = await giuKhoa();
+    await bamHoi(P, o, true);
+    same(`${n} bật lúc máy chủ đang bận: hiện lời máy chủ cạnh nút, vẫn tắt, nút mở lại`, [await tin(P, 'dung'), (await docMan(P)).dung],
+        [`loi: ${BAN}`, choDung(false)]);
+    nuot(P, `${n} máy chủ đang bận`, /\b417\b/);
+    await nha();
+    same(`${n} bị từ chối thì không đổi gì`, await trangThai(P), t0);
+
+    // Bấm đúp nút bật: một hộp hỏi, một lượt gửi (hộp thứ hai, nếu có, cũng được đồng ý → sẽ thấy hai lượt)
+    const g = await giu(P, `${LS}set_in_reports`);
+    P.goi.length = P.hop.length = 0;
+    P.dap.push(true, true);
+    await P.dblclick(o);
+    await g.den;
+    same(`${n} bấm đúp nút bật: hỏi một lần, gửi một lượt; đang chạy thì có tiến độ, mọi nút tắt`,
+        [P.hop.length, P.goi, squash(await P.textContent('#nl-tin-dung .nl-cho')), (await dieuKhien(P)).mo],
+        [1, [['set_in_reports', { on: '1' }]], 'Đang bật…', []]);
+    P.dap.length = 0;
+    await g.nha();
+    same(`${n} bật xong: nói rõ màn nào đã có số cũ, đọc lại trạng thái, con trỏ bàn phím về lại nút`,
+        [await tin(P, 'dung'), P.goi.map(([m]) => m), (await dungO(P))[1]], [DA_BAT, ['set_in_reports', 'get_status'], 'dung']);
+    same(`${n} bật chỉ đổi đúng ô ls_in_reports`, await soMan(P, `${n} đang bật`), { ...t0, in_reports: true });
+    await kiemBoCuc(P, `${n} đang bật`);
+    let [dongThe, ghi] = await tongQuanNguoiXem(`${n} đang bật`);
+    same(`${n} đang bật: Tổng quan của người xem có số cũ, kỳ dừng giữa tháng 10 là số ước tính, tăng trưởng đến hết tháng 9`,
+        [...dongThe.slice(0, 2), dongThe[2].slice(0, 20)], [...choTongQuan(), 'Tăng trưởng (hết T9)']);
+    check(`${n} đang bật: Tổng quan của người xem nói rõ tháng nào ước tính, số nào của hệ thống cũ`,
+        /tháng 10\/2025 được tính 27\/31 số cả tháng/.test(ghi) && /Cùng kỳ.*số hệ thống cũ/.test(ghi), ghi);
+
+    // Đang bật: lời hỏi và lời báo của các việc khác nêu cả các báo cáo
+    const manDung = MAN_CA_BAO_CAO;
+    await P.selectOption('#nl-moc-chon', '2026-03');
+    same(`${n} đang bật, đổi mốc: lời hỏi nói các báo cáo cũng tính lại`, (await bamHoi(P, nut('luu-moc'), true)).split('\n')[2],
+        `• ${manDung} tính lại: đến hết 03/2026 lấy số hệ thống cũ, từ 04/2026 lấy số hệ thống mới.`);
+    same(`${n} đang bật, đổi mốc xong`, await tin(P, 'moc'), `ok: Đã lưu: dùng số cũ đến hết 03/2026. ${manDung} đã tính theo mốc này.`);
+    [dongThe, ghi] = await tongQuanNguoiXem(`${n} đang bật, mốc 03/2026`);
+    same(`${n} đang bật: Tổng quan của người xem theo mốc mới, nói rõ tháng thiếu`,
+        [dongThe[1], /Thiếu số tháng 04\/2026/.test(ghi)], [`Cả năm ngoái ${tien(ban('2025-05', '2026-03'))}`, true]);
+    await P.selectOption('#nl-moc-chon', '2026-04');
+    await bamHoi(P, nut('luu-moc'), true);
+    await tin(P, 'moc');
+    const x = await kiemTra(P, 'ls.html');
+    same(`${n} đang bật, nạp lại: lời hỏi nói các báo cáo đổi theo file ngay`, await bamHoi(P, nut('nap'), true), choHoiNap(x, true));
+    const xong = await tin(P, 'nap'), t = await soMan(P, `${n} đang bật, nạp lại xong`);
+    same(`${n} đang bật, nạp lại xong: vẫn bật, không có nút nhắc bật`, [xong, t.in_reports, await P.$(nut('toi-dung'))],
+        [choNapXong(napXongTu(t)), true, null]);
+
+    // Tắt: Huỷ; mất phản hồi khi máy chủ đã tắt xong; máy chủ hỏng lúc bật
+    P.goi.length = 0;
+    same(`${n} lời hỏi trước khi tắt`, await bamHoi(P, o, false), choHoiDung(false));
+    same(`${n} bấm Huỷ: không gửi, vẫn bật`, [await tin(P, 'dung'), P.goi, (await trangThai(P)).in_reports],
+        ['tin: Chưa đổi gì — vẫn đang bật.', [], true]);
+    await P.route(glob(`${LS}set_in_reports`), async (r) => { await post(P, 'set_in_reports', { on: 0 }); await r.abort('connectionreset'); });
+    await bamHoi(P, o, true);
+    const DOC_LAI = 'Đã đọc lại trạng thái từ máy chủ: màn này đang hiện đúng cái đang có.';
+    same(`${n} tắt mà mất phản hồi: màn đọc lại, hiện đúng cái máy chủ đang có (đã tắt)`, [await tin(P, 'dung'), (await docMan(P)).dung],
+        [`loi: Mất kết nối tới máy chủ. ${DOC_LAI}`, choDung(false)]);
+    await P.unroute(glob(`${LS}set_in_reports`));
+    nuot(P, `${n} tắt mà mất phản hồi`, /ERR_CONNECTION_RESET/);
+    await P.route(glob(`${LS}set_in_reports`), (r) => r.fulfill(traLoi(500, 'Máy chủ hỏng thử')));
+    await bamHoi(P, o, true);
+    same(`${n} bật mà máy chủ hỏng: nói rõ, vẫn tắt`, [await tin(P, 'dung'), (await docMan(P)).dung, (await trangThai(P)).in_reports],
+        [`loi: Máy chủ hỏng thử. ${DOC_LAI}`, choDung(false), false]);
+    await P.unroute(glob(`${LS}set_in_reports`));
+    nuot(P, `${n} bật mà máy chủ hỏng`, /\b500\b/);
+
+    // Bật lại rồi tắt thật
+    await bamHoi(P, o, true);
+    same(`${n} bấm lại là được`, [await tin(P, 'dung'), (await trangThai(P)).in_reports], [DA_BAT, true]);
+    P.goi.length = 0;
+    await bamHoi(P, o, true);
+    same(`${n} tắt xong`, [await tin(P, 'dung'), P.goi], [DA_TAT, [['set_in_reports', { on: '0' }], ['get_status', {}]]]);
+    same(`${n} tắt xong: máy chủ đã tắt`, (await soMan(P, `${n} tắt xong`)).in_reports, false);
+    same(`${n} tắt xong: Tổng quan của người xem thôi có số cũ`, await tongQuanNguoiXem(`${n} tắt xong`), KHONG_SO_CU);
 }
 
 async function kbMoc(P, n) {
@@ -985,6 +1139,10 @@ async function kbNapLai(P, n) {
         [t.kinds.map((k) => k.old_group).includes('Hộp'), t.kinds.some((k) => k.overridden),
         t.cutover, t.cutover_by, t.match.customers.manual, t.match.items.manual, t.info.rows],
         [false, false, '2026-04', 'admin', 1, 0, 2817]);
+    P.goi.length = 0;
+    await nhay(P, nut('toi-dung'));
+    same(`${n} quản trị đã tắt, nạp lại: vẫn tắt; "Tới khung Dùng trong báo cáo" cuộn tới đúng khung, con trỏ bàn phím ở nút bật, `
+        + 'chưa bật gì', [t.in_reports, ...await dungO(P), P.goi], [false, true, 'dung', []]);
 
     // Nạp lại file đầy đủ, dạng .json có BOM + dòng trống ở đầu rồi dạng .html viết "const  RAW =": nhóm "Hộp" trở lại với loại
     // mặc định
@@ -1501,7 +1659,7 @@ async function kbDiVe(P, n) {
     await c.nha();
     const noi = squash(await (await P.waitForSelector('.bc-toast:has-text("Đã nạp xong")')).textContent());
     t = await trangThai(P);
-    const cho = choNapXong(napXongTu(t)).slice(4).replace(' Xem màn Lịch sử bán hàng', '');
+    const cho = choNapXong(napXongTu(t)).slice(4).split(' Xem màn Lịch sử bán hàng')[0];
     check(`${n} nạp xong lúc đang ở màn khác: báo nổi ở đó`, noi.includes(cho), noi);
     await doiHash(P, '#/nap-lich-su');
     await choMan(P, DU);
@@ -1550,27 +1708,25 @@ async function kbDongLe(P, n) {
 }
 
 async function kbXoa(P, n) {
-    const t = await trangThai(P), m = t.match, tay = m.customers.manual + m.items.manual;
-    const loai = t.kinds.filter((k) => k.overridden).length;
+    const t = await trangThai(P), m = t.match, cho = (bat) => choHoiXoa(t, bat);
     const co = soDong({ rows: t.info.rows, customers: m.customers.total, items: m.items.total });
-    const cho = ['Xoá toàn bộ số hệ thống cũ?', '', 'Sẽ mất, không khôi phục được:',
-        `• ${co}, ${khoang(t.months[0], t.months[t.months.length - 1])}`,
-        ...(tay ? [`• ${tay} liên kết sửa tay`] : []), `• Mốc dùng số cũ: đến hết ${my(t.cutover)}`,
-        ...(loai ? [`• ${loai} nhóm hàng đã đổi loại`] : []), '',
-        'Màn Lịch sử bán hàng sẽ trống cho tới khi nạp lại file.',
-        'Khách hàng, mã hàng, hoá đơn của hệ thống mới không bị đụng tới.'].join('\n');
     P.goi.length = 0;
     const hoi = await bamHoi(P, nut('xoa'), false);
-    same(`${n} lời hỏi trước khi xoá nêu đủ cái mất`, hoi, cho);
+    same(`${n} lời hỏi trước khi xoá nêu đủ cái mất`, hoi, cho(false));
     same(`${n} bấm Huỷ: không gửi, không mất gì`, [await tin(P, 'xoa'), P.goi, await trangThai(P)],
         ['tin: Chưa xoá gì — bạn đã bấm Huỷ.', [], t]);
-    await bamHoi(P, nut('xoa'), true);
+    await bamHoi(P, nut('dung'), true);
+    same(`${n} bật số cũ trong báo cáo trước khi xoá`, await tin(P, 'dung'), DA_BAT);
+    P.goi.length = 0;
+    same(`${n} đang bật: lời hỏi trước khi xoá nói thêm các báo cáo mất kỳ so sánh`, await bamHoi(P, nut('xoa'), true), cho(true));
     await choMan(P, TRONG);
     same(`${n} xoá xong: nói rõ đã xoá gì, màn về lúc chưa nạp`, [await tin(P, 'tt'), (await docMan(P)).tt.nhan, P.goi],
         [`ok: Đã xoá ${co} của hệ thống cũ. Màn Lịch sử bán hàng trống cho tới khi nạp lại file.`, 'Chưa có số',
             [['clear', {}], ['get_status', {}]]]);
-    same(`${n} máy chủ đã trống`, ((z) => [z.available, z.info, z.cutover, z.cutover_by, z.months, z.kinds])(await trangThai(P)),
-        [false, null, null, null, [], []]);
+    same(`${n} máy chủ đã trống, thôi dùng số cũ trong các báo cáo`,
+        ((z) => [z.available, z.in_reports, z.info, z.cutover, z.cutover_by, z.months, z.kinds])(await trangThai(P)),
+        [false, false, null, null, null, [], []]);
+    same(`${n} xoá xong: Tổng quan của người xem như khi chưa nạp`, await tongQuanNguoiXem(`${n} xoá xong`), KHONG_SO_CU);
     await kiemBoCuc(P, `${n} xoá xong`);
 }
 
@@ -1588,7 +1744,9 @@ async function kbHiemGap(n, t) {
         check(`${n} chưa migrate: chỉ nói phải chạy migrate, không có nút nào`,
             /Chưa chạy bench migrate/.test(await P.textContent('#nl-tt')) && !(await P.$('#nl-body button')));
     }, { ten: 'chưa migrate' }));
-    viec.push(voi((x) => ({ ...x, cutover: null, cutover_by: null, late: null }), async (P) => {
+    let datMoc = false;
+    const chuaMoc = { available: false, in_reports: false, cutover: null, cutover_by: null, late: null };
+    viec.push(voi((x) => (datMoc ? { ...x, in_reports: true } : { ...x, ...chuaMoc }), async (P) => {
         await choMan(P, DU);
         const m = await docMan(P);
         same(`${n} chưa có mốc: nói rõ số cũ chưa được dùng, ô chọn chưa có tháng nào`,
@@ -1601,10 +1759,75 @@ async function kbHiemGap(n, t) {
             ['loi: Chưa chọn tháng nào.', []]);
         await P.selectOption('#nl-moc-chon', '2025-12');
         const hoi = await bamHoi(P, nut('luu-moc'), false);
-        check(`${n} chưa có mốc: lời hỏi "Đặt mốc", nêu các tháng trống`, hoi.startsWith('Đặt mốc dùng số cũ: đến hết 12/2025?')
-            && hoi.includes('• TRỐNG tháng 01/2026 – 04/2026: '), hoi);
+        check(`${n} chưa có mốc: lời hỏi "Đặt mốc", nói mọi người xem thấy số cũ ở những màn nào từ đó, nêu các tháng trống`,
+            hoi.startsWith(`Đặt mốc dùng số cũ: đến hết 12/2025?\n\n• Màn Lịch sử bán hàng và ${BAO_CAO}: dùng số cũ đến hết 12/2025, `
+                + 'với mọi người xem; từ 01/2026 lấy số hệ thống mới.\n') && hoi.includes('• TRỐNG tháng 01/2026 – 04/2026: '), hoi);
         same(`${n} chưa có mốc, bấm Huỷ`, await tin(P, 'moc'), 'tin: Chưa lưu gì — vẫn chưa có mốc.');
+        await P.evaluate((s) => document.querySelector(s).click(), nut('dung'));
+        same(`${n} chưa có mốc: nút bật số cũ trong báo cáo chưa bấm được (cả sau khi một việc khác vừa xong), nói rõ vì sao`,
+            [m.dung, (await docMan(P)).dung, P.goi, P.hop.length], [choDung(false, false), choDung(false, false), [], 1]);
+        same(`${n} chưa có mốc: lời hỏi trước khi xoá không nói mất mốc, cũng không nói mất lựa chọn tắt (chưa ai chọn)`,
+            await bamHoi(P, nut('xoa'), false), choHoiXoa({ ...t, ...chuaMoc }, false));
+        // Nạp xong mà vẫn chưa có mốc: chỉ khung Mốc, chưa nói tới các báo cáo. Đặt mốc xong thì các báo cáo dùng số cũ luôn.
+        const xem = await kiemTra(P, 'ls.html');
+        await P.route(glob(`${LS}commit`), (r) => r.fulfill(tra({ ...xem.file, ...chuaMoc, linked: { customers: 19, items: 10 } })));
+        await bamHoi(P, nut('nap'), true);
+        same(`${n} nạp xong mà chưa có mốc: chỉ sang khung Mốc, không kèm nút nào`,
+            [await tin(P, 'nap'), await P.$('#nl-tin-nap button, #nl-tin-nap a')],
+            [`ok: Đã nạp xong: ${soDong(xem.file)}, ${khoang(xem.file.first, xem.file.last)}. Chưa có mốc: chọn ở khung Mốc dùng số cũ thì `
+                + 'số cũ mới được dùng. Đã khớp 19 khách, 10 mã hàng.', null]);
+        await P.route(glob(`${LS}set_cutover`), (r) => {
+            datMoc = true;
+            return r.fulfill(tra({ cutover: t.cutover, changed: true, cutover_by: 'admin' }));
+        });
+        await P.selectOption('#nl-moc-chon', t.cutover);
+        await bamHoi(P, nut('luu-moc'), true);
+        same(`${n} vừa đặt mốc: các báo cáo dùng số cũ luôn`, [await tin(P, 'moc'), (await docMan(P)).dung],
+            [`ok: Đã lưu: dùng số cũ đến hết ${my(t.cutover)}. ${MAN_CA_BAO_CAO} đã tính theo mốc này.`, choDung(true)]);
     }, { ten: 'chưa có mốc' }));
+    // Các báo cáo ĐANG dùng số cũ. File không có mốc dùng được: nói trước là các báo cáo thôi dùng. Lượt nạp mất phản hồi mà máy chủ
+    // đã ghi: câu kết quả lấy theo trạng thái vừa hỏi lại, tức các báo cáo có số cũ.
+    let daGhi = false;
+    viec.push(voi((x) => ({ ...x, in_reports: true,
+        ...(daGhi ? { info: { ...x.info, sha: sha('ls.html').slice(0, 16), at: '2026-10-27 10:59:00' } } : {}) }), async (P) => {
+        await choMan(P, DU);
+        const that = (await guiTep(P, 'preview', 'ls.html')).j.message;
+        const khongMoc = { ...that, late: null, overlap: [], cutover: { value: null, why: 'khong_co', by: null,
+            note: 'Không tìm được mốc phù hợp — nạp xong phải chọn mốc thì số cũ mới dùng được.' } };
+        await P.route(glob(`${LS}preview`), (r) => r.fulfill(tra(khongMoc)));
+        await chonFile(P, 'ls.html');
+        await nhay(P, nut('kiem-tra'));
+        await tin(P, 'nap');
+        same(`${n} đang dùng trong báo cáo, file không có mốc: lời hỏi nói các báo cáo thôi dùng số cũ`,
+            await bamHoi(P, nut('nap'), false), choHoiNap(khongMoc, true));
+        await P.unroute(glob(`${LS}preview`));
+        await kiemTra(P, 'ls.html');
+        await P.route(glob(`${LS}commit`), (r) => { daGhi = true; return r.abort('connectionreset'); });
+        const hoi = await bamHoi(P, nut('nap'), true);
+        check(`${n} đang dùng trong báo cáo, file có mốc: lời hỏi nói các báo cáo đổi theo file`,
+            hoi.includes('\n• Các báo cáo đang dùng số cũ sẽ đổi theo file này ngay.\n'), hoi);
+        await tuaToi(P, ['nap', 'ghi']);
+        same(`${n} đang dùng trong báo cáo, lượt nạp mất phản hồi: hỏi lại rồi nói các báo cáo có số cũ`, await tin(P, 'nap'),
+            choNapXong(napXongTu({ ...t, in_reports: true }), NGAT));
+        nuot(P, `${n} mất phản hồi khi đang dùng trong báo cáo`, /ERR_CONNECTION_RESET/);
+    }, { ten: 'đang dùng trong báo cáo', dongHo: true }));
+    // Lần nạp đầu xong nhưng không đọc lại được trạng thái: màn còn giữ trạng thái CŨ (chưa có mốc, các báo cáo chưa dùng số cũ),
+    // câu kết quả phải theo lời máy chủ vừa trả
+    viec.push((async () => {
+        let mat = false;
+        const P = await mo(admin, { truoc: (p) => p.route(glob(`${LS}get_status`), (r) => (mat ? r.abort('connectionreset')
+            : r.fulfill(tra({ ...JSON.parse(J(t)), ...chuaMoc })))) });
+        await choMan(P, DU);
+        const xem = await kiemTra(P, 'ls.html');
+        const kq = { ...xem.file, cutover: '2026-04', cutover_by: 'auto', in_reports: true, linked: { customers: 19, items: 10 } };
+        await P.route(glob(`${LS}commit`), (r) => { mat = true; return r.fulfill(tra(kq)); });
+        await bamHoi(P, nut('nap'), true);
+        same(`${n} nạp xong mà không đọc lại được trạng thái: nói đúng là các báo cáo có số cũ, kèm lời nhắc số khác có thể đã cũ`,
+            await tin(P, 'nap'), choNapXong(kq).replace(' Xem màn Lịch sử bán hàng.',
+                ' Chưa đọc lại được trạng thái: các số khác trên màn có thể là số trước khi nạp. Xem màn Lịch sử bán hàng.'));
+        nuot(P, `${n} không đọc lại được sau khi nạp`, /ERR_CONNECTION_RESET/);
+        await dong(P, `${n} không đọc lại được sau khi nạp`);
+    })());
     // Một hoá đơn lùi ngày của hệ thống mới rơi vào giữa kỳ số cũ: trùng đúng một tháng, lùi mốc là mất số cũ của hai năm sau nó
     const LUI_NGAY = 'Xem lại hoá đơn của các tháng đó trên hệ thống mới: có thể là hoá đơn lùi ngày.';
     viec.push(voi((x) => ({ ...x, overlap: [{ month: '2024-03', live_sales: 5000000 }] }), async (P) => {
@@ -1763,6 +1986,23 @@ async function kbDienThoai() {
     same(`${n} nạp xong`, [await tin(P, 'nap'), t.cutover_by], [choNapXong(napXongTu(t)), 'auto']);
     soDocLap(`${n} nạp xong`, t, le);
     await kiemBoCuc(P, `${n} nạp xong`);
+    same(`${n} nạp lại sau khi xoá: các báo cáo dùng số cũ luôn, không còn nút nhắc bật`,
+        [t.in_reports, (await docMan(P)).dung, await P.$(nut('toi-dung'))], [true, choDung(true), null]);
+    await bamHoi(P, nut('dung'), true);
+    same(`${n} tắt số cũ trong báo cáo`, [await tin(P, 'dung'), (await docMan(P)).dung], [DA_TAT, choDung(false)]);
+    const y = await kiemTra(P, 'ls_le.json');
+    same(`${n} đang tắt, nạp lại: lời hỏi không nói gì tới các báo cáo`, await bamHoi(P, nut('nap'), true), choHoiNap(y));
+    const xong = await tin(P, 'nap');
+    t = await soMan(P, `${n} đang tắt, nạp lại xong`);
+    same(`${n} đang tắt, nạp lại xong: vẫn tắt, có nút nhắc bật`, [xong, t.in_reports], [choNapXong(napXongTu(t)), false]);
+    await kiemBoCuc(P, `${n} đang tắt, nạp lại xong`);
+    await nhay(P, nut('toi-dung'));
+    same(`${n} "Tới khung Dùng trong báo cáo" cuộn tới đúng khung`, await dungO(P), [true, 'dung']);
+    await bamHoi(P, nut('dung'), true);
+    same(`${n} bật số cũ trong báo cáo`, [await tin(P, 'dung'), (await docMan(P)).dung], [DA_BAT, choDung(true)]);
+    await kiemBoCuc(P, `${n} đang bật`);
+    await bamHoi(P, nut('dung'), true);
+    same(`${n} tắt lại`, [await tin(P, 'dung'), (await docMan(P)).dung], [DA_TAT, choDung(false)]);
     await soChuaKhop(P, n, t);
     await nhay(P, nut('toi-nap'));
     check(`${n} "Nạp file mới" cuộn tới khung nạp file`,
@@ -1838,13 +2078,12 @@ try {
     await kbNguoiXem();
     const n = '[quản trị]', P = await mo(admin);
     await kbTuChoi(P, n);
-    await kbKhongCongTac(P, `${n} chưa nạp:`);
     await kbMangLucTrong('[mạng, chưa nạp gì]');
     await kbNap(P, n);
     await kbMoc(P, n);
     await kbLoai(P, n);
     await kbKhop(P, n);
-    await kbKhongCongTac(P, `${n} đã nạp:`);
+    await kbDung(P, '[dùng trong báo cáo]');
     await kbNapLai(P, n);
     await kbNguoiKhacDoi(P, n);
     await kbMang('[mạng]');

@@ -15,6 +15,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_days, add_months, cint, flt, get_first_day, getdate, now_datetime
 
+from bc.api import _ls_kd
 from bc.api._common import (
 	CHANNEL_LABELS,
 	OPENING_FILTER,
@@ -161,11 +162,12 @@ def _sales_breakdown(day) -> dict:
 	}
 
 
-def _fy_sales() -> dict:
-	"""Luỹ kế năm tài chính đến hôm nay vs cùng kỳ năm trước (card Phòng Chủ tịch)."""
+def _fy_sales(c: dict | None = None, refresh=0) -> dict:
+	"""Luỹ kế năm tài chính đến hôm nay vs cùng kỳ năm trước (card Phòng Chủ tịch); c = _ls_kd.dung(): cộng số cũ."""
 	fy = fy_range()
 	cur, prev = _sales_between(fy["fy_start"], fy["to_date"]), _sales_between(fy["sp_start"], fy["sp_end"])
-	return {"sales": cur, "prev": prev, "growth": growth(cur, prev), "label": fy_label(fy)}
+	ra = {"sales": cur, "prev": prev, "growth": growth(cur, prev), "label": fy_label(fy)}
+	return _ls_kd.luy_ke(c, fy, ra, refresh) if c else ra
 
 
 def _warehouses() -> list:
@@ -234,9 +236,11 @@ def _feed(day, wh, limit=14) -> list:
 
 
 @frappe.whitelist()
-def get_snapshot(refresh=0):
-	"""Ảnh chụp vận hành hôm nay (xem docstring module)."""
+def get_snapshot(refresh=0, hist=0):
+	"""Ảnh chụp vận hành hôm nay (xem docstring module). hist=1: luỹ kế năm tài chính (khoá fy) và cùng kỳ của nó cộng
+	số hệ thống cũ khi "Dùng trong báo cáo" đang bật (_ls_kd.luy_ke); mọi khối khác như cũ."""
 	_guard("thoi-gian-thuc")
+	c = _ls_kd.dung(hist)
 	now = now_datetime()
 	today = getdate(now)
 	minute = now.strftime("%H:%M")
@@ -282,7 +286,7 @@ def get_snapshot(refresh=0):
 			"sales": {**sales, "net": sales["sales"] - sales["returns"],
 				"yesterday_same_time": sales_y["sales"], "growth": growth(sales["sales"], sales_y["sales"]),
 				"orders_yesterday": sales_y["orders"], **_sales_breakdown(today)},
-			"fy": _fy_sales(),
+			"fy": _fy_sales(c, refresh),
 			"mtd": {"sales": mtd, "prev": mtd_prev, "growth": growth(mtd, mtd_prev),
 				"from": iso(mtd_start), "prev_from": iso(prev_start), "prev_to": iso(prev_end)},
 			"production": {"cartons": prod_cartons, "boxes": sum(flt(r.boxes) for r in prod_rows),
@@ -299,4 +303,5 @@ def get_snapshot(refresh=0):
 		}
 
 	# Key theo phút + TTL 30s: mọi người xem dùng chung 1 lần tính, số luôn tươi.
-	return cached(cache_key("live.get_snapshot", {"m": f"{iso(today)} {minute}"}), build, ttl=LIVE_TTL, refresh=refresh)
+	p = {"m": f"{iso(today)} {minute}"}
+	return cached(cache_key("live.get_snapshot", _ls_kd.khoa(c, **p) if c else p), build, ttl=LIVE_TTL, refresh=refresh)

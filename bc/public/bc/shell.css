@@ -181,6 +181,9 @@
 .bc-stat-rows { margin-top: .4rem; display: flex; flex-direction: column; gap: 2px; }
 .bc-stat-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 .4rem; font-size: .8rem; color: var(--bc-text-2); }
 .bc-stat-row b { color: var(--bc-text); font-weight: 700; white-space: nowrap; }
+.bc-stat-row b.bc-up { color: #059669; }
+.bc-stat-row b.bc-down { color: #dc2626; }
+.bc-stat-row b.bc-muted { color: var(--bc-text-3); }
 @media (min-width: 900px) { .bc-stat { padding: 1.1rem; } }
 
 /* KPI mini */
@@ -774,7 +777,10 @@ a.sh-now-tile:hover { box-shadow: var(--bc-shadow-md); }
 .ng-filter { margin-bottom: .6rem; }
 .ng-filter label { flex: 1 1 8rem; max-width: 14rem; min-width: 0; }
 .ng-ctx { font-size: .8rem; color: var(--bc-text-2); margin-bottom: .75rem; }
-.ng-ctx b { color: var(--bc-text); }
+.ng-ctx b, .ng-so-cu b { color: var(--bc-text); }
+.ng-so-cu { font-size: .82rem; line-height: 1.5; color: var(--bc-text-2); border-left: 4px solid var(--bc-accent-2); background: var(--bc-surface-2);
+    border-radius: var(--bc-radius-sm); padding: .55rem .8rem; margin-bottom: .75rem; }
+#ng-so-cu :is(b, .bc-up, .bc-down) { white-space: nowrap; }   /* máy hẹp: không tách số khỏi đơn vị, mũi tên khỏi phần trăm */
 .ng-best { font-size: .86rem; color: var(--bc-text-2); margin: .75rem 0 .9rem; }
 .ng-best b { color: var(--bc-text); }
 .ng-card { scroll-margin-top: calc(var(--bc-header-h) + 10px); }
@@ -1071,6 +1077,12 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .ls-heat th { font-size: .66rem; }
 }
 @media (max-width: 380px) { #ls-table .bc-table td:first-child { min-width: 6.4rem; } }   /* máy 360px: tên thu hẹp, Δ % còn trong khung */
+
+/* ── Số hệ thống cũ trong các báo cáo ── */
+.cu-nho { font-size: .7rem; font-weight: 500; }   /* chú thích dưới tên khách / mã hàng, dưới số tăng trưởng */
+.cu-tang { text-align: center; }
+:is(#tet-growth, #tet-npp, #tet-mt) .bc-row-total td:first-child { white-space: normal; }   /* "Tổng (4 + 3 chưa khớp)": máy hẹp xuống dòng */
+#tq-summary .bc-stat-row b, #tq-channels .bc-stat-row b { margin-left: auto; }   /* thẻ hẹp: số xuống dòng vẫn nằm bên phải */
 
 /* ── Nạp số hệ thống cũ (nl-) ── */
 #nl-body > .bc-card, #nl-body > .bc-alert { margin-top: .9rem; }

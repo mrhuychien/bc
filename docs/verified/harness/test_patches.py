@@ -6,14 +6,18 @@
 2. v0_3.tet_2030: chỉ đổi dòng 2030 còn mang đúng ngày seed cũ (03/02) sang 02/02; năm khác, dòng quản trị đã tự sửa,
    dòng của bảng con / doc khác không đụng; không thêm dòng; chạy lại không đổi gì; bỏ cache doc BC Settings và mọi
    cache bc:* (cache khác giữ nguyên).
+3. v0_3.so_cu_trong_bao_cao: site đã nạp số hệ thống cũ từ bản bc-p12-r1 (công tắc "Dùng trong báo cáo" còn 0 hay chưa
+   từng ghi) → bật, một dòng Version, xoá cache; đang bật, chưa nạp, nạp mà không có mốc, chưa có bảng / field → không
+   đụng gì, không ném lỗi.
 (Bảng SEED_TET_DATES đúng âm lịch Việt Nam từng năm: lunar_check.mjs.)
 """
 import configparser
 import datetime
 import importlib
+import json
 import os
 
-from seed import Check, bc_settings, insert, reset
+from seed import Check, bc_settings, drop_doctype, insert, reset, single
 from paths import BC_ROOT
 
 import frappe  # noqa: E402  (fake)
@@ -54,8 +58,9 @@ if __name__ == "__main__":
 		except Exception as e:  # noqa: BLE001
 			loi.append((dotted, f"{type(e).__name__}: {e}"))
 	c(f"mọi patch ({len(tat_ca)}) import được và có execute()", tat_ca and not loi, loi)
-	c("tet_2030 ở [post_model_sync], đúng một lần", list(p["post_model_sync"]).count("bc.patches.v0_3.tet_2030") == 1
-		and tat_ca.count("bc.patches.v0_3.tet_2030") == 1, tat_ca)
+	for ten in ("bc.patches.v0_3.tet_2030", "bc.patches.v0_3.so_cu_trong_bao_cao"):
+		c(f"{ten} ở [post_model_sync], đúng một lần", list(p["post_model_sync"]).count(ten) == 1 and tat_ca.count(ten) == 1,
+			tat_ca)
 	from bc import install
 	from bc.patches.v0_3 import tet_2030
 	c("đích của patch = install.SEED_TET_DATES[2030]; giá trị cũ là 03/02/2030",
@@ -97,4 +102,51 @@ if __name__ == "__main__":
 	tet_2030.execute()
 	c("không có dòng 2030 → patch không thêm (after_migrate tự thêm năm còn thiếu theo SEED_TET_DATES)",
 		rows() == truoc and 2030 not in tet_settings(), rows())
+
+	print("\n4. so_cu_trong_bao_cao: đã nạp số hệ thống cũ từ bản chưa báo cáo nào dùng số đó → bật \"Dùng trong báo cáo\"")
+	import ls_seed as S
+	from bc.api import _ls
+	from bc.patches.v0_3 import so_cu_trong_bao_cao as so_cu
+	O_LS = ("ls_cutover", "ls_in_reports", "ls_kind_map", "ls_info")
+
+	def cai_dat() -> dict:
+		return {r[0]: r[1] for r in frappe.db.sql("SELECT field, value FROM `tabSingles` WHERE doctype = 'BC Settings'")}
+
+	def ban_ghi() -> list:
+		return [json.loads(r[0])["changed"] for r in frappe.db.sql("SELECT data FROM `tabVersion` ORDER BY name")]
+
+	def bo_o(*o) -> None:
+		"""Ô chưa từng ghi: tabSingles không có dòng nào của ô đó."""
+		frappe.db.sql("DELETE FROM `tabSingles` WHERE doctype = 'BC Settings' AND field IN %s", (o,))
+
+	def chay(nhan, bat):
+		"""Chạy patch: bat = True → chỉ ls_in_reports đổi thành 1, thêm đúng một dòng Version, cache bc:* bị xoá; False →
+		cài đặt, Version, cache y nguyên."""
+		frappe.cache().set_value("bc:kd.get_summary:x", {"rows": []}); frappe.cache().set_value("khac:y", 1)
+		truoc, v = cai_dat(), ban_ghi()
+		so_cu.execute()
+		sau, them_v = cai_dat(), ban_ghi()[len(v):]
+		con = "bc:kd.get_summary:x" in frappe.cache().store
+		mong = ({**truoc, "ls_in_reports": "1"}, [[["ls_in_reports", 0, 1]]], False) if bat else (truoc, [], True)
+		c(nhan, (sau, them_v, con) == mong and "khac:y" in frappe.cache().store and (_ls.in_reports() or not bat),
+			({k: sau.get(k) for k in O_LS}, them_v, con))
+
+	S.world(publish=False)
+	c("(chuẩn bị) đã nạp, mốc 04/2026, công tắc 0 — như site chạy bc-p12-r1", _ls.available() and not _ls.in_reports()
+		and cai_dat()["ls_in_reports"] == "0", {k: cai_dat().get(k) for k in O_LS})
+	chay("công tắc 0 → bật, một dòng Version, xoá cache bc", True)
+	chay("… chạy lại: đang bật, không đụng gì", False)
+	bo_o("ls_in_reports")
+	chay("công tắc chưa từng ghi → bật", True)
+	for v in ("", None, "2026-13"):
+		single("BC Settings", ls_in_reports=0, ls_cutover=v)
+		chay(f"đã nạp mà mốc {v!r} → không bật (có mốc đúng lần đầu thì tự bật)", False)
+	single("BC Settings", ls_in_reports=0, ls_cutover="2026-04")
+	frappe.db.sql(f"DELETE FROM `tab{_ls.FACT}`")
+	chay("bảng số cũ rỗng dù còn mốc → không bật", False)
+	bo_o(*O_LS)
+	chay("chưa nạp lần nào (chưa ô nào được ghi) → không đụng gì", False)
+	for bang in (_ls.FACT, _ls.CUSTOMERS, _ls.ITEMS):
+		drop_doctype(bang)
+	chay("chưa có ba bảng số cũ → không ném lỗi, không đụng gì", False)
 	c.done()

@@ -17,8 +17,9 @@ done
 echo "═══ test_kd_ngay.py"; out=$(BC_TEST_DB=bc_test_kd_ngay python3 -B test_kd_ngay.py 2>&1); rc=$?
 echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Lịch sử bán hàng: bộ giả tự soát (tệp tải lên, giao dịch thật), bộ đọc file cũ, quyền ba DocType, nạp số cũ, lõi đọc số, API,
-# che tên khách cũ với Trợ lý AI — mỗi bộ một DB riêng (kèm …_tx, …_big), file thử tự sinh, không ra mạng
-for t in harness_ls ls_doc ls_tinh ls_nap ls ls_bc ls_ai; do
+# che tên khách cũ với Trợ lý AI, số cũ làm kỳ so sánh trong báo cáo khác — mỗi bộ một DB riêng (kèm …_tx, …_big), file thử tự
+# sinh, không ra mạng
+for t in harness_ls ls_doc ls_tinh ls_nap ls ls_bc ls_ai ls_kd; do
 	echo "═══ test_$t.py"; out=$(BC_TEST_DB=bc_test_$t python3 -B "test_$t.py" 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 done
@@ -100,9 +101,10 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "═══ ui_hd.mjs"; out=$(node ui_hd.mjs http://127.0.0.1:8187 http://127.0.0.1:8186 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'server.py 818[67]' || true
-	# Lịch sử bán hàng: #/lich-su (cổng 8170 / 8171) rồi trang quản trị "Nạp số hệ thống cũ" #/nap-lich-su (8172 / 8173). Hai bộ
-	# tự seed, tự mở và tự dừng máy chủ của mình ("hôm nay" là của tiến trình máy chủ) — ở đây chỉ gọi
-	for u in ls ls_nap; do
+	# Lịch sử bán hàng: #/lich-su (cổng 8170 / 8171), trang quản trị "Nạp số hệ thống cũ" #/nap-lich-su (8172 / 8173), rồi số cũ
+	# trong năm báo cáo khác (8174 – 8177). Ba bộ tự seed, tự mở và tự dừng máy chủ của mình ("hôm nay" là của tiến trình máy chủ)
+	# — ở đây chỉ gọi
+	for u in ls ls_nap ls_kd; do
 		echo "═══ ui_$u.mjs"; out=$(BC_TEST_DB=bc_test_${u}_ui node "ui_$u.mjs" 2>&1); rc=$?
 		echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	done

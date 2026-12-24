@@ -11,6 +11,7 @@ import { fill } from '../lib/dom.js';
 import { escapeHtml, fmtDate, fmtMoney, fmtNum, growthClass, growthText } from '../lib/format.js';
 // Namespace (không import theo tên): tab mở trước deploy giữ format.js cũ chưa có export này.
 import * as fmt from '../lib/format.js';
+import { cauUoc, khongSo, laUoc } from '../lib/so-cu.js';
 import { solarToLunar } from '../lib/lunar.js';
 import { loadChartLib, chartRegistry } from '../lib/chart.js';
 import { skeleton } from '../components/skeleton.js';
@@ -262,16 +263,22 @@ const ZONE_BUILDERS = {
         ],
         note: `Cùng kỳ = ${fmtDate(d.mtd.prev_from)} → ${fmtDate(d.mtd.prev_to)} (cùng số ngày đã trôi).`,
     }),
-    chairman: (d) => ({
-        title: 'Luỹ kế năm tài chính', headline: fmtMoney(d.fy.sales), level: 'ok', pin: false, scope: 'Năm tài chính',
-        tiles: [
-            { label: 'Luỹ kế năm TC', value: fmtMoney(d.fy.sales) },
-            { label: 'So cùng kỳ năm trước', value: growthText(d.fy.growth), tone: toneOf(d.fy.growth), sub: `Năm trước ${fmtMoney(d.fy.prev)}` },
-            { label: 'Luỹ kế tháng', value: fmtMoney(d.mtd.sales) },
-            { label: 'Giá trị tồn thành phẩm', value: fmtMoney(d.stock.value) },
-        ],
-        note: `Năm tài chính ${d.fy.label}.`,
-    }),
+    // d.fy có history / closed như meta của các báo cáo khác khi cộng số hệ thống cũ. Khung trên sơ đồ chỉ hiện chữ thường, không HTML.
+    chairman: (d) => {
+        const f = d.fy, ky = ['current', 'same_period'], doi = khongSo(f, ...ky), g = doi ? f.closed?.growth : f.growth;
+        const tien = (v, k) => `${v && laUoc(f, k) ? '≈ ' : ''}${fmtMoney(v)}`;
+        return {
+            title: 'Luỹ kế năm tài chính', headline: tien(f.sales, 'current'), level: 'ok', pin: false, scope: 'Năm tài chính',
+            tiles: [
+                { label: 'Luỹ kế năm TC', value: tien(f.sales, 'current') },
+                { label: `So cùng kỳ năm trước${doi && f.closed ? ` (${f.closed.label})` : ''}`, value: growthText(g), tone: toneOf(g),
+                    sub: `Năm trước ${tien(f.prev, 'same_period')}` },
+                { label: 'Luỹ kế tháng', value: fmtMoney(d.mtd.sales) },
+                { label: 'Giá trị tồn thành phẩm', value: fmtMoney(d.stock.value) },
+            ],
+            note: `Năm tài chính ${f.label}. ${cauUoc(f, ky).replace(/<\/?b>/g, '')}`.trim(),
+        };
+    },
     meeting: (d) => ({
         title: 'Toàn cảnh hôm nay', level: 'ok', pin: false, scope: 'Toàn cảnh hôm nay',
         tiles: [
@@ -511,7 +518,7 @@ async function load(isCurrent) {
     const dot = document.getElementById('lv-dot');
     dot?.classList.add('bc-lv-busy');
     try {
-        const d = await call('bc.api.live.get_snapshot');
+        const d = await call('bc.api.live.get_snapshot', { hist: 1 });
         if (!isCurrent()) return;
         const first = !last;
         last = d;

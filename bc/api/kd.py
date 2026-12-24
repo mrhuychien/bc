@@ -8,6 +8,10 @@ channel_totals, cum, customers}. Mốc thời gian do fy_range() tính ở Pytho
 so tháng trước cùng số ngày). Doanh số loại opening; trả hàng = hoá đơn is_return=1
 (giá trị âm trên ERPNext → đổi dấu thành số dương ở cột `returns`).
 
+hist=1 (get_summary, get_channels, get_monthly, get_top_products): xin ghép số hệ thống cũ — chỉ có tác dụng khi đã nạp
+số cũ và "Dùng trong báo cáo" ở màn Nạp số hệ thống cũ đang bật; phần ghép và các khoá thêm nằm ở bc.api._ls_kd. Không
+thì mọi method chạy đúng câu truy vấn, khoá cache và payload như trước khi có số cũ.
+
 [VERIFY port] SQL dưới đây dựng theo mô tả cột của 15 report (SPEC bảng 3) vì phiên
 build không truy cập được site. Trước khi nghiệm thu chạy:
   bench --site <site> execute bc.scripts.dump_report_sql.run      # lưu SQL gốc → docs/report-sql/
@@ -19,6 +23,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, getdate
 
+from bc.api import _ls_kd
 from bc.api._common import (
 	CHANNEL_LABELS,
 	OPENING_FILTER,
@@ -93,7 +98,7 @@ def _fy_meta(fy) -> dict:
 
 
 @frappe.whitelist()
-def get_summary(refresh=0):
+def get_summary(refresh=0, hist=0):
 	"""4 thẻ tổng quan: doanh số / trả về / thực bán / tỷ lệ trả × 3 kỳ.
 
 	rows: [{period: current|same_period|last_year, sales, returns, net, return_rate}]
@@ -111,11 +116,14 @@ def get_summary(refresh=0):
 		return {"rows": rows, "meta": {"fy": _fy_meta(fy),
 			"growth": {k: growth(cur[k], sp[k]) for k in ("sales", "returns", "net")}}}
 
+	c = _ls_kd.dung(hist)
+	if c:
+		return run_cached("kd.get_summary", _ls_kd.khoa(c), lambda: _ls_kd.tong_quan(c, build), refresh)
 	return run_cached("kd.get_summary", {}, build, refresh)
 
 
 @frappe.whitelist()
-def get_channels(refresh=0):
+def get_channels(refresh=0, hist=0):
 	"""Doanh số theo kênh (NPP/MT/Du lịch/Khác) × 3 kỳ.
 
 	rows: [{period, channel, channel_key, sales, returns, net, return_rate}]
@@ -134,6 +142,9 @@ def get_channels(refresh=0):
 			for p in PERIODS for k in CHANNEL_LABELS]
 		return {"rows": rows, "meta": {"fy": _fy_meta(fy)}}
 
+	c = _ls_kd.dung(hist)
+	if c:
+		return run_cached("kd.get_channels", _ls_kd.khoa(c), lambda: _ls_kd.kenh(c, build), refresh)
 	return run_cached("kd.get_channels", {}, build, refresh)
 
 
@@ -495,7 +506,7 @@ def get_top_customers(limit=8, refresh=0):
 
 
 @frappe.whitelist()
-def get_monthly(refresh=0):
+def get_monthly(refresh=0, hist=0):
 	"""Doanh số 12 tháng năm TC (T{fy_start_month} → …): năm nay và năm trước.
 
 	rows: [{period: current|last_year, month (1-12), fy_month (1-12, tháng đầu năm TC = 1),
@@ -531,6 +542,9 @@ def get_monthly(refresh=0):
 					"sales": flt(r.sales) if r else 0.0, "returns": flt(r.returns) if r else 0.0})
 		return {"rows": out, "meta": {"fy": _fy_meta(fy)}}
 
+	c = _ls_kd.dung(hist)
+	if c:
+		return run_cached("kd.get_monthly", _ls_kd.khoa(c), lambda: _ls_kd.thang(c, build), refresh)
 	return run_cached("kd.get_monthly", {}, build, refresh)
 
 
@@ -588,7 +602,7 @@ def get_provinces(refresh=0):
 
 
 @frappe.whitelist()
-def get_top_products(group="all", refresh=0):
+def get_top_products(group="all", refresh=0, hist=0):
 	"""Top sản phẩm theo số hộp (đơn vị kho, đã trừ trả) — lọc theo item_group.
 
 	group: all | tet | traditional. tet dùng mùa Tết (season_start → asof, so cùng kỳ
@@ -598,6 +612,7 @@ def get_top_products(group="all", refresh=0):
 	_guard("san-pham")
 	if group not in ("all", "tet", "traditional"):
 		frappe.throw("Nhóm không hợp lệ")
+	c = _ls_kd.dung(hist)
 
 	def build():
 		params: dict = {}
@@ -616,6 +631,9 @@ def get_top_products(group="all", refresh=0):
 			if group == "traditional":
 				params["grp"] = traditional_group()
 				group_sql = "AND sii.item_group = %(grp)s"
+		ghep = _ls_kd.san_pham(c, group, params, meta) if c else None
+		if ghep:
+			return ghep
 		rows = frappe.db.sql(
 			# stock_qty của dòng trả hàng là số âm → SUM ra số hộp thực bán.
 			f"""
@@ -642,4 +660,4 @@ def get_top_products(group="all", refresh=0):
 			"item_group": r.item_group, "qty": flt(r.qty), "qty_sp": flt(r.qty_sp),
 			"growth_pct": growth(r.qty, r.qty_sp)} for r in rows], "meta": meta}
 
-	return run_cached("kd.get_top_products", {"group": group}, build, refresh)
+	return run_cached("kd.get_top_products", _ls_kd.khoa(c, group=group) if c else {"group": group}, build, refresh)

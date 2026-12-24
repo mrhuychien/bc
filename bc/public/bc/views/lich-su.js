@@ -433,9 +433,9 @@ function seasonTableHtml(ov) {
             { key: 'sales', label: 'Cả mùa', render: (s) => `<b>${money(s.sales)}</b>${sub(...seasonMarks(ov, s))}` },
             { key: 'returns', label: 'Trả về', render: (s) => money(s.returns)
                 + sub(open(s) ? toDay : '', holes(s).length ? `thiếu ${tMonths(holes(s))}` : '') },
-            // Mùa đang chạy (hàng trả về sau Tết), mùa thiếu tháng, tổng trả về thiếu tháng: tỷ lệ chưa có nghĩa.
-            { key: 'return_rate', label: 'Tỷ lệ trả', render: (s) => (s.complete && has(s.return_rate) && !holes(s).length
-                ? fmtPct(s.return_rate) + sub(open(s) ? toDay : '') : dash) },
+            // Mùa đang chạy (hàng trả về sau Tết), mùa thiếu tháng: tỷ lệ chưa có nghĩa; tổng trả về thiếu tháng: null.
+            { key: 'return_rate', label: 'Tỷ lệ trả',
+                render: (s) => (s.complete && has(s.return_rate) ? fmtPct(s.return_rate) + sub(open(s) ? toDay : '') : dash) },
             { key: 'growth_pct', label: 'Tăng trưởng\n(cả mùa)', render: (s) => grow(s.growth_pct) },
         ]),
     });

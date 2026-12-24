@@ -222,13 +222,13 @@ def commit(sha256, cutover=None, state=None):
 	tháng có số trong file, từ tháng hệ thống cũ bắt đầu bán đều trở đi (ghi cutover_by = admin); bỏ trống → như preview()
 	báo: giữ mốc quản trị đã đặt nếu file mới có tháng đó, không thì mốc gợi ý (cutover_by = auto), không có gợi ý → để
 	trống. Loại hàng đặt tay (ls_kind_map) của nhóm hàng cũ không còn trong file mới bị bỏ (ghi Version). Từ chối khi
-	site_config có "logging": 2.
+	site_config có "logging": 2. Số cũ có mốc lần đầu thì các báo cáo dùng luôn (_bat_lan_dau).
 	state: dấu vết trạng thái preview() trả (_dau_vet) — từ lần kiểm đó số cũ, mốc, loại hàng hay liên kết đã đổi (lượt
 	nạp / chỉnh khác xong trước, cả khi xong trong lúc request này chờ khoá) thì điều người dùng vừa đồng ý không còn đúng
 	→ từ chối, không ghi gì. Bỏ trống (gọi từ script) → không so.
 
 	{ok, sha256, rows, customers, items, months, first, last, cutover, cutover_why, cutover_by, suggested,
-	 linked: {customers, items}, manual: {customers, items}, at}"""
+	 linked: {customers, items}, manual: {customers, items}, in_reports, at}"""
 	_admin_guard()
 	return _an_toan(_nap_yeu_cau, sha256, cutover, state)
 
@@ -257,7 +257,8 @@ def get_status(refresh=0):
 @frappe.whitelist(methods=["POST"])
 def set_cutover(cutover):
 	"""Đổi mốc dùng số cũ — phải là một tháng đã nạp, từ tháng hệ thống cũ bắt đầu bán đều trở đi; mốc thành mốc quản trị
-	đặt (ls_info.cutover_by = admin: nạp lại file vẫn có tháng đó thì giữ). {cutover, changed, cutover_by}"""
+	đặt (ls_info.cutover_by = admin: nạp lại file vẫn có tháng đó thì giữ). Mốc đầu tiên thì các báo cáo dùng số cũ luôn
+	(_bat_lan_dau). {cutover, changed, cutover_by}"""
 	_admin_guard()
 	return _an_toan(_dat_moc, cutover)
 
@@ -467,9 +468,9 @@ def _nap(cu: dict, f: dict, sha: str, cutover=None) -> dict:
 	trống, tự khớp kể cả khi khách / mã đã đổi tên; còn lại tự khớp §4.1 — _ls_khop.chot_khach / chot_hang) và tỉnh →
 	DELETE ba bảng → INSERT từng mẻ 500 dòng → đọc lại (đọc khoá) COUNT / SUM so với file (lệch → huỷ) → ls_cutover và
 	ls_kind_map (bỏ nhóm hàng cũ không còn trong file) + MỘT Version khi đổi → ls_info → xoá cache ngay và sau commit.
-	ls_in_reports giữ nguyên (lần nạp đầu chưa vào báo cáo). Liên kết và tỉnh được tính TRƯỚC khi ghi nên mỗi dòng chỉ
-	một lệnh INSERT, không UPDATE lại. Các tháng trước tháng bắt đầu bán đều vẫn được nạp (đối chiếu với file), chỉ không
-	được dùng, không được làm mốc."""
+	ls_in_reports: bật khi số cũ có mốc lần đầu (_bat_lan_dau), còn lại giữ nguyên. Liên kết và tỉnh được tính TRƯỚC khi
+	ghi nên mỗi dòng chỉ một lệnh INSERT, không UPDATE lại. Các tháng trước tháng bắt đầu bán đều vẫn được nạp (đối
+	chiếu với file), chỉ không được dùng, không được làm mốc."""
 	thang, tu = _thang_co_dong(f), _dau_deu(f)
 	dung = [t for t in thang if t >= tu]
 	chon = _moc_chon(cutover, thang, tu)
@@ -512,6 +513,8 @@ def _nap(cu: dict, f: dict, sha: str, cutover=None) -> dict:
 	if moc_moi != moc_cu:
 		frappe.db.set_single_value(DT, "ls_cutover", moc_moi)
 		doi.append(["ls_cutover", moc_cu, moc_moi])
+	bat = _bat_lan_dau(cu, moc)
+	doi += bat
 	# Loại hàng đặt tay cho nhóm hàng cũ không còn trong file mới: bỏ (nhóm đó không còn mã nào để áp)
 	km_text = cu.get("ls_kind_map") or ""
 	km = _ls.parse_kind_map(km_text)
@@ -537,7 +540,7 @@ def _nap(cu: dict, f: dict, sha: str, cutover=None) -> dict:
 		"cutover_by": boi, "suggested": goi_y,
 		"linked": {"customers": sum(1 for lk, _m in lk_k if lk), "items": sum(1 for lk, _m in lk_h if lk)},
 		"manual": {"customers": sum(m for _lk, m in lk_k), "items": sum(m for _lk, m in lk_h)},
-		"at": luc,
+		"in_reports": bool(moc) and (bool(bat) or _ls.is_on(cu.get("ls_in_reports"))), "at": luc,
 	}
 
 
@@ -852,7 +855,7 @@ def _dat_moc(cutover) -> dict:
 	doi = moc != moc_cu
 	if doi:
 		frappe.db.set_single_value(DT, "ls_cutover", moc)
-		_version([["ls_cutover", moc_cu, moc]])
+		_version([["ls_cutover", moc_cu, moc], *_bat_lan_dau(cu, moc)])
 	_ghi_ai_dat(cu, "admin")  # cả khi giữ nguyên tháng: quản trị đã xác nhận mốc → nạp lại sẽ giữ
 	if doi:
 		_xoa_cache()
@@ -865,6 +868,16 @@ def _bat(on) -> bool:
 	if v not in ("0", "1", "true", "false"):
 		raise _TuChoi("Giá trị bật / tắt không hợp lệ (0 hoặc 1).")
 	return v in ("1", "true")
+
+
+def _bat_lan_dau(cu: dict, moc: str | None) -> list:
+	"""Đang không có mốc (chưa nạp bao giờ, vừa xoá hết, hay file nạp lần trước không có mốc dùng được) mà nay có → bật
+	luôn "Dùng trong báo cáo". Đang có mốc thì công tắc chỉ đổi khi quản trị bấm: nạp lại, đổi mốc đều giữ nguyên. `cu` =
+	BC Settings đọc dưới khoá, trước khi ghi mốc `moc`. Trả phần Version của thay đổi ([] = không đổi gì)."""
+	if not moc or _ls.norm_cutover(cu.get("ls_cutover")) or _ls.is_on(cu.get("ls_in_reports")):
+		return []
+	frappe.db.set_single_value(DT, "ls_in_reports", 1)
+	return [["ls_in_reports", 0, 1]]
 
 
 def _dung_duoc(cu: dict) -> bool:

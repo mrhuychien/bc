@@ -90,7 +90,7 @@ def chat_luong(w, a: D, b: D, tet: bool) -> tuple:
 				q = 1
 			else:
 				q = 2
-				est.append({"month": t, "days": len(ngay), "of": n})
+				est.append({"month": t, "days": len(ngay), "of": n, **({"tet_day": tt} if tt else {})})
 			xau = max(xau, q)
 		t = S._thang_sau(t)
 	return used, ("exact", "conv", "est")[xau], est
@@ -341,9 +341,10 @@ def phan_d(w):
 	r = _ls.window("2026-02-01", "2026-02-20", kind="tet")
 	c("hàng Tết 01 → 20/02/2026: bán ra cả tháng, trả về 3/11 (chia hết — số nguyên), est",
 		tra % 11 == 0 and r["total"]["sales"] == ban and r["total"]["returns"] == tra * 3 // 11 and r["q"] == "est"
-		and r["est"] == [{"month": "2026-02", "days": 20, "of": 28}], (r, tra))
+		and r["est"] == [{"month": "2026-02", "days": 20, "of": 28, "tet_day": 17}], (r, tra))
 	r = _ls.window("2026-02-01", "2026-02-17", kind="tet", tet=False)
-	c("hàng Tết 01 → 17/02/2026 với tet=False: tuyến tính 17/28 (= naive), est",
+	c("hàng Tết 01 → 17/02/2026 với tet=False: tuyến tính 17/28 (= naive), est, không mang ngày Tết",
+		r["est"] == [{"month": "2026-02", "days": 17, "of": 28}] and
 		r["q"] == "est" and r["total"] == cong_bo(S.naive_hist(w, "2026-02-01", "2026-02-17", kind="tet",
 			tet=False)["total"]) and r["total"]["returns"] > 0, r)
 	r = _ls.window("2025-12-01", "2026-02-17", kind="tet")

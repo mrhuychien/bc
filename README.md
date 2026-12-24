@@ -108,7 +108,7 @@ Sau deploy tab mở từ trước nên F5 (xem mục Cài đặt / deploy).
 
 Nhóm **Kinh doanh**, ngay dưới Sản phẩm: doanh số các năm tài chính, ghép số của **hệ thống cũ** (theo tháng) với hoá đơn của
 hệ thống mới. Số cũ do quản trị nạp từ file "bảng phân tích bán hàng" của hệ thống cũ (`.html`); chưa nạp thì màn báo "Chưa có
-số liệu của hệ thống cũ". Bản này chỉ thêm hai màn — **các báo cáo khác tính y như trước**, kể cả khi đã nạp.
+số liệu của hệ thống cũ". Các báo cáo khác lấy số cũ làm **kỳ so sánh** khi quản trị đã bật (mục "Số cũ trong các báo cáo khác").
 
 **Cách ghép** (`bc/api/_ls.py`, `bc/api/ls.py`): số của một tháng = hoá đơn trên hệ thống mới + số cũ của tháng đó, nếu tháng đó
 nằm từ tháng hệ thống cũ **bắt đầu bán đều** đến hết **mốc** (BC Settings › "Dùng số hệ thống cũ đến hết tháng"). Số cũ ngoài
@@ -171,6 +171,9 @@ Nạp số hệ thống cũ**:
    bỏ dấu "Sửa tay" rồi Lưu thì liên kết bị xoá trống và "Khớp lại" tìm từ đầu. Đổi tên hay xoá khách / mã hàng trên ERPNext
    không bị số cũ chặn; xoá thì dòng cũ về "chưa khớp".
 6. **Nhóm hàng cũ → loại hàng**: sửa khi tên nhóm cũ làm hàng Tết bị xếp nhầm. **Xoá dữ liệu lịch sử** khi nạp nhầm file.
+7. Có mốc là **các báo cáo khác có kỳ so sánh luôn**, với mọi người xem (mục dưới). Chưa muốn thế thì bấm Tắt ở khung **Dùng trong
+   báo cáo**; các lần nạp sau giữ nguyên lựa chọn đó, miễn là vẫn còn mốc: xoá dữ liệu lịch sử, hay nạp một file không có mốc dùng
+   được, thì lần có mốc kế tiếp lại tính như lần đầu.
 
 Nạp thẳng trên máy chủ: `bench --site <site> execute bc.api.ls_nap.load_file --kwargs "{'path': '/…/file.html'}"`. Site đang bật
 `"logging": 2` (Frappe ghi mọi câu truy vấn kèm giá trị) thì trang nạp từ chối, để tên khách không lọt vào log.
@@ -182,8 +185,40 @@ nhãn báo cáo ("Khách lẻ", "Du lịch", tên tỉnh) để nguyên; tên g�
 chỉ nhận khi viết hoa như tên riêng hoặc đứng sau "của". Câu hỏi gõ một tên có ở cả hai hệ thống thì hiểu là khách **đang
 dùng** — nạp số cũ không đổi khách của câu hỏi nào.
 
-Có sẵn trên máy chủ nhưng **chưa màn nào dùng**: công tắc "Dùng số hệ thống cũ trong các báo cáo" (BC Settings, đang tắt) và
-`bc.api.ls.get_month_ref` — để làm số tham chiếu trong các báo cáo hiện tại ở bản sau.
+### Số cũ trong các báo cáo khác
+
+Tự bật khi số cũ có mốc lần đầu (thường là ngay lần nạp đầu); tắt, bật lại ở trang nạp › **Dùng trong báo cáo** (BC Settings ›
+`ls_in_reports`). Site đã nạp số cũ bằng bản `bc-p12-r1`, khi chưa báo cáo nào dùng số đó, thì `bench migrate` bật giúp một lần
+(patch `bc.patches.v0_3.so_cu_trong_bao_cao`). Khi bật, Tổng quan, Theo tháng, Hàng Tết, Sản phẩm cộng số cũ vào mọi kỳ có tháng ≤
+mốc (cùng kỳ, năm trước, mùa Tết trước…); Theo ngày có thêm một khung số cả tháng của cùng tháng năm trước; thẻ Phòng Chủ tịch ở
+Thời gian thực (luỹ kế năm tài chính) có cùng kỳ năm trước. Tắt, chưa nạp, hoặc kỳ đang xem không chạm số cũ → phản hồi của máy
+chủ và màn hình y như chưa có tính năng này, trừ hai điểm ghi "kể cả khi tắt" dưới đây.
+
+- **Số ước tính (≈)**: hệ thống cũ chỉ có số theo tháng. Kỳ dừng giữa tháng thì tháng cuối tính theo tỷ lệ ngày (đến 15/12/2025 =
+  15/31 số của tháng 12/2025). Số ước tính luôn có dấu ≈, làm tròn, không tô xanh / đỏ, và màn ghi rõ tháng nào, tỷ lệ nào.
+- **Tăng trưởng** không bao giờ tính trên số ước tính: thay bằng cặp **đủ tháng**, ghi rõ "hết T11" (01/05 → 30/11 của hai năm). Chưa
+  có tháng nào trọn thì chưa có tăng trưởng.
+- **Thiếu số**: kỳ có tháng mà không hệ thống nào có đủ số (trước tháng hệ thống cũ bắt đầu bán đều, hoặc sau mốc mà hệ thống
+  mới chưa bắt đầu bán đều) thì màn ghi rõ thiếu tháng nào và không tính tăng trưởng trên kỳ đó; cặp đủ tháng không dính tháng
+  thiếu thì vẫn dùng được.
+- **Tháng có mùng 1 Tết, hàng Tết**: hàng Tết bán trước Tết, trả về sau Tết, nên đến mùng 1 là đủ số bán của tháng và chưa có hàng
+  trả; trước mùng 1 thì chia theo số ngày đến Tết. Riêng số **hộp** của mùa trước đã trừ cả phần trả sau Tết trong tháng đó: hệ
+  thống cũ chỉ ghi số hộp đã trừ hàng trả.
+- **Tháng cả hai hệ thống cùng có số** (mốc đặt sau ngày bắt đầu dùng ERPNext): Theo ngày ghi rõ số ở khung là số cộng, đã gồm phần
+  hoá đơn bên dưới.
+- **Theo tháng** (kể cả khi tắt): tăng trưởng, dòng tổng và ô "Cùng kỳ" chỉ tính trên các tháng đã trọn; tháng đang chạy ghi
+  "T12 (đến 15/12)", tháng chưa tới để "—".
+- **Thẻ ở Tổng quan** (kể cả khi tắt): dòng tăng trưởng tô xanh khi tăng, đỏ khi giảm; riêng thẻ Trả về ngược lại, vì hàng trả
+  giảm mới là tốt.
+- **Hàng Tết**: khách hệ thống cũ chưa khớp khách đang dùng là dòng riêng "Khách cũ, chưa khớp"; bảng Mã hàng có cột "Cả mùa trước
+  (hộp)". **Sản phẩm**: mã cũ chưa khớp là dòng riêng ở cuối.
+- Không đổi: Theo ngày (phần từng ngày), Tỉnh thành, hai biểu đồ Ngành hàng và Top khách hàng ở Tổng quan, phần còn lại của Thời
+  gian thực, và số gửi cho Trợ lý AI. Biểu đồ Kênh bán lấy cùng số với các thẻ kênh; năm nay có tháng ≤ mốc thì dưới ba biểu đồ có
+  câu ghi rõ.
+
+Trong code: `bc/api/_ls_kd.py` ghép số; các method của `kd.py` / `tet.py` và `live.get_snapshot` nhận `hist=1` từ màn hình (trang mở
+từ trước khi cập nhật không gửi `hist` nên vẫn thấy số như cũ); payload thêm `meta.history`, `meta.closed` (`live.get_snapshot`: ngay
+trong khối `fy`), màn đọc qua `lib/so-cu.js`.
 
 ## Công nợ (`#/cong-no`, `#/phai-tra`)
 
@@ -760,7 +795,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r1` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r2` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -795,7 +830,7 @@ hình giả), chưa chạy tài khoản chỉ đọc trên MariaDB của bench t
 Bộ thử chạy SQL thật trên MariaDB với schema sinh từ DocType JSON của ERPNext v16 + các app (không cần
 bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 30 (code ketoan thật cho MT), ATTP 15 (so vi sai với `tong_quan`
 / `so_lieu` của sx thật), ngày Tết 6 + 58 (bảng ngày Tết mặc định 2023–2045 và bảng các năm trước đó dùng cho số cũ: liền một dãy, khớp âm lịch
-Việt Nam từng năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 12,
+Việt Nam từng năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 23,
 vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
 (so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 41 + 30 giao diện (vai quản trị + người xem), **Kho**: tồn kho
 121, hạn dùng 88, kiểm kê 73, nhập TP 152, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
@@ -803,7 +838,7 @@ lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 113 (+ 117 lượt
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 106
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1036 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
 giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 11; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 288 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
-**Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 627, quyền ba bảng 41, nạp số cũ 503 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 237 (so với phép đếm từng ngày viết riêng), API 243, che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.601 và trang nạp 274 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
+**Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 237 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 385 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.601, trang nạp 332, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 1.050 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 71, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật
 tĩnh 65, giao diện hai màn 268 + 183 (lượt "đã cũ"); P2: nền dùng chung 123, cửa gọi OpenAI 140, phản biện 84, nhóm
@@ -820,8 +855,9 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r1`** (màn Lịch sử bán hàng + trang Nạp số hệ thống cũ — **cần `bench migrate`** để tạo ba bảng số
-cũ; chưa migrate thì trang nạp báo rõ, màn khác không bị ảnh hưởng; `bc-p11-r2`: màn Kinh doanh › Theo ngày có lại lịch tháng kèm bán ra từng ngày; `bc-p11-r1`: màn này viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
+Dấu build hiện tại **`bc-p12-r2`** (số cũ làm kỳ so sánh trong các báo cáo khác, tắt được ở trang nạp; Theo tháng chỉ so trên
+các tháng đã trọn; **cần `bench migrate`**: site đã nạp số cũ thì từ lúc đó các báo cáo dùng số cũ; `bc-p12-r1`: màn Lịch sử bán
+hàng + trang Nạp số hệ thống cũ — **cần `bench migrate`** để tạo ba bảng số cũ; chưa migrate thì trang nạp báo rõ, màn khác không bị ảnh hưởng; `bc-p11-r2`: màn Kinh doanh › Theo ngày có lại lịch tháng kèm bán ra từng ngày; `bc-p11-r1`: màn này viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
 chưa nhập kho" theo mốc tính nợ vào hộp của sx — D230): sau `bench build` + `restart`, gõ `BC.build` trong
 Console của `/bc` phải ra đúng chuỗi này (khác là trình duyệt / CDN còn shell cũ). View tải kèm `?v=<assetVersion>` đổi
 mỗi lần mở trang nên trang mở mới luôn lấy view mới; riêng **tab đã mở trước deploy** (hoặc CDN bỏ qua query string) còn giữ
@@ -915,7 +951,8 @@ vòng sáng trên từng khu; dòng sự kiện trong ngày; biểu đồ theo g
   chính (SX hôm nay), Kho thành phẩm (tồn thùng/hộp/giá trị, mã tồn nhiều), các kho nguyên
   liệu/vật tư — tự khớp tên khu với kho ERPNext ("Kho đường" ↔ "Kho đường - HGC": giá trị
   tồn, mã giá trị lớn), Kho vật tư (+ nhập NVL hôm nay), Phòng kinh doanh (DS, theo kênh,
-  top khách), Kế toán (hoá đơn bán/trả), Giám đốc (luỹ kế tháng), Chủ tịch (luỹ kế năm TC),
+  top khách), Kế toán (hoá đơn bán/trả), Giám đốc (luỹ kế tháng), Chủ tịch (luỹ kế năm TC so
+  cùng kỳ năm trước, gồm cả số hệ thống cũ),
   Phòng họp (toàn cảnh), Bảo vệ (hàng ra/vào theo chứng từ), Nhà xe (đơn chờ giao, quá hạn).
   Khu không có số liệu phù hợp (WC, thay đồ, trạm biến áp…) chỉ hiện mô tả của mô hình.
   Chuyển động máy/người trong mô hình vẫn là minh hoạ, không phải dữ liệu vận hành.

@@ -4,12 +4,15 @@
 // bán so tháng trước, bảng từng ngày và bảng khách hàng; bấm một ngày (trên lịch hoặc ở bảng ngày) → bảng khách lọc theo
 // ngày đó và thẻ "Chi tiết đơn hàng" tải bc.api.kd.get_orders(date). Tháng + kênh + ngày đang chọn đồng bộ lên URL
 // (#/ngay?m=2026-10&k=npp&d=2026-10-27) để chia sẻ link và để nút ↻ của khung tải lại đúng chỗ đang xem.
+// Khi các báo cáo dùng số hệ thống cũ: một khung tham chiếu ngay dưới thanh lọc (bc.api.ls.get_month_ref) — số cả
+// tháng của cùng tháng năm trước, hoặc của chính tháng đang xem nếu tháng đó còn thuộc hệ thống cũ.
 
 import * as api from '../lib/api.js';
 import { fill } from '../lib/dom.js';
-import { escapeHtml, fmtDate, fmtMoney, fmtMoneyFull, fmtNum, fmtPct, growthClass, growthText } from '../lib/format.js';
+import { calcGrowth, escapeHtml, fmtDate, fmtMoney, fmtMoneyFull, fmtNum, fmtPct, growthClass, growthText } from '../lib/format.js';
 // Namespace (không import theo tên): tab mở trước deploy giữ format.js cũ chưa có export này.
 import * as fmt from '../lib/format.js';
+import * as cu from '../lib/so-cu.js';
 import { loadChartLib, chartRegistry } from '../lib/chart.js';
 import { statCard } from '../components/stat-card.js';
 import { renderCalendar } from '../components/calendar.js';
@@ -80,6 +83,43 @@ function hhmm(t) {
 function fetchReport(year, month, channel) {
     if (api.kd?.dailyReport) return api.kd.dailyReport(year, month, channel);
     return api.call('bc.api.kd.get_daily_report', { year, month, channel: channel || undefined });
+}
+
+// ─── Số hệ thống cũ của tháng (tham chiếu) ───────────────────────────────────
+const baSo = (x) => `Bán ra <b>${money(x.sales)}</b> · Trả về <b>${money(x.returns)}</b> · Thực bán <b>${money(x.net)}</b>`;
+
+/** r: get_month_ref — {ly: cả tháng này của năm trước, this: cả tháng đang xem} (null khi tháng đó không thuộc hệ thống cũ);
+ *  meta.gap: tháng đang xem không hệ thống nào có đủ số. */
+function soCuHtml(r, d) {
+    const m = d.meta, ly = r?.ly, day = r?.this;
+    if (!ly && !day) return '';
+    const thang = (y) => `${m.month}/${y}`, kenh = m.channel ? `, kênh ${escapeHtml(chLabel(m.channel))}` : '';
+    // Vế "tháng này": số có phần của hệ thống cũ (day), hoặc số trên màn. Tháng đã trọn — kể cả hôm nay là ngày cuối tháng, như màn Theo
+    // tháng — mới so thẳng với cả tháng năm trước.
+    const nay = day || d.totals, tron = m.days_passed && m.days_passed >= m.days_total, g = tron && ly ? calcGrowth(nay.sales, ly.sales) : null;
+    const soSanh = !ly || !ly.sales ? '' : r.meta?.gap ? `Tháng ${thang(m.year)} không hệ thống nào có đủ số nên không so được.`
+        : tron ? `Bán ra tháng ${thang(m.year)} so với tháng đó: <span class="${growthClass(g)}">${growthText(g)}</span>.`
+        : m.days_passed ? `Bán ra đến nay bằng <b>${fmtPct(nay.sales / ly.sales * 100)}</b> của cả tháng đó.` : '';
+    const cauLy = ly ? `Cùng tháng năm trước (${thang(ly.year)}, cả tháng${kenh}, số hệ thống cũ${ly.mixed ? ' cộng ERPNext' : ''}): ${baSo(ly)}. ${soSanh}` : '';
+    if (!day) return `<div class="ng-so-cu">${cauLy}</div>`;
+    // mixed: tháng đó cả hai hệ thống cùng có bán. Số ở khung là số cộng, đã gồm phần trên màn: nói rõ để không ai cộng lần nữa.
+    const [dau, sau] = day.mixed ? [`có số ở cả hệ thống cũ và ERPNext, cộng lại ${tron ? 'cả tháng' : 'đến nay'}`, ', đã gồm trong số cộng này']
+        : [`nằm ở hệ thống cũ, chỉ có số ${tron ? 'cả tháng' : 'theo tháng'}`, ' nên không có phần này'];
+    return `<div class="bc-alert">Tháng ${thang(m.year)} ${dau}${kenh}: ${baSo(day)}. Số từng ngày, khách hàng và đơn hàng
+        bên dưới chỉ lấy từ hoá đơn trên ERPNext${sau}; xem thêm ở ${cu.linkLichSu('', 'Lịch sử bán hàng')}.${cauLy ? `<br>${cauLy}` : ''}</div>`;
+}
+
+/** Tải và hiện khung tham chiếu của tháng vừa vẽ. Đây là số phụ: quản trị đã tắt, máy chủ chưa có, hay lỗi mạng thì khung để
+ *  trống, màn chính không đổi. lib/api.js của tab mở trước deploy chưa có api.ls → thôi. */
+async function showSoCu(alive, d) {
+    const r = api.ls?.monthRef ? await api.ls.monthRef(d.meta.year, d.meta.month, state.k).catch(() => null) : null;
+    const khung = document.getElementById('ng-so-cu');
+    if (!alive() || !khung) return;
+    const { bottom, height } = khung.getBoundingClientRect();
+    khung.innerHTML = soCuHtml(r, d);
+    khung.style.visibility = '';
+    // Người xem đã cuộn qua khung mà khung cao lên / thấp đi: giữ nguyên chỗ đang xem (trình duyệt có scroll anchoring tự lo).
+    if (bottom < 0 && !window.CSS?.supports?.('overflow-anchor', 'auto')) window.scrollBy(0, khung.offsetHeight - height);
 }
 
 // ─── Thanh lọc + URL ─────────────────────────────────────────────────────────
@@ -554,6 +594,8 @@ async function load(isCurrent, keepDay) {
     // duyệt kéo trang lên và lịch trôi khỏi chỗ người xem đang nhìn.
     const keepH = navFrom?.seq === my ? body.offsetHeight : 0;
     charts.destroy();   // huỷ biểu đồ cũ TRƯỚC khi khung chờ thay canvas
+    const khung = document.getElementById('ng-so-cu');   // chữ trong khung là của tháng / kênh cũ: che đi, giữ chỗ
+    if (khung) khung.style.visibility = 'hidden';
     body.innerHTML = `${skeletonGrid(4, 110)}<div class="bc-mt-3">${skeleton(300)}</div>`;
     body.style.minHeight = keepH ? `${keepH}px` : '';
     const [y, mo] = state.ym ? state.ym.split('-').map(Number) : [undefined, undefined];
@@ -564,6 +606,7 @@ async function load(isCurrent, keepDay) {
     } catch (err) {
         if (!alive()) return;
         state.d = null;
+        fill('ng-so-cu', '');
         body.style.minHeight = '';
         body.innerHTML = errorState(err, 'Không tải được doanh số theo ngày');
         return;
@@ -576,6 +619,7 @@ async function load(isCurrent, keepDay) {
     syncUrl();
     body.style.minHeight = '';   // cùng lượt với vẽ thân mới → trang không co lại giữa chừng
     renderBody(body, d, isCurrent);
+    showSoCu(alive, d);          // không chờ: số phụ về sau thì hiện sau
     if (!d.meta.days_passed) return;
     // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
     const drawn = drawCharts(d, alive).catch((e) => {
@@ -609,6 +653,7 @@ export async function render({ container, query, isCurrent = () => true }) {
             <label>Kênh <select class="bc-input" id="ng-kenh">${CHANNELS.map(([k, l]) =>
                 `<option value="${k}"${k === state.k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
         </div>
+        <div id="ng-so-cu"></div>
         <div id="ng-body"></div>
         ${fmt.salesBasisNote ? fmt.salesBasisNote() : ''}`;
     const body = document.getElementById('ng-body');

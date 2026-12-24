@@ -15,6 +15,8 @@ Group snapshot trên hoá đơn (NPP / MT).
   last_year_target last_year × (1 + tet_target_pct)
   return_pct      total_return / total_in × 100
   growth_pct      (this_year / last_year_out − 1) × 100
+hist=1: xin ghép số hệ thống cũ (mùa trước thường nằm ở đó) — chỉ có tác dụng khi "Dùng trong báo cáo" đang bật; phần
+ghép và các khoá thêm nằm ở bc.api._ls_kd. Không thì mọi method chạy đúng như trước khi có số cũ.
 [VERIFY port] đối chiếu từng cột với SQL gốc bằng bc.scripts.compare_tet_reports.
 """
 
@@ -23,6 +25,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import flt
 
+from bc.api import _ls_kd
 from bc.api._common import (
 	OPENING_FILTER,
 	SII_AMOUNT,
@@ -114,8 +117,17 @@ def _detail(channel: str) -> dict:
 	return {"rows": rows, "meta": _meta(s, channel=channel)}
 
 
+def _co_so_cu(c: dict, channel: str, goc, chi_tiet: bool) -> dict:
+	"""Bảng theo khách, số cũ + số mới; không cửa sổ nào chạm số cũ → payload hôm nay (goc)."""
+	s, p = _params()
+	ghep = _ls_kd.khach_tet(c, channel, p, _customer_rows, target_pct() if chi_tiet else None)
+	if ghep is None:
+		return goc()
+	return {"rows": ghep[0], "meta": _meta(s, channel=channel, **ghep[1])}
+
+
 @frappe.whitelist()
-def get_npp_growth(refresh=0):
+def get_npp_growth(refresh=0, hist=0):
 	"""NPP tăng trưởng Hàng Tết: năm nay (đến asof) vs năm trước cùng kỳ.
 
 	rows: [{customer, customer_id, this_year, last_year, growth_pct}]
@@ -131,25 +143,36 @@ def get_npp_growth(refresh=0):
 		rows.sort(key=lambda x: x["this_year"], reverse=True)
 		return {"rows": rows, "meta": _meta(s, channel="npp")}
 
+	c = _ls_kd.dung(hist)
+	if c:
+		return run_cached("tet.get_npp_growth", _ls_kd.khoa(c), lambda: _co_so_cu(c, "npp", build, False), refresh)
 	return run_cached("tet.get_npp_growth", {}, build, refresh)
 
 
 @frappe.whitelist()
-def get_npp_detail(refresh=0):
+def get_npp_detail(refresh=0, hist=0):
 	"""NPP chi tiết Hàng Tết: NT, NT+mục tiêu, NT đi, năm nay, tổng nhập/về, % về, tăng trưởng."""
 	_guard("tet")
+	c = _ls_kd.dung(hist)
+	if c:
+		return run_cached("tet.get_npp_detail", _ls_kd.khoa(c),
+			lambda: _co_so_cu(c, "npp", lambda: _detail("npp"), True), refresh)
 	return run_cached("tet.get_npp_detail", {}, lambda: _detail("npp"), refresh)
 
 
 @frappe.whitelist()
-def get_mt_detail(refresh=0):
+def get_mt_detail(refresh=0, hist=0):
 	"""Siêu thị (kênh MT) chi tiết Hàng Tết — cùng cột với get_npp_detail."""
 	_guard("tet")
+	c = _ls_kd.dung(hist)
+	if c:
+		return run_cached("tet.get_mt_detail", _ls_kd.khoa(c),
+			lambda: _co_so_cu(c, "mt", lambda: _detail("mt"), True), refresh)
 	return run_cached("tet.get_mt_detail", {}, lambda: _detail("mt"), refresh)
 
 
 @frappe.whitelist()
-def get_items(refresh=0):
+def get_items(refresh=0, hist=0):
 	"""Mã hàng Tết: giá trị, kế hoạch, hộp/thùng xuất – về, tách MT / GT (= ngoài MT) và NPP.
 
 	rows: [{item_code, item_name, short_name, value, plan, net_boxes, boxes_out, cartons_out,
@@ -216,4 +239,7 @@ def get_items(refresh=0):
 		rows.sort(key=lambda x: x["value"], reverse=True)
 		return {"rows": rows, "meta": _meta(s, plan_column=plan_column())}
 
+	c = _ls_kd.dung(hist)
+	if c:
+		return run_cached("tet.get_items", _ls_kd.khoa(c), lambda: _ls_kd.ma_tet(c, build, _params()[1]), refresh)
 	return run_cached("tet.get_items", {}, build, refresh)
