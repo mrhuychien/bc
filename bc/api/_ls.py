@@ -21,10 +21,11 @@ Phần 2 — bước đọc số (đặc tả §3.3, §3.4, §4.2, §5.2; chỉ 
   tet_date(year, dates=None)    → mùng 1 Tết của năm: BC Settings › Ngày Tết → TET_CU (2000–2022) →
                                   bc.install.SEED_TET_DATES (2023 →) → None (không có ở đâu: tháng đó tính theo ngày)
   parts(a, b, tet=False)        → các tháng số cũ trong cửa sổ [a, b] kèm trọng số (Fraction) và chất lượng
-  window(a, b, by=None, kind=None, channels=None, channel_mode="old", tet=None)
+  window(a, b, by=None, kind=None, channels=None, channel_mode="old", tet=None, khach=None)
                                 → {"total", "rows", "used", "q", "est"}: số cũ của cửa sổ, ĐÃ nhân trọng số, đã làm tròn
-  series(by=None, kind=None, channels=None, channel_mode="old", group="month")
+  series(by=None, kind=None, channels=None, channel_mode="old", group="month", tu=None, den=None, khach=None)
                                 → {(tháng | năm TC, khoá): số}: cả tháng, KHÔNG trọng số (tab Lịch sử)
+  moc_khach()                   → {Customer đã nối: tháng đầu / cuối có mua trong số cũ}
   late(channels=None)           → tổng số SAU mốc {first, last, sales, returns, net} | None (không cộng vào đâu)
   early(channels=None)          → như late(), cho số lẻ TRƯỚC tháng hệ thống cũ bắt đầu bán đều (không cộng vào đâu)
   dims()                        → hai bảng chiều nối LEFT JOIN với bản ghi đang dùng (khoá, tên hiển thị, kênh, loại …)
@@ -367,6 +368,11 @@ def _kiem(value, allowed: tuple, ten: str) -> None:
 		raise ValueError(f"bc.api._ls: tham số {ten} không hợp lệ")
 
 
+def _kiem_thang(m, ten: str) -> None:
+	if m is not None and norm_cutover(m) is None:
+		raise ValueError(f"bc.api._ls: tham số {ten} phải là tháng YYYY-MM")
+
+
 def _kenh_loc(channels) -> frozenset | None:
 	"""channels: None = mọi kênh; một chuỗi = một kênh; tập / danh sách = các kênh đó (rỗng → không dòng nào)."""
 	if channels is None:
@@ -374,6 +380,13 @@ def _kenh_loc(channels) -> frozenset | None:
 	if isinstance(channels, str):
 		return frozenset((channels,))
 	return frozenset(channels)
+
+
+def _khach_loc(khach) -> frozenset | None:
+	"""khach: None = mọi khách cũ; một chuỗi = MỘT Customer đang dùng; tập / danh sách = các Customer đó (rỗng → không dòng
+	nào). Chỉ khách cũ ĐÃ NỐI mới có Customer: lọc theo khách thì khách cũ chưa nối luôn bị bỏ (kể cả khi tập có None)."""
+	loc = _kenh_loc(khach)
+	return loc if loc is None else loc - {None, ""}
 
 
 # ─── Có số cũ dùng được không + tháng đầu ────────────────────────────────────
@@ -638,23 +651,25 @@ def _loc_cot(cot: str, chieu: dict, dat, ngoai: bool) -> tuple | None:
 	return (f" AND {cot} IN %({cot})s", {cot: tuple(ten)}) if ten else None
 
 
-def _quet(h: dict, khoang: list, by, kind, kenh, mode: str):
+def _quet(h: dict, khoang: list, by, kind, kenh, mode: str, khach: frozenset | None = None):
 	"""Đọc bảng số: mỗi (kỳ, tháng đầu, tháng cuối) của `khoang` là MỘT câu SELECT trên các dòng có period trong
 	khoảng đó, gom theo period khi kỳ là None (kỳ = tháng "YYYY-MM" của dòng) — không thì cả khoảng là một kỳ — và
 	CHỈ cột Link mà `by` cần (customer: kênh, khách, tỉnh; item: mã, loại) → lần lượt (kỳ, khoá, thông tin chiều,
 	(bán ra, trả về, hộp, thùng) Decimal) của các nhóm qua bộ lọc.
 
-	Kênh / loại của từng bản ghi cũ tra bằng Python trên bảng chiều (đọc một lần cho mọi khoảng); bộ lọc kênh / loại
-	đổi thành danh sách khoá chính trong WHERE (_loc_cot) — lọc rồi mới gom, không kéo mọi cặp tháng × khách × mã về
+	Kênh / loại của từng bản ghi cũ tra bằng Python trên bảng chiều (đọc một lần cho mọi khoảng); bộ lọc kênh / khách /
+	loại đổi thành danh sách khoá chính trong WHERE (_loc_cot) — lọc rồi mới gom, không kéo mọi cặp tháng × khách × mã về
 	Python. USE INDEX FOR GROUP BY (): không thì MariaDB gom bằng cách đọc cả chỉ mục customer / item rồi tra từng dòng
 	— chậm gấp bốn đọc thẳng bảng; mệnh đề không nêu tên chỉ mục nào nên luôn hợp lệ."""
 	kenh_cua = "channel" if mode == "current" else "old_channel"
 	can_k, can_h = by in ("channel", "customer", "province"), by in ("item", "kind", "group")
-	kh = _khach() if can_k or kenh is not None else {}
+	loc_k = kenh is not None or khach is not None
+	kh = _khach() if can_k or loc_k else {}
 	mh = _hang(h["kind_map"]) if can_h or kind is not None else {}
 	nhom = _nhom_hang(mh) if by == "group" else {}
 	loc, tham_so = "", {}
-	for x in (_loc_cot("customer", kh, lambda k: k[kenh_cua] in kenh, "khac" in kenh) if kenh is not None else ("", {}),
+	for x in (_loc_cot("customer", kh, lambda k: (kenh is None or k[kenh_cua] in kenh)
+				and (khach is None or k["customer"] in khach), khach is None and "khac" in kenh) if loc_k else ("", {}),
 			_loc_cot("item", mh, lambda m: m["kind"] == kind, kind == "other") if kind is not None else ("", {})):
 		if x is None:
 			return
@@ -732,7 +747,7 @@ def _khong() -> dict:
 
 
 # ─── window (§3.3, §5.2) ─────────────────────────────────────────────────────
-def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", tet=None) -> dict:
+def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", tet=None, khach=None) -> dict:
 	"""Số cũ của cửa sổ [a, b] (ngày, tính cả hai đầu): tháng ≤ mốc, mỗi tháng nhân trọng số của parts().
 
 	{"total": {"sales", "returns", "net", "qty", "cartons"},
@@ -747,7 +762,8 @@ def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", t
 	dùng, xem _nhom_hang) | "province" | "period" ("YYYY-MM"). kind: None | "tet" | "traditional" | "other" — chỉ tính
 	mã thuộc loại đó. channels: None = mọi kênh, một chuỗi hay một tập kênh — lọc theo kênh của channel_mode: "old" (kênh
 	của nhóm khách cũ — số tổng theo kênh) hoặc "current" (khách đã nối theo nhóm HIỆN TẠI của Customer — bảng theo từng
-	khách). tet: quy ước tháng Tết của §3.3 (mặc định bật khi kind == "tet").
+	khách). tet: quy ước tháng Tết của §3.3 (mặc định bật khi kind == "tet"). khach: chỉ các Customer đang dùng này
+	(_khach_loc; None = mọi khách cũ, kể cả chưa nối).
 
 	MỘT câu SELECT gom theo period và các cột Link cần; trọng số nhân bằng Python trên số đúng (Fraction), làm tròn MỘT
 	lần ở cuối: tiền tròn đồng (nửa xa số 0), hộp / thùng 3 chữ số thập phân. "total" làm tròn từ tổng CHƯA tròn nên có
@@ -758,7 +774,7 @@ def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", t
 	_kiem(by, _BY, "by")
 	_kiem(kind, (None, *KINDS), "kind")
 	_kiem(channel_mode, _MODES, "channel_mode")
-	kenh = _kenh_loc(channels)
+	kenh, khach = _kenh_loc(channels), _khach_loc(khach)
 	tet = (kind == "tet") if tet is None else bool(tet)
 	ra = {"total": _khong(), "rows": {}, "used": False, "q": "exact", "est": []}
 	h = _nguon()
@@ -773,7 +789,7 @@ def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", t
 	tong, nhom, nhan = {}, {}, {}
 	with localcontext() as ctx:
 		ctx.prec = 60  # cộng Decimal không bao giờ làm tròn
-		for m, k, info, v in _quet(h, [(None, ps[0]["month"], ps[-1]["month"])], by, kind, kenh, channel_mode):
+		for m, k, info, v in _quet(h, [(None, ps[0]["month"], ps[-1]["month"])], by, kind, kenh, channel_mode, khach):
 			wt = w[m]
 			_cong(tong, wt, v)
 			if by is not None:
@@ -810,13 +826,15 @@ def _nhan_trong_so(acc: dict) -> tuple:
 
 
 # ─── series / late / early (§5.2) ────────────────────────────────────────────
-def series(by=None, kind=None, channels=None, channel_mode: str = "old", group: str = "month") -> dict:
+def series(by=None, kind=None, channels=None, channel_mode: str = "old", group: str = "month", tu=None, den=None,
+		khach=None) -> dict:
 	"""Số cũ CẢ THÁNG, KHÔNG trọng số, mọi tháng từ tháng đầu được dùng đến hết tháng mốc (tab Lịch sử bán hàng):
 
 	{(kỳ, khoá): {"sales", "returns", "net", "qty", "cartons"}} — kỳ = "YYYY-MM" (group="month") hoặc năm TC kiểu int
 	(group="fy", tháng đầu năm TC theo BC Settings, như fy_of); khoá như window() (None khi by=None). by: None |
-	"channel" | "customer" | "item" | "kind" | "province"; kind / channels / channel_mode như window(). Gắn tên cho
-	khoá khách / mã: labels(by). Cặp mà cả bốn số đều 0 bị bỏ. Chưa có số cũ → {}.
+	"channel" | "customer" | "item" | "kind" | "province"; kind / channels / channel_mode / khach như window(). Gắn tên cho
+	khoá khách / mã: labels(by). Cặp mà cả bốn số đều 0 bị bỏ. Chưa có số cũ → {}. tu / den ("YYYY-MM", tính cả hai đầu):
+	chỉ các tháng đó (None = từ tháng đầu / đến tháng mốc); den < tu → {}.
 
 	group="month": MỘT câu gom theo period + cột Link cần. group="fy": MỖI năm TC một câu (period trong năm đó), gom
 	CHỈ theo cột Link — bảng theo khách cả lịch sử không phải gom tháng × khách (hàng chục nghìn nhóm, MariaDB phải
@@ -825,29 +843,54 @@ def series(by=None, kind=None, channels=None, channel_mode: str = "old", group: 
 	_kiem(kind, (None, *KINDS), "kind")
 	_kiem(channel_mode, _MODES, "channel_mode")
 	_kiem(group, _GROUPS, "group")
-	kenh = _kenh_loc(channels)
+	kenh, khach = _kenh_loc(channels), _khach_loc(khach)
+	_kiem_thang(tu, "tu")
+	_kiem_thang(den, "den")
 	h = _nguon()
-	if h is None or h["first"] > h["cutover"]:
+	if h is None:
+		return {}
+	dau, het = max(h["first"], tu or ""), min(h["cutover"], den or h["cutover"])
+	if dau > het:
 		return {}
 	if group == "fy":  # mỗi năm TC một câu, không gom theo period: số nhóm = số khách / mã của năm đó, không × 12
-		bat_dau, khoang, m = fy_start_month(), [], h["first"]
-		while m <= h["cutover"]:
+		bat_dau, khoang, m = fy_start_month(), [], dau
+		while m <= het:
 			fy = fy_of(m, bat_dau)
-			cuoi = min(month_of(fy_bounds(fy, bat_dau)[1]), h["cutover"])
+			cuoi = min(month_of(fy_bounds(fy, bat_dau)[1]), het)
 			khoang.append((fy, m, cuoi))
 			m = add_month(cuoi, 1)
 	else:
-		khoang = [(None, h["first"], h["cutover"])]
+		khoang = [(None, dau, het)]
 	acc = {}
 	with localcontext() as ctx:
 		ctx.prec = 60
-		for ky, k, _info, v in _quet(h, khoang, by, kind, kenh, channel_mode):
+		for ky, k, _info, v in _quet(h, khoang, by, kind, kenh, channel_mode, khach):
 			_cong(acc, (ky, k), v)
 	ra = {}
 	for pk, x in acc.items():
 		so = tuple(Fraction(y) for y in x)
 		if any(so):
 			ra[pk] = _so_cong_bo(*so)
+	return ra
+
+
+def moc_khach() -> dict:
+	"""{Customer đang dùng: {"dau", "cuoi"}} — tháng "YYYY-MM" đầu / cuối khách đó có MUA (một dòng bán ra dương) trong khoảng
+	số cũ được dùng. Chỉ khách cũ đã nối; nhiều khách cũ nối cùng một Customer → gộp. Khách chỉ có dòng trả về, hay chỉ có số
+	lẻ trước tháng hệ thống cũ bán đều (early) → không có mặt. Chưa có số cũ → {}. MỘT câu gom theo khách + bảng chiều."""
+	h = _nguon()
+	if h is None or h["first"] > h["cutover"]:
+		return {}
+	kh, ra = _khach(), {}
+	for ten, a, b in frappe.db.sql(f"""SELECT customer, MIN(period), MAX(period) FROM `tab{FACT}` USE INDEX FOR GROUP BY ()
+			WHERE period BETWEEN %(a)s AND %(b)s AND sales > 0 GROUP BY customer""",
+			{"a": month_start(h["first"]), "b": month_end(h["cutover"])}):
+		song = (kh.get(ten) or {}).get("customer")
+		if not song:
+			continue
+		a, b = month_of(a), month_of(b)
+		x = ra.setdefault(song, {"dau": a, "cuoi": b})
+		x["dau"], x["cuoi"] = min(x["dau"], a), max(x["cuoi"], b)
 	return ra
 
 

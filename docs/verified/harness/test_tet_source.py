@@ -14,7 +14,9 @@ c("pkd: năm BC chưa khai → hằng số dự phòng (2016-02-08)", str(U.tet_
 b = U.tet_banner_info("2026-10-27")
 c("pkd: thẻ Mùa Tết dùng ngày BC", b["tet_date"] == "2027-02-07" and b["days_to_tet"] == 103, b)
 from pkd.api import tet as T
-c("pkd: chọn mùa theo ngày BC (09/12/2026 → 2027 vì cửa sổ 60 ngày)", T._pick_current_year(frappe.utils.getdate("2026-12-09"), 60, U.tet_dates_map()) == 2027)
+fy = [{"name": "2026", "year_start_date": "2026-02-07", "year_end_date": "2027-02-06"}]   # hết đúng ngày hằng số, trước ngày BC một ngày
+mua = T.pick_current_year(frappe.utils.getdate("2027-03-01"), U.tet_dates_map(), fy)
+c("pkd: chọn mùa theo ngày BC (01/03/2027 vẫn là mùa 2027; theo hằng số thì đã sang 2028)", mua == 2027, mua)
 from bc.api.common import build_context_meta
 ctx = build_context_meta()
 c("bc: BC_CONTEXT.tetDates có 2027-02-07", ctx["tetDates"].get("2027") == "2027-02-07", ctx["tetDates"])

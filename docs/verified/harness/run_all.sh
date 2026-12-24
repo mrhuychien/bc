@@ -19,7 +19,7 @@ echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Lịch sử bán hàng: bộ giả tự soát (tệp tải lên, giao dịch thật), bộ đọc file cũ, quyền ba DocType, nạp số cũ, lõi đọc số, API,
 # che tên khách cũ với Trợ lý AI, số cũ làm kỳ so sánh trong báo cáo khác — mỗi bộ một DB riêng (kèm …_tx, …_big), file thử tự
 # sinh, không ra mạng
-for t in harness_ls ls_doc ls_tinh ls_nap ls ls_bc ls_ai ls_kd; do
+for t in harness_ls ls_doc ls_tinh ls_nap ls ls_bc ls_app ls_ai ls_kd; do
 	echo "═══ test_$t.py"; out=$(BC_TEST_DB=bc_test_$t python3 -B "test_$t.py" 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 done

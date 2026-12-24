@@ -3,6 +3,8 @@
 ls_cutover) ghép số hệ thống mới (Sales Invoice) THÁNG THEO THÁNG (§3.1). Chỉ đọc — chỉ câu SELECT.
 
 get_overview, get_matrix: mảng lich-su (màn #/lich-su). get_month_ref: mảng ngay (số tham chiếu của màn Theo ngày).
+Mỗi method = _guard(mảng) + thân cùng việc (_xem_tong_quan, _xem_bang, _xem_thang): thân KHÔNG kiểm quyền và không whitelisted — ngoài
+file này chỉ bc.api._ls_app (cổng cho app khác, app đó tự kiểm quyền) được gọi.
 
 Quy ước số:
 - Số cũ chỉ đọc qua bc.api._ls: series() (cả tháng / cả năm TC, không trọng số) cho tab Lịch sử, window() cho tháng
@@ -241,6 +243,11 @@ def get_overview(channel=None, refresh=0):
 	cũ trước tháng hệ thống cũ bắt đầu bán đều / sau mốc (lọc kênh như mọi số) — chỉ để ghi chú, không cộng vào đâu. Chưa
 	có số cũ dùng được (_ls.available() sai) → meta.available = false, bốn danh sách rỗng. Xem _overview()."""
 	_guard("lich-su")
+	return _xem_tong_quan(channel, refresh)
+
+
+def _xem_tong_quan(channel=None, refresh=0) -> dict:
+	"""Thân get_overview, KHÔNG kiểm quyền (xem đầu file): kiểm tham số, đọc cache, tính."""
 	channel = _kenh(channel)
 	today = getdate()
 	c = _ls.cfg()
@@ -420,6 +427,11 @@ def get_matrix(dim, channel=None, refresh=0):
 	hang / tinh lọc kênh như get_overview (số cũ: kênh nhóm cũ; số mới: nhóm ghi trên hoá đơn).
 	Chưa có số cũ dùng được → meta.available = false, years / rows rỗng."""
 	_guard("lich-su")
+	return _xem_bang(dim, channel, refresh)
+
+
+def _xem_bang(dim, channel=None, refresh=0) -> dict:
+	"""Thân get_matrix, KHÔNG kiểm quyền (xem đầu file)."""
 	if dim not in DIMS:
 		frappe.throw("Bảng không hợp lệ (khach | hang | tinh)")
 	channel = _kenh(channel)
@@ -619,6 +631,11 @@ def get_month_ref(year, month, channel=None, refresh=0):
 	Số của một tháng = số cũ cả tháng (_ls.window, kênh của nhóm khách cũ) + số mới của tháng đó (đến hết hôm nay,
 	nhóm ghi trên hoá đơn) — §3.1. Tháng sau mốc, hay trước tháng hệ thống cũ bắt đầu bán đều (số cũ không phủ) → null."""
 	_guard("ngay")
+	return _xem_thang(year, month, channel, refresh)
+
+
+def _xem_thang(year, month, channel=None, refresh=0) -> dict:
+	"""Thân get_month_ref, KHÔNG kiểm quyền (xem đầu file)."""
 	year, month = cint(year), cint(month)
 	if not (1 <= month <= 12 and 2000 <= year <= 2100):
 		frappe.throw("Tháng/năm không hợp lệ")

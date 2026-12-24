@@ -235,6 +235,11 @@ từ trước khi cập nhật không gửi `hist` nên vẫn thấy số như c
 trong khối `fy`), màn đọc qua `lib/so-cu.js`. `get_provinces`, `get_item_groups`, `get_top_customers` với `hist=1` luôn trả kỳ so
 (`same_period`, `last_year`, `growth` ở mỗi dòng, tổng ở `meta.compare`), bảng dựng bằng `components/so-nam-truoc.js`.
 
+**App khác trên cùng site** đọc số cũ qua `bc/api/_ls_app.py` (hiện: app `pkd`, cổng `/kd`), không đọc thẳng ba bảng
+`BC Sales History*`. File này không có method gọi được từ trình duyệt và không kiểm quyền: app gọi tự kiểm quyền của mình, và mảng
+ẩn trong BC Settings không áp cho app đó. Mốc và công tắc "Dùng trong báo cáo" là chung: đổi ở `#/nap-lich-su` thì cả hai cổng đổi
+theo. Đổi nghĩa hay bỏ một hàm của file thì tăng `PHIEN_BAN` (app gọi gặp số khác thì coi như không có số cũ, không vỡ màn).
+
 ## Công nợ (`#/cong-no`, `#/phai-tra`)
 
 `bc.api.cn` — công ty do server chọn (Ketoan Portal Settings.default_company → Global Defaults), không
