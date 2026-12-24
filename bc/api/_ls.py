@@ -324,7 +324,7 @@ TET_CU = {  # năm: (tháng, ngày)
 }
 
 _Q = {"exact": 0, "conv": 1, "est": 2}  # chất lượng: cửa sổ lấy mức TỆ nhất của các tháng
-_BY = (None, "channel", "customer", "item", "kind", "province", "period")
+_BY = (None, "channel", "customer", "item", "kind", "group", "province", "period")
 _BY_SERIES = (None, "channel", "customer", "item", "kind", "province")
 _MODES = ("old", "current")
 _GROUPS = ("month", "fy")
@@ -531,6 +531,40 @@ def _hang(kind_map: dict) -> dict:
 	return ra
 
 
+def _nhom_hang(mh: dict) -> dict:
+	"""{tên LSM-…: {"item_group", "linked"}}: nhóm hàng ĐANG DÙNG mà số của từng mã cũ được tính vào — thêm MỘT câu SELECT
+	(các Item Group, nhóm nào có mã hàng). Mã đã nối → nhóm của Item đang dùng. Mã chưa nối → theo loại của nó: Tết / truyền
+	thống → nhóm Tết / truyền thống của BC Settings; loại khác → Item Group ứng với tên nhóm cũ, tìm như old_channels: tên Y
+	HỆT, rồi nhóm DUY NHẤT cùng n1, rồi DUY NHẤT cùng n2; không có → chính tên nhóm cũ. Tên trống → "Khác" như
+	kd.get_item_groups; loại khác mà tên ứng với nhóm Tết / truyền thống (quản trị đã đặt lại loại) cũng → "Khác".
+
+	linked: nhóm đang dùng thật — có ít nhất một mã hàng, hoặc là "Khác" / hai nhóm của BC Settings (tính là nhóm đang dùng cả
+	khi không có Item Group nào tên đó). Item Group trống (ERPNext tạo sẵn "Sản phẩm", "Dịch vụ"…) hay nhóm cha → False: năm
+	nay chắc chắn không có số, coi là nhóm đang bán thì thành ngành hàng mất trắng."""
+	theo_loai = {"tet": tet_group(), "traditional": traditional_group()}
+	co = dict(frappe.db.sql("""SELECT g.name, EXISTS (SELECT 1 FROM `tabItem` i WHERE i.item_group = g.name)
+		FROM `tabItem Group` g"""))
+	da_co = {n1(t) for t in co}
+	theo_khoa = ({}, {}, {})  # tên y hệt / n1 / n2 → các nhóm mang khoá đó
+	for ten in [*co, *(t for t in ("Khác", *theo_loai.values()) if n1(t) not in da_co)]:
+		for bang, k in zip(theo_khoa, (ten, n1(ten), n2(ten))):
+			bang.setdefault(k, []).append(ten)
+
+	def dang_dung(ten):
+		return next((b[k][0] for b, k in zip(theo_khoa, (ten, n1(ten), n2(ten))) if k and len(b.get(k, ())) == 1), None)
+
+	def dong(ten, linked=True):
+		return {"item_group": ten or "Khác", "linked": linked}
+
+	theo_loai = {k: dong(dang_dung(t) or t) for k, t in theo_loai.items()}
+	hai_nhom, nhom_cu = {x["item_group"] for x in theo_loai.values()}, {}
+	for g in {x["old_group"] for x in mh.values() if not x["linked"]}:
+		t = dang_dung(g)
+		nhom_cu[g] = dong("Khác") if not g or t in hai_nhom else dong(t or g, bool(co.get(t)) or n1(t or g) == n1("Khác"))
+	return {ten: dong(x["item_group"]) if x["linked"] else theo_loai.get(x["kind"]) or nhom_cu[x["old_group"]]
+		for ten, x in mh.items()}
+
+
 def _khach_mo(ten) -> dict:
 	"""Dòng số trỏ tới khách cũ không còn trong bảng chiều (không xảy ra với bộ nạp): khoá riêng, kênh / tỉnh Khác."""
 	ten = ten or ""
@@ -615,9 +649,10 @@ def _quet(h: dict, khoang: list, by, kind, kenh, mode: str):
 	Python. USE INDEX FOR GROUP BY (): không thì MariaDB gom bằng cách đọc cả chỉ mục customer / item rồi tra từng dòng
 	— chậm gấp bốn đọc thẳng bảng; mệnh đề không nêu tên chỉ mục nào nên luôn hợp lệ."""
 	kenh_cua = "channel" if mode == "current" else "old_channel"
-	can_k, can_h = by in ("channel", "customer", "province"), by in ("item", "kind")
+	can_k, can_h = by in ("channel", "customer", "province"), by in ("item", "kind", "group")
 	kh = _khach() if can_k or kenh is not None else {}
 	mh = _hang(h["kind_map"]) if can_h or kind is not None else {}
+	nhom = _nhom_hang(mh) if by == "group" else {}
 	loc, tham_so = "", {}
 	for x in (_loc_cot("customer", kh, lambda k: k[kenh_cua] in kenh, "khac" in kenh) if kenh is not None else ("", {}),
 			_loc_cot("item", mh, lambda m: m["kind"] == kind, kind == "other") if kind is not None else ("", {})):
@@ -650,9 +685,12 @@ def _quet(h: dict, khoang: list, by, kind, kenh, mode: str):
 				k = ci["province"]
 			elif by == "item":
 				k = ii["key"]
+			elif by == "group":
+				ii = nhom.get(r[o]) or {"item_group": "Khác", "linked": True}
+				k = ii["item_group"]
 			else:
 				k = ii["kind"]
-			yield m, k, (ci if by == "customer" else ii if by == "item" else None), \
+			yield m, k, (ci if by == "customer" else ii if by in ("item", "group") else None), \
 				(_dec(r[-4]), _dec(r[-3]), _dec(r[-2]), _dec(r[-1]))
 
 
@@ -699,17 +737,17 @@ def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", t
 
 	{"total": {"sales", "returns", "net", "qty", "cartons"},
 	 "rows":  {khoá: {cùng năm số, + với by="customer": "customer_name", "linked"; với by="item": "item_code",
-	                  "item_name", "kind", "linked", "placeholder"}},
+	                  "item_name", "kind", "linked", "placeholder"; với by="group": "linked"}},
 	 "used": cửa sổ chạm ít nhất một tháng số cũ, "q": "exact" | "conv" | "est" (tháng tệ nhất),
 	 "est": [{"month", "days", "of"}] — các tháng ước tính theo tỷ lệ ngày; thêm "tet_day" khi tháng đó chia theo mùng 1
 	         Tết (§3.3): trọng số bán ra là min(days, tet_day) / tet_day, không phải days / of}
 
 	by: None (chỉ total; rows = {}) | "channel" (npp / mt / dulich / showroom / khac theo channel_mode) | "customer"
-	(khoá khách, xem dims()) | "item" (khoá mã) | "kind" (tet / traditional / other) | "province" | "period"
-	("YYYY-MM"). kind: None | "tet" | "traditional" | "other" — chỉ tính mã thuộc loại đó. channels: None = mọi kênh,
-	một chuỗi hay một tập kênh — lọc theo kênh của channel_mode: "old" (kênh của nhóm khách cũ — số tổng theo kênh)
-	hoặc "current" (khách đã nối theo nhóm HIỆN TẠI của Customer — bảng theo từng khách). tet: quy ước tháng Tết của
-	§3.3 (mặc định bật khi kind == "tet").
+	(khoá khách, xem dims()) | "item" (khoá mã) | "kind" (tet / traditional / other) | "group" (tên nhóm hàng đang
+	dùng, xem _nhom_hang) | "province" | "period" ("YYYY-MM"). kind: None | "tet" | "traditional" | "other" — chỉ tính
+	mã thuộc loại đó. channels: None = mọi kênh, một chuỗi hay một tập kênh — lọc theo kênh của channel_mode: "old" (kênh
+	của nhóm khách cũ — số tổng theo kênh) hoặc "current" (khách đã nối theo nhóm HIỆN TẠI của Customer — bảng theo từng
+	khách). tet: quy ước tháng Tết của §3.3 (mặc định bật khi kind == "tet").
 
 	MỘT câu SELECT gom theo period và các cột Link cần; trọng số nhân bằng Python trên số đúng (Fraction), làm tròn MỘT
 	lần ở cuối: tiền tròn đồng (nửa xa số 0), hộp / thùng 3 chữ số thập phân. "total" làm tròn từ tổng CHƯA tròn nên có
@@ -754,6 +792,8 @@ def window(a, b, by=None, kind=None, channels=None, channel_mode: str = "old", t
 		elif by == "item":
 			row.update(item_code=info["item_code"], item_name=info["item_name"], kind=info["kind"],
 				linked=info["linked"], placeholder=info["placeholder"])
+		elif by == "group":
+			row["linked"] = info["linked"]
 		ra["rows"][k] = row
 	return ra
 

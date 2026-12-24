@@ -254,6 +254,39 @@
 .bc-table a { color: var(--bc-accent-1); text-decoration: none; font-weight: 600; }
 @media (min-width: 900px) { .bc-table td:first-child, .bc-table th:first-child { max-width: 320px; } .bc-table { font-size: .95rem; } }
 .bc-scroll-btns { display: flex; gap: .3rem; }
+/* Bảng "so với năm trước" (components/so-nam-truoc.js): tên khách dài thì xuống dòng, không cắt "…". Mỗi ô tiền có hai dạng số: .bc-so-du (đủ
+   chữ số) và .bc-so-gon (rút gọn, thay dạng kia khi khung không đủ rộng — số bị cắt mất chữ số cuối trông vẫn như một số trọn vẹn). Trên điện
+   thoại tên đứng riêng một dòng, bốn cột số — năm nay, cùng kỳ, tăng trưởng, cả năm ngoái — ở dòng dưới, thẳng cột với tiêu đề: thấy hết số,
+   không phải cuộn ngang; .bc-hep-an ẩn, .bc-hep-hien chỉ hiện ở đó. Dạng rút gọn và .bc-hep-hien mang thuộc tính hidden để trang còn giữ CSS cũ
+   không hiện cả hai; Bootstrap của Frappe có [hidden] { display: none !important } nên muốn hiện phải !important. */
+.bc-bang-so .bc-table td:first-child { white-space: normal; min-width: 9rem; max-width: 20rem; overflow-wrap: anywhere; }
+.bc-bang-so .bc-table th:not(:first-child), .bc-bang-so .bc-table .cu-nho { white-space: normal; }
+@media (max-width: 1139px) {
+    .bc-bang-so .bc-so-du { display: none; }
+    .bc-bang-so .bc-so-gon { display: inline !important; }
+    .bc-bang-so .bc-table { font-size: .9rem; }
+    .bc-bang-so .bc-table th, .bc-bang-so .bc-table td { padding-left: .5rem; padding-right: .5rem; }
+}
+@media (max-width: 640px) {
+    .bc-bang-so .bc-scroll-btns, .bc-bang-so .bc-hep-an { display: none; }
+    .bc-bang-so .bc-hep-hien { display: inline !important; }
+    .bc-bang-so .bc-table, .bc-bang-so .bc-table thead, .bc-bang-so .bc-table tbody { display: block; }
+    .bc-bang-so .bc-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.2fr) minmax(0, 1fr); gap: .15rem .2rem;
+        align-items: start; padding: .5rem .4rem; border-bottom: 1px solid var(--bc-border); }
+    .bc-bang-so .bc-table thead tr { align-items: end; }
+    .bc-bang-so .bc-table thead tr, .bc-bang-so .bc-table tr.bc-row-total { background: var(--bc-surface-2); }
+    .bc-bang-so .bc-table tbody tr:last-child { border-bottom: 0; }
+    .bc-bang-so .bc-table th:not(.bc-hep-an), .bc-bang-so .bc-table td:not(.bc-hep-an) { display: block; position: static; max-width: none; padding: 0;
+        border: 0; box-shadow: none; background: none; white-space: normal; }
+    .bc-bang-so .bc-table th { font-size: .64rem; letter-spacing: 0; }
+    .bc-bang-so .bc-table td { font-size: .84rem; }
+    .bc-bang-so .bc-table th:first-child, .bc-bang-so .bc-table td:first-child { grid-column: 1 / -1; }
+    .bc-bang-so .bc-table td:first-child { font-size: .9rem; font-weight: 700; }
+}
+@media (max-width: 389px) {   /* từ 360px: "≈ 999,9 tỷ" in đậm vẫn nằm trên một dòng, tiêu đề cột vẫn hai dòng */
+    .bc-bang-so .bc-table td:not(:first-child) { font-size: .76rem; }
+    .bc-bang-so .bc-table th { font-size: .6rem; }
+}
 .bc-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px 0 2px; }
 .bc-pager-btn { padding: 6px 14px; border: 1px solid var(--bc-border); border-radius: 999px; background: var(--bc-surface);
     color: var(--bc-text); font-weight: 700; font-size: .8rem; cursor: pointer; }
@@ -333,12 +366,14 @@
 
 /* Thông báo / cảnh báo */
 .bc-note { font-size: .74rem; color: var(--bc-text-3); margin-top: .5rem; }
+.bc-note.bc-note-tren { margin: 0 0 .5rem; }   /* câu đứng ngay trên bảng mà nó giải thích */
 .bc-alert { border-left: 4px solid var(--bc-warning); background: #fffbeb; border-radius: var(--bc-radius-sm); padding: .7rem .9rem;
     font-size: .82rem; color: #92400e; margin-bottom: .75rem; }
 .bc-alert a { color: #6d28d9; font-weight: 700; }
 
 /* Empty / skeleton */
-.bc-empty { display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: 2.2rem 1rem; text-align: center; color: var(--bc-text-3); }
+.bc-empty { display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: 2.2rem 1rem; text-align: center; color: var(--bc-text-3); overflow-wrap: anywhere; }
+.bc-empty > * { max-width: 100%; }
 .bc-empty-icon { font-size: 2.6rem; }
 .bc-app .bc-empty-title { font-size: 1rem; font-weight: 700; color: var(--bc-text); }
 .bc-skeleton { background: linear-gradient(90deg, var(--bc-surface-2) 25%, var(--bc-border) 50%, var(--bc-surface-2) 75%);

@@ -65,7 +65,13 @@ def page_html() -> str:
 		s = s.replace("{{ shell_build | tojson }}", json.dumps(shell_build()))
 		return s
 
-	return f"<!doctype html><html><head><meta charset='utf-8'>{jinja(head)}</head><body>{jinja(body)}</body></html>"
+	# Trang thật kế thừa templates/web.html của Frappe: website.bundle.css (dựng từ Bootstrap 4.6.2) đứng trước CSS của bc, nội dung nằm trong
+	# các lớp bọc dưới đây. Các luật của nó đổi được cách trang chạy: [hidden] thắng mọi CSS thiếu !important (phần tử mang thuộc tính hidden
+	# không hiện lên được); body cao đúng màn hình và là khung flex (khung nào là con trực tiếp của body thì tự cuộn thay cho trang); chữ giãn
+	# thêm 2% nên bề rộng chữ đo ở đây mới đúng bằng trang thật
+	goc = "<style>[hidden] { display: none !important; } html, body { height: 100%; } body { margin: 0; display: flex; flex-direction: column; letter-spacing: .02em; }</style>"
+	khung = '<div><div class="page-content-wrapper"><main class=""><div class="page_content">{}</div></main></div></div>'
+	return f"<!doctype html><html><head><meta charset='utf-8'>{goc}{jinja(head)}</head><body>{khung.format(jinja(body))}</body></html>"
 
 
 def shell_build():

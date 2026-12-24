@@ -10,7 +10,8 @@ const REG = new Map();
 let seq = 0;
 
 /**
- * @param {Array<{key,label,render?,sortable?,sortValue?,align?}>} opts.columns
+ * @param {Array<{key,label,render?,sortable?,sortValue?,align?,cls?,trongCuoi?}>} opts.columns  cls: lớp CSS thêm cho mọi ô của cột;
+ *        trongCuoi: ô không có giá trị xếp cuối ở cả hai chiều (mặc định: coi như nhỏ nhất)
  * @param {Array<object>} opts.rows
  * @param {number}   [opts.pageSize=10]
  * @param {string}   [opts.sortKey]   sort ban đầu
@@ -19,6 +20,7 @@ let seq = 0;
  * @param {function} [opts.onRowClick] (row) => void
  * @param {boolean}  [opts.scrollButtons=true]
  * @param {number}   [opts.page=0]    trang mở đầu (tính từ 0, sau khi sắp xếp) — quá số trang thì về trang cuối
+ * @param {string}   [opts.cls]       lớp CSS thêm cho khung bảng
  */
 export function dataTable(opts) {
     const { rows = [], emptyMessage = 'Không có dữ liệu' } = opts;
@@ -34,7 +36,7 @@ export function dataTable(opts) {
     const st = REG.get(id);
     applySort(st);
     st.page = Math.min(Math.max(0, Math.floor(Number(opts.page) || 0)), Math.ceil(st.rows.length / st.pageSize) - 1);
-    return `<div class="bc-table-wrap" data-dt="${id}">${inner(id)}</div>`;
+    return `<div class="bc-table-wrap${opts.cls ? ` ${opts.cls}` : ''}" data-dt="${id}">${inner(id)}</div>`;
 }
 
 /** Bảng CŨ NHẤT đã rời trang. Registry chỉ giữ ~100 bảng; một màn vẽ lại bảng khác rất nhiều lần (gõ ô tìm, bấm từng ngày)
@@ -59,10 +61,13 @@ function applySort(st) {
     const dir = st.sortDir === 'asc' ? 1 : -1;
     st.rows.sort((a, b) => {
         const x = sortVal(col, a), y = sortVal(col, b);
+        if (col.trongCuoi && (x === -Infinity) !== (y === -Infinity)) return x === -Infinity ? 1 : -1;
         if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y), 'vi') * dir;
         return (x - y) * dir;
     });
 }
+
+const lop = (c) => `${c.align === 'left' ? 'bc-left' : ''}${c.cls ? ` ${c.cls}` : ''}`;
 
 function cell(col, row) {
     return col.render ? col.render(row) : escapeHtml(row[col.key] ?? '');
@@ -78,13 +83,13 @@ function inner(id) {
         const sortable = c.sortable !== false;
         const sorted = st.sortKey === c.key;
         const ico = sorted ? (st.sortDir === 'asc' ? '▲' : '▼') : (sortable ? '↕' : '');
-        return `<th class="${c.align === 'left' ? 'bc-left' : ''} ${sortable ? 'bc-sortable' : ''} ${sorted ? 'bc-sorted' : ''}"
+        return `<th class="${lop(c)} ${sortable ? 'bc-sortable' : ''} ${sorted ? 'bc-sorted' : ''}"
             ${sortable ? `data-dt-sort="${id}" data-key="${escapeHtml(c.key)}"` : ''}>${escapeHtml(c.label)}${ico ? `<span class="bc-sort-ico">${ico}</span>` : ''}</th>`;
     }).join('');
     const body = slice.map((r, i) => `<tr class="${st.onRowClick ? 'bc-clickable' : ''}" data-dt-row="${id}" data-i="${start + i}">
-        ${st.columns.map((c) => `<td class="${c.align === 'left' ? 'bc-left' : ''}">${cell(c, r)}</td>`).join('')}</tr>`).join('');
+        ${st.columns.map((c) => `<td class="${lop(c)}">${cell(c, r)}</td>`).join('')}</tr>`).join('');
     const totalRow = st.totalRow ? `<tr class="bc-row-total">${st.columns.map((c) =>
-        `<td class="${c.align === 'left' ? 'bc-left' : ''}">${st.totalRow[c.key] ?? ''}</td>`).join('')}</tr>` : '';
+        `<td class="${lop(c)}">${st.totalRow[c.key] ?? ''}</td>`).join('')}</tr>` : '';
     const scroll = st.scrollButtons ? `<div class="bc-scroll-btns">
         <button type="button" class="bc-btn bc-btn-sm" data-dt-scroll="${id}" data-dir="-1" aria-label="Cuộn trái">◀</button>
         <button type="button" class="bc-btn bc-btn-sm" data-dt-scroll="${id}" data-dir="1" aria-label="Cuộn phải">▶</button></div>` : '';

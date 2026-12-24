@@ -4,11 +4,14 @@ KHÔNG có method whitelisted.
 
 kd.py, tet.py và live.py chỉ gọi vào đây khi dung(hist) trả cấu hình: trình duyệt xin số cũ (hist=1) VÀ "Dùng trong
 báo cáo" đang bật (_ls.in_reports). Không thì ba file đó chạy đúng đường cũ, cùng khoá cache cũ — tab trình duyệt mở từ
-trước và bộ thu thập của Trợ lý AI không gửi hist nên luôn nhận đúng số của hệ thống mới như trước.
+trước và bộ thu thập của Trợ lý AI không gửi hist nên luôn nhận đúng số của hệ thống mới như trước. Trừ ba bảng bán ra
+theo tỉnh, ngành hàng, khách (tinh, nganh_hang, khach_dau): vốn không có cột năm trước nào nên hist = 1 luôn gọi vào đây,
+số cũ chưa nạp / đang tắt thì c = None và kỳ so chỉ gồm hoá đơn của hệ thống mới.
 
 `c` = kết quả của dung(); `goc` = hàm dựng payload hôm nay của chính method đó. Không cửa sổ nào của báo cáo chạm tháng
-số cũ (vd hai năm sau khi đổi hệ thống) → payload là NGUYÊN payload hôm nay: không khoá nào thêm, màn vẽ như chưa từng
-có số cũ (san_pham, khach_tet trả None để kd.py / tet.py tự chạy đường hôm nay).
+số cũ hay tháng hở giữa hai hệ thống (vd hai năm sau khi đổi hệ thống) → payload là NGUYÊN payload hôm nay: không khoá nào
+thêm, màn vẽ như chưa từng có số cũ (san_pham, khach_tet trả None để kd.py / tet.py tự chạy đường hôm nay); ba bảng bán ra
+vẫn có kỳ so, không có meta.history.
 
 Khoá thêm khi có số cũ (màn hình dựa vào đúng các khoá này):
   meta.history = {"cutover": "YYYY-MM", "ref": {<cửa sổ>: {"used", "q": "exact" | "conv" | "est",
@@ -22,7 +25,8 @@ nằm ở cặp đủ tháng.
 
 Số mới lấy bằng đúng định nghĩa của kd.py / tet.py (hoá đơn đã duyệt, không opening, trả hàng = is_return). Số cũ: kênh
 theo nhóm khách CŨ cho các bảng tổng theo kênh; theo nhóm HIỆN TẠI của khách cho bảng từng khách (_ls.window,
-channel_mode). Tên khách cũ chưa khớp chỉ nằm ở customer / customer_id của các bảng Hàng Tết.
+channel_mode). Tên khách cũ chưa khớp chỉ nằm ở customer / customer_id của các bảng Hàng Tết và của khach_dau; ẩn mảng Lịch
+sử bán hàng không giấu các dòng đó (muốn giấu thì tắt "Dùng trong báo cáo").
 """
 
 from __future__ import annotations
@@ -30,11 +34,12 @@ from __future__ import annotations
 import frappe
 from frappe.utils import cint, flt, getdate
 
-from bc.api import _ls, ls
+from bc.api import _ls, _provinces, ls
 from bc.api._common import (
 	CHANNEL_LABELS,
 	OPENING_FILTER,
 	SI_AMOUNT,
+	SII_AMOUNT,
 	channel_of,
 	drop_hidden,
 	growth,
@@ -58,9 +63,10 @@ def dung(hist) -> dict | None:
 	return c if _ls.in_reports(c) else None
 
 
-def khoa(c: dict, **tham_so) -> dict:
-	"""Tham số khoá cache của đường có số cũ: tham số hôm nay + dấu của số cũ (mốc, lần nạp, loại hàng)."""
-	return {**tham_so, "hist": _ls.stamp(c)}
+def khoa(c: dict | None, **tham_so) -> dict:
+	"""Tham số khoá cache của đường có số cũ: tham số hôm nay + dấu của số cũ (mốc, lần nạp, loại hàng); c None (kỳ so chỉ
+	gồm hoá đơn của hệ thống mới — _so_sanh) → dấu rỗng, vẫn khác khoá của payload không có kỳ so."""
+	return {**tham_so, "hist": _ls.stamp(c) if c else ""}
 
 
 # ─── Dùng chung ──────────────────────────────────────────────────────────────
@@ -74,11 +80,11 @@ def _do_phu(c: dict) -> dict:
 def _cua(c: dict, a, b, **loc) -> dict:
 	"""_ls.window của kỳ [a, b] + "gap": các tháng của kỳ mà không hệ thống nào có đủ số — trước tháng hệ thống cũ bắt
 	đầu bán đều, hoặc sau mốc mà hệ thống mới chưa bắt đầu bán đều (quản trị đặt mốc sớm quá). Kỳ có tháng như vậy thấp
-	hơn thực tế, không đem so."""
+	hơn thực tế, không đem so. Chưa tháng số cũ nào được dùng (mốc trước tháng đầu) → không xét, như chưa có số cũ."""
 	w, ho = _ls.window(a, b, **loc), []
 	m, cuoi = _ls.month_of(a), _ls.month_of(b)
-	while m <= cuoi:
-		if (not c["dau"] or m < c["dau"] or m > c["cutover"]) and (not c["moi"] or m < c["moi"]):
+	while c["dau"] and m <= cuoi:
+		if (m < c["dau"] or m > c["cutover"]) and (not c["moi"] or m < c["moi"]):
 			ho.append(m)
 		m = _ls.add_month(m, 1)
 	return {**w, "gap": ho}
@@ -90,7 +96,15 @@ def _khong_so(*cua_so) -> bool:
 
 
 def _co(*cua_so) -> bool:
-	return any(w["used"] for w in cua_so)
+	"""Có cửa sổ nào dính tới số cũ: chạm tháng số cũ, hoặc có tháng hở giữa hai hệ thống. Tháng hở còn nằm trong kỳ so thêm
+	một năm sau khi số cũ đã ra khỏi mọi kỳ; bỏ qua nó thì hôm trước còn báo thiếu số, hôm sau ra tăng trưởng vài nghìn %."""
+	return any(w["used"] or w["gap"] for w in cua_so)
+
+
+def _tang(nay, truoc):
+	"""growth(), chỉ khi kỳ trước dương: file cũ có dòng trả về ghi ngược dấu nên bán ra một khách trong kỳ có thể âm — chia cho
+	số âm thì tăng thành giảm."""
+	return growth(nay, truoc) if flt(truoc) > 0 else None
 
 
 def _ghi_meta(meta: dict, c: dict, cua_so: dict) -> None:
@@ -187,12 +201,12 @@ def tong_quan(c: dict, goc) -> dict:
 	khong_so = _khong_so(w["current"], w["same_period"])
 	dong = {r["period"]: r for r in res["rows"]}
 	muc = ("sales", "returns", "net")
-	res["meta"]["growth"] = {k: None if khong_so else growth(dong["current"][k], dong["same_period"][k]) for k in muc}
+	res["meta"]["growth"] = {k: None if khong_so else _tang(dong["current"][k], dong["same_period"][k]) for k in muc}
 	cap = _cap_kenh(c, ky) if khong_so else None
 	if cap:
 		nay, truoc = _cong_kenh(cap[1]), _cong_kenh(cap[2])
 		res["meta"]["closed"] = _cap_meta(cap[0], current=nay, same_period=truoc,
-			growth={k: growth(nay[k], truoc[k]) for k in muc})
+			growth={k: _tang(nay[k], truoc[k]) for k in muc})
 	return res
 
 
@@ -212,7 +226,7 @@ def kenh(c: dict, goc) -> dict:
 	cap = _cap_kenh(c, ky) if _khong_so(w["current"], w["same_period"]) else None
 	if cap:
 		res["meta"]["closed"] = _cap_meta(cap[0], rows=[{"channel_key": k, "current": _tien(*cap[1][k]),
-			"same_period": _tien(*cap[2][k]), "growth": growth(cap[1][k][0], cap[2][k][0])} for k in CHANNEL_LABELS])
+			"same_period": _tien(*cap[2][k]), "growth": _tang(cap[1][k][0], cap[2][k][0])} for k in CHANNEL_LABELS])
 	return res
 
 
@@ -234,6 +248,146 @@ def thang(c: dict, goc) -> dict:
 	return res
 
 
+# ─── kd.get_provinces · get_item_groups · get_top_customers ──────────────────
+_KHONG_CU = {"total": {"sales": 0}, "rows": {}, "used": False, "q": "exact", "est": [], "gap": []}
+
+
+def _ban_ra(khoang: list, chon: str, nguon: str, tien: str, gom: str) -> list:
+	"""BÁN RA mới (như kd.py: đã duyệt, không opening, không phải hàng trả) của từng khoảng ngày, gom theo `gom`, trong một
+	lượt quét: [(các cột của `chon`…, số của khoảng 0, khoảng 1, …)]. Bốn chuỗi là chữ cố định của mã nguồn (tên cột tỉnh
+	lấy từ _provinces.PROV_COLUMNS), không phải dữ liệu người dùng."""
+	dk, p = _dieu_kien(khoang)
+	cot = ", ".join(f"SUM(CASE WHEN {d} THEN {tien} ELSE 0 END)" for d in dk)
+	return frappe.db.sql(f"""SELECT {chon}, {cot}
+		FROM {nguon}
+		WHERE si.docstatus = 1 AND {OPENING_FILTER} AND si.is_return = 0 AND ({" OR ".join(dk)})
+		GROUP BY {gom}""", p)
+
+
+def _so_sanh(c: dict | None, fy: dict, by: str, cot: str, doc, nhan) -> tuple:
+	"""Khung chung của ba bảng bán ra có kỳ so → (các dòng chưa xếp, meta thêm).
+
+	Ba cửa sổ của Tổng quan (năm nay, cùng kỳ, cả năm ngoái); hai kỳ đem so không so thẳng được thì thêm cặp đủ tháng. Số
+	mới: doc(khoang) → {khoá: {nhãn của dòng…, "so": [số của từng khoảng]}}. Số cũ: _ls.window(by=by) cùng khoá; khoá chỉ
+	có ở số cũ thì nhãn = nhan(khoá, dòng số cũ). cot: tên khoá của số năm nay trong dòng.
+
+	Dòng = {nhãn…, cot, same_period, last_year, growth}, thêm cur_closed, sp_closed, growth_closed khi có cặp đủ tháng;
+	cả ba số đều 0 thì bỏ. growth None khi hai kỳ không so thẳng được hoặc dòng chỉ có ở hệ thống cũ (old_only). meta:
+	compare = tổng ba kỳ của MỌI dòng + growth; history, closed như các báo cáo khác. Tổng lấy từ tổng chưa làm tròn của
+	số cũ (_ls.window) nên khớp với Tổng quan tới từng đồng."""
+	ky = _ky_kd(fy)
+	khoang = list(ky.values())
+	phu = _do_phu(c) if c else None
+	cu = [_cua(phu, a, b, by=by) for a, b in khoang] if c else []
+	co_cu = _co(*cu)
+	if not co_cu:
+		cu = [_KHONG_CU] * len(khoang)
+	khong_so, cap = _khong_so(*cu[:2]), None
+	if khong_so:
+		(a, b), (pa, _pb) = khoang[:2]
+		cap = _ls.closed(a, b, pa)
+		if cap:
+			them = [(a, cap["to"]), (pa, cap["ref_to"])]
+			cu2 = [_cua(phu, x, y, by=by) for x, y in them]
+			if _khong_so(*cu2):
+				cap = None
+			else:
+				khoang, cu = khoang + them, cu + cu2
+	gop = doc(khoang)
+	tong = [sum(x["so"][i] for x in gop.values()) + w["total"]["sales"] for i, w in enumerate(cu)]
+	for i, w in enumerate(cu):
+		for k, v in w["rows"].items():
+			x = gop.setdefault(k, {**nhan(k, v), "so": [0.0] * len(khoang)})
+			x["so"][i] += v["sales"]
+	rows = []
+	for x in gop.values():
+		so = x.pop("so")
+		if not any(so[:3]):
+			continue
+		chi_cu = x.get("old_only")
+		row = {**x, cot: so[0], "same_period": so[1], "last_year": so[2],
+			"growth": None if khong_so or chi_cu else _tang(so[0], so[1])}
+		if cap:
+			row.update(cur_closed=so[3], sp_closed=so[4], growth_closed=None if chi_cu else _tang(so[3], so[4]))
+		rows.append(row)
+	meta = {"compare": {"current": tong[0], "same_period": tong[1], "last_year": tong[2],
+		"growth": None if khong_so else _tang(tong[0], tong[1])}}
+	if co_cu:
+		_ghi_meta(meta, c, dict(zip(ky, cu)))
+	if cap:
+		meta["closed"] = _cap_meta(cap, current=tong[3], same_period=tong[4], growth=_tang(tong[3], tong[4]))
+	return rows, meta
+
+
+def tinh(c: dict | None, fy: dict) -> dict:
+	"""kd.get_provinces có kỳ so: dòng = mọi tỉnh có số ở một trong ba kỳ (năm nay chưa bán → sales 0). Tỉnh của số mới như
+	method đó; của số cũ là tỉnh trong file, đã quy về 34 tỉnh lúc nạp."""
+	col = _provinces.province_column()
+
+	def doc(khoang):
+		if col:
+			dong = [(_provinces.resolve(r[0]), r[1:]) for r in _ban_ra(khoang, f"si.`{col}`", "`tabSales Invoice` si", SI_AMOUNT,
+				f"si.`{col}`")]
+		else:
+			dong = [(_provinces.resolve(None, r[0], r[1]), r[2:]) for r in _ban_ra(khoang, "c.territory, c.customer_name",
+				"`tabSales Invoice` si LEFT JOIN `tabCustomer` c ON c.name = si.customer", SI_AMOUNT,
+				"si.customer, c.territory, c.customer_name")]
+		ra = {}
+		for k, so in dong:
+			x = ra.setdefault(k, {"province": k, "so": [0.0] * len(khoang)})
+			x["so"] = [a + flt(b) for a, b in zip(x["so"], so)]
+		return ra
+
+	rows, meta = _so_sanh(c, fy, "province", "sales", doc, lambda k, v: {"province": k})
+	total = meta["compare"]["current"]
+	for r in rows:
+		r["pct"] = pct(r["sales"], total)
+	rows.sort(key=lambda r: (-r["sales"], -r["same_period"], r["province"]))
+	return {"rows": rows, "meta": {"fy": fy, "source": col or "customer.territory", "total": total, **meta}}
+
+
+def nganh_hang(c: dict | None, fy: dict) -> dict:
+	"""kd.get_item_groups có kỳ so. Số cũ tính vào nhóm hàng đang dùng (_ls._nhom_hang); nhóm chỉ có ở hệ thống cũ là dòng
+	riêng old_only = True, xếp sau. Không áp danh sách mã ẩn, như method đó.
+
+	Dòng hoá đơn cũng xếp theo nhóm HIỆN TẠI của mã hàng, không theo nhóm ghi trên hoá đơn: số cũ chỉ biết nhóm hiện tại, mã
+	chuyển nhóm giữa hai kỳ mà mỗi bên một cách xếp thì hai nhóm tăng, giảm giả. Mã đã xoá → nhóm ghi trên hoá đơn."""
+
+	def doc(khoang):
+		nhom, ra = dict(frappe.db.sql("SELECT name, item_group FROM `tabItem`")), {}
+		for r in _ban_ra(khoang, "sii.item_code, sii.item_group", "`tabSales Invoice Item` sii JOIN `tabSales Invoice` si"
+				" ON si.name = sii.parent", SII_AMOUNT, "sii.item_code, sii.item_group"):
+			k = nhom.get(r[0]) or r[1] or "Khác"
+			x = ra.setdefault(k, {"item_group": k, "old_only": False, "so": [0.0] * len(khoang)})
+			x["so"] = [a + flt(b) for a, b in zip(x["so"], r[2:])]
+		return ra
+
+	rows, meta = _so_sanh(c, fy, "group", "amount", doc, lambda k, v: {"item_group": k, "old_only": not v["linked"]})
+	rows.sort(key=lambda r: (r["old_only"], -r["amount"], -r["same_period"], r["item_group"]))
+	return {"rows": rows, "meta": {"fy": fy, **meta}}
+
+
+def khach_dau(c: dict | None, fy: dict, limit: int) -> dict:
+	"""kd.get_top_customers có kỳ so: rows = `limit` khách đầu của năm nay (amount > 0); ref_rows = khách nằm trong `limit`
+	khách đầu của CÙNG KỲ mà không có trong rows — để thấy khách lớn năm ngoái nay mua ít đi hoặc thôi mua. Khoá riêng chứ
+	không nối vào rows: biểu đồ của màn chỉ vẽ rows. Khách cũ đã khớp → mã, tên đang dùng; chưa khớp → tên cũ, customer_id
+	"ls:…", old_only = True. Tên khách của hoá đơn cũng là tên ĐANG DÙNG (Customer), không phải tên ghi trên hoá đơn: các kỳ
+	dài hai năm, khách đổi tên giữa chừng thì hoá đơn năm ngoái còn mang tên cũ."""
+
+	def doc(khoang):
+		return {r[0]: {"customer": r[1] or r[0], "customer_id": r[0], "old_only": False, "so": [flt(x) for x in r[2:]]}
+			for r in _ban_ra(khoang, "si.customer, MAX(COALESCE(c.customer_name, si.customer_name))",
+				"`tabSales Invoice` si LEFT JOIN `tabCustomer` c ON c.name = si.customer", SI_AMOUNT, "si.customer")}
+
+	rows, meta = _so_sanh(c, fy, "customer", "amount", doc,
+		lambda k, v: {"customer": v["customer_name"], "customer_id": k, "old_only": not v["linked"]})
+	nay = sorted((r for r in rows if r["amount"] > 0), key=lambda r: (-r["amount"], -r["same_period"], r["customer_id"]))[:limit]
+	truoc = sorted((r for r in rows if r["same_period"] > 0),
+		key=lambda r: (-r["same_period"], -r["last_year"], r["customer_id"]))[:limit]
+	co = {r["customer_id"] for r in nay}
+	return {"rows": nay, "ref_rows": [r for r in truoc if r["customer_id"] not in co], "meta": {"fy": fy, "limit": limit, **meta}}
+
+
 # ─── live.get_snapshot ───────────────────────────────────────────────────────
 def luy_ke(c: dict, fy: dict, goc: dict, refresh=0) -> dict:
 	"""live.get_snapshot, khoá fy (Phòng Chủ tịch): goc = {sales, prev, growth, label} của hệ thống mới, cộng số cũ; thêm
@@ -252,14 +406,14 @@ def luy_ke(c: dict, fy: dict, goc: dict, refresh=0) -> dict:
 		cap = _cap_kenh(phu, ky) if ra["khong_so"] else None
 		if cap:
 			nay, truoc = _cong_kenh(cap[1])["sales"], _cong_kenh(cap[2])["sales"]
-			ra["them"]["closed"] = _cap_meta(cap[0], growth=growth(nay, truoc))
+			ra["them"]["closed"] = _cap_meta(cap[0], growth=_tang(nay, truoc))
 		return ra
 
 	x = run_cached("live.fy_cu", khoa(c, d=iso(fy["to_date"])), build, refresh)
 	if "cu" not in x:
 		return goc
 	nay, truoc = goc["sales"] + x["cu"]["current"], goc["prev"] + x["cu"]["same_period"]
-	return {**goc, "sales": nay, "prev": truoc, "growth": None if x["khong_so"] else growth(nay, truoc), **x["them"]}
+	return {**goc, "sales": nay, "prev": truoc, "growth": None if x["khong_so"] else _tang(nay, truoc), **x["them"]}
 
 
 # ─── kd.get_top_products ─────────────────────────────────────────────────────
@@ -320,10 +474,10 @@ def san_pham(c: dict, group: str, p: dict, meta: dict) -> dict | None:
 		if not (so[0] > 0 or so[1] > 0):
 			continue
 		row = {**x, "short_name": short_name(x["item_name"]), "qty": flt(so[0]), "qty_sp": flt(so[1]),
-			"growth_pct": None if khong_so or x["old_only"] else growth(so[0], so[1])}
+			"growth_pct": None if khong_so or x["old_only"] else _tang(so[0], so[1])}
 		if cap:
 			row.update(qty_closed=flt(so[2]), qty_sp_closed=flt(so[3]),
-				growth_closed=None if x["old_only"] else growth(so[2], so[3]))
+				growth_closed=None if x["old_only"] else _tang(so[2], so[3]))
 		ra.append(row)
 	ra.sort(key=lambda r: (r["old_only"], -r["qty"], -r["qty_sp"], r["item_code"]))
 	meta = {**meta, "group": group, "item_group": p.get("grp")}
@@ -404,10 +558,10 @@ def khach_tet(c: dict, channel: str, p: dict, doc, muc_tieu=None) -> tuple | Non
 		else:
 			row.update(last_year=ly, last_year_target=round(ly * (1 + muc_tieu / 100), 0), last_year_out=ly_out,
 				total_in=tin, total_return=tret, return_pct=pct(tret, tin))
-		row["growth_pct"] = None if khong_so or x["old_only"] else growth(nay, ly_out)
+		row["growth_pct"] = None if khong_so or x["old_only"] else _tang(nay, ly_out)
 		if cap:
 			row.update(ty_closed=x["ty_closed"], ly_closed=x["ly_closed"],
-				growth_closed=None if x["old_only"] else growth(x["ty_closed"], x["ly_closed"]))
+				growth_closed=None if x["old_only"] else _tang(x["ty_closed"], x["ly_closed"]))
 		rows.append(row)
 	meta = {}
 	_ghi_meta(meta, c, w)

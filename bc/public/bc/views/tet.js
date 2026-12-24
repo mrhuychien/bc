@@ -148,7 +148,7 @@ function maHangNote({ meta, rows }) {
         trước trừ cả phần trả sau Tết trong tháng có Tết.` : '',
     cu.cuaSo(meta, 'this_year').used ? `Bảng này chỉ tính hoá đơn trên ERPNext; phần của mùa này ở hệ thống cũ xem tại ${
         cu.linkLichSu('hang', 'Lịch sử bán hàng › Sản phẩm')}.` : ''].filter(Boolean).join(' ');
-    return `<div class="bc-note">${cau}</div>`;
+    return cau && `<div class="bc-note">${cau}</div>`;
 }
 
 /** Dưới tiêu đề màn, khi mùa trước (và có thể cả mùa này) nằm ở hệ thống cũ. meta: của một bảng theo khách. */

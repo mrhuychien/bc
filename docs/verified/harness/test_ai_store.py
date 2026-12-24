@@ -668,13 +668,14 @@ BANG = [
 	("attp", "report", "attp", "get_report", {}),
 ]
 # Tham số KHÔNG truyền phải có đúng mặc định này trong chữ ký thật (đọc bc/api/*.py): kỳ mặc định = tháng / mùa này.
-MAC_DINH = {("kd", "get_top_customers"): {"limit": 8}, ("sx", "get_items"): {"from_date": None, "to_date": None},
+MAC_DINH = {("sx", "get_items"): {"from_date": None, "to_date": None},
 	("sx_hop", "get_overview"): {"thang": None}, ("sx_hop", "get_compare"): {"thang": None},
 	("kho_kk", "get_overview"): {"thang": None}, ("kho_nhap", "get_overview"): {"thang": None},
 	("vc", "get_overview"): {"thang": None}, ("attp", "get_report"): {"thang": None},
 	# hist = 0: pack không xin số hệ thống cũ, các báo cáo gửi mô hình vẫn chỉ là số trên ERPNext
-	**{x: {"hist": 0} for x in (("kd", "get_summary"), ("kd", "get_channels"), ("kd", "get_monthly"),
-		("kd", "get_top_products"), ("tet", "get_npp_growth"), ("tet", "get_items"))}}
+	("kd", "get_top_customers"): {"limit": 8, "hist": 0},
+	**{x: {"hist": 0} for x in (("kd", "get_summary"), ("kd", "get_channels"), ("kd", "get_monthly"), ("kd", "get_provinces"),
+		("kd", "get_item_groups"), ("kd", "get_top_products"), ("tet", "get_npp_growth"), ("tet", "get_items"))}}
 COLLECT_PY = os.path.join(BC_ROOT, "bc", "ai", "collect.py")
 API_DIR = os.path.join(BC_ROOT, "bc", "api")
 

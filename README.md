@@ -179,8 +179,9 @@ Nạp thẳng trên máy chủ: `bench --site <site> execute bc.api.ls_nap.load_
 `"logging": 2` (Frappe ghi mọi câu truy vấn kèm giá trị) thì trang nạp từ chối, để tên khách không lọt vào log.
 
 **Riêng tư**: file thật, tên khách và tổng thật **không nằm trong repo** (bộ thử dùng số bịa), không ra log hay lời báo lỗi. Ba bảng
-chỉ System Manager mở được trên Desk; người xem chỉ thấy qua màn Lịch sử bán hàng, ẩn được ở Quản trị › Ẩn / hiện mảng. Trợ
-lý AI **không dùng** số cũ, không đọc được ba bảng này. Tên khách cũ được che như tên khách đang dùng, trừ: tên trùng một
+chỉ System Manager mở được trên Desk. Người xem thấy tên khách cũ ở màn Lịch sử bán hàng (ẩn được ở Quản trị › Ẩn / hiện mảng), và ở
+Hàng Tết, Top khách hàng khi báo cáo dùng số cũ — muốn giấu cả hai chỗ này thì tắt "Dùng trong báo cáo". Trợ lý AI **không dùng** số
+cũ, không đọc được ba bảng này. Tên khách cũ được che như tên khách đang dùng, trừ: tên trùng một
 nhãn báo cáo ("Khách lẻ", "Du lịch", tên tỉnh) để nguyên; tên gõ thường mà trùng chữ hay dùng ("chị cần", "thành công")
 chỉ nhận khi viết hoa như tên riêng hoặc đứng sau "của". Câu hỏi gõ một tên có ở cả hai hệ thống thì hiểu là khách **đang
 dùng** — nạp số cũ không đổi khách của câu hỏi nào.
@@ -189,10 +190,10 @@ dùng** — nạp số cũ không đổi khách của câu hỏi nào.
 
 Tự bật khi số cũ có mốc lần đầu (thường là ngay lần nạp đầu); tắt, bật lại ở trang nạp › **Dùng trong báo cáo** (BC Settings ›
 `ls_in_reports`). Site đã nạp số cũ bằng bản `bc-p12-r1`, khi chưa báo cáo nào dùng số đó, thì `bench migrate` bật giúp một lần
-(patch `bc.patches.v0_3.so_cu_trong_bao_cao`). Khi bật, Tổng quan, Theo tháng, Hàng Tết, Sản phẩm cộng số cũ vào mọi kỳ có tháng ≤
-mốc (cùng kỳ, năm trước, mùa Tết trước…); Theo ngày có thêm một khung số cả tháng của cùng tháng năm trước; thẻ Phòng Chủ tịch ở
-Thời gian thực (luỹ kế năm tài chính) có cùng kỳ năm trước. Tắt, chưa nạp, hoặc kỳ đang xem không chạm số cũ → phản hồi của máy
-chủ và màn hình y như chưa có tính năng này, trừ hai điểm ghi "kể cả khi tắt" dưới đây.
+(patch `bc.patches.v0_3.so_cu_trong_bao_cao`). Khi bật, Tổng quan, Theo tháng, Hàng Tết, Tỉnh thành, Sản phẩm cộng số cũ vào mọi kỳ có
+tháng ≤ mốc (cùng kỳ, năm trước, mùa Tết trước…); Theo ngày có thêm một khung số cả tháng của cùng tháng năm trước; thẻ Phòng Chủ
+tịch ở Thời gian thực (luỹ kế năm tài chính) có cùng kỳ năm trước. Tắt, chưa nạp, hoặc kỳ đang xem không chạm số cũ → phản hồi của
+máy chủ và màn hình y như chưa có tính năng này, trừ ba điểm ghi "kể cả khi tắt" dưới đây.
 
 - **Số ước tính (≈)**: hệ thống cũ chỉ có số theo tháng. Kỳ dừng giữa tháng thì tháng cuối tính theo tỷ lệ ngày (đến 15/12/2025 =
   15/31 số của tháng 12/2025). Số ước tính luôn có dấu ≈, làm tròn, không tô xanh / đỏ, và màn ghi rõ tháng nào, tỷ lệ nào.
@@ -200,7 +201,8 @@ chủ và màn hình y như chưa có tính năng này, trừ hai điểm ghi "k
   có tháng nào trọn thì chưa có tăng trưởng.
 - **Thiếu số**: kỳ có tháng mà không hệ thống nào có đủ số (trước tháng hệ thống cũ bắt đầu bán đều, hoặc sau mốc mà hệ thống
   mới chưa bắt đầu bán đều) thì màn ghi rõ thiếu tháng nào và không tính tăng trưởng trên kỳ đó; cặp đủ tháng không dính tháng
-  thiếu thì vẫn dùng được.
+  thiếu thì vẫn dùng được. Tháng thiếu còn nằm trong kỳ nào thì còn báo, kể cả khi kỳ đó đã qua hết số cũ. Khi tắt số cũ thì không xét
+  tháng thiếu: năm đầu dùng ERPNext mới có vài hoá đơn thì tăng trưởng của năm sau rất lớn, như thẻ Tổng quan lâu nay.
 - **Tháng có mùng 1 Tết, hàng Tết**: hàng Tết bán trước Tết, trả về sau Tết, nên đến mùng 1 là đủ số bán của tháng và chưa có hàng
   trả; trước mùng 1 thì chia theo số ngày đến Tết. Riêng số **hộp** của mùa trước đã trừ cả phần trả sau Tết trong tháng đó: hệ
   thống cũ chỉ ghi số hộp đã trừ hàng trả.
@@ -212,13 +214,26 @@ chủ và màn hình y như chưa có tính năng này, trừ hai điểm ghi "k
   giảm mới là tốt.
 - **Hàng Tết**: khách hệ thống cũ chưa khớp khách đang dùng là dòng riêng "Khách cũ, chưa khớp"; bảng Mã hàng có cột "Cả mùa trước
   (hộp)". **Sản phẩm**: mã cũ chưa khớp là dòng riêng ở cuối.
-- Không đổi: Theo ngày (phần từng ngày), Tỉnh thành, hai biểu đồ Ngành hàng và Top khách hàng ở Tổng quan, phần còn lại của Thời
-  gian thực, và số gửi cho Trợ lý AI. Biểu đồ Kênh bán lấy cùng số với các thẻ kênh; năm nay có tháng ≤ mốc thì dưới ba biểu đồ có
-  câu ghi rõ.
+- **Tỉnh thành** và hai bảng dưới ba biểu đồ của Tổng quan — **Ngành hàng so với năm trước**, **Top khách hàng so với năm trước** — có cùng
+  kỳ, tăng trưởng, cả năm ngoái của doanh số bán ra; dòng tổng của tỉnh và ngành hàng bằng thẻ "Doanh số bán ra". Kể cả khi tắt: năm
+  trước có hoá đơn trên ERPNext thì vẫn có các cột này; không có số năm trước nào thì màn như chưa có tính năng này. Kỳ dừng giữa tháng
+  thì tăng trưởng lấy cặp đủ tháng, hai số của cặp ghi nhỏ ngay dưới phần trăm. Cửa sổ hẹp hơn 1140px thì số rút gọn ("12,3 tỷ"); trên
+  điện thoại mỗi dòng gồm tên và bốn số ngay bên dưới, không phải cuộn ngang.
+  - Tỉnh thành: tỉnh chỉ có ở năm trước vẫn là một dòng (năm nay 0). Phần chưa rõ tỉnh (dòng "Khác") của hai kỳ chênh nhau từ 1 điểm
+    phần trăm thì dưới bảng có câu nhắc: tăng trưởng của từng tỉnh lệch theo. Số cũ xếp theo tỉnh của khách, hoá đơn xếp theo tỉnh ghi
+    trên hoá đơn: khách nhận hàng ở nhiều tỉnh thì tăng trưởng của những tỉnh đó cũng lệch (có câu nhắc dưới bảng).
+  - Ngành hàng: mỗi mã tính vào nhóm hàng **hiện tại** của nó, cả số cũ đã khớp lẫn hoá đơn, nên chuyển mã sang nhóm khác không làm tăng,
+    giảm giả. Mã cũ chưa khớp tính theo loại hàng của nhóm cũ (Tết / truyền thống), rồi theo tên nhóm; không ứng với nhóm nào, hay chỉ
+    trùng tên một nhóm trống trên ERPNext, thì là dòng riêng "Nhóm của hệ thống cũ". Tháng có mùng 1 Tết ở bảng này chia theo số ngày như
+    mọi nhóm khác (để cộng lại đúng bằng thẻ tổng), nên dòng Hàng Tết khác màn Hàng Tết khi kỳ dừng giữa tháng đó.
+  - Top khách hàng: 8 khách đầu năm nay, thêm những khách từng nằm trong 8 khách đầu cùng kỳ năm trước mà nay không còn — để thấy khách
+    lớn mua ít đi. Với từng khách, số ước tính của tháng dở dang có thể lệch nhiều (khách mua dồn vài đợt trong tháng).
+- Không đổi: Theo ngày (phần từng ngày), phần còn lại của Thời gian thực, và số gửi cho Trợ lý AI.
 
 Trong code: `bc/api/_ls_kd.py` ghép số; các method của `kd.py` / `tet.py` và `live.get_snapshot` nhận `hist=1` từ màn hình (trang mở
 từ trước khi cập nhật không gửi `hist` nên vẫn thấy số như cũ); payload thêm `meta.history`, `meta.closed` (`live.get_snapshot`: ngay
-trong khối `fy`), màn đọc qua `lib/so-cu.js`.
+trong khối `fy`), màn đọc qua `lib/so-cu.js`. `get_provinces`, `get_item_groups`, `get_top_customers` với `hist=1` luôn trả kỳ so
+(`same_period`, `last_year`, `growth` ở mỗi dòng, tổng ở `meta.compare`), bảng dựng bằng `components/so-nam-truoc.js`.
 
 ## Công nợ (`#/cong-no`, `#/phai-tra`)
 
@@ -795,7 +810,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r2` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r3` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -855,7 +870,8 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r2`** (số cũ làm kỳ so sánh trong các báo cáo khác, tắt được ở trang nạp; Theo tháng chỉ so trên
+Dấu build hiện tại **`bc-p12-r3`** (Tỉnh thành và hai bảng Ngành hàng, Top khách hàng ở Tổng quan có cùng kỳ, tăng trưởng, cả năm ngoái —
+không cần migrate; `bc-p12-r2`: số cũ làm kỳ so sánh trong các báo cáo khác, tắt được ở trang nạp; Theo tháng chỉ so trên
 các tháng đã trọn; **cần `bench migrate`**: site đã nạp số cũ thì từ lúc đó các báo cáo dùng số cũ; `bc-p12-r1`: màn Lịch sử bán
 hàng + trang Nạp số hệ thống cũ — **cần `bench migrate`** để tạo ba bảng số cũ; chưa migrate thì trang nạp báo rõ, màn khác không bị ảnh hưởng; `bc-p11-r2`: màn Kinh doanh › Theo ngày có lại lịch tháng kèm bán ra từng ngày; `bc-p11-r1`: màn này viết lại theo tab Theo ngày của app kd; bản trước `bc-p10-r3`: "đã vào hộp
 chưa nhập kho" theo mốc tính nợ vào hộp của sx — D230): sau `bench build` + `restart`, gõ `BC.build` trong

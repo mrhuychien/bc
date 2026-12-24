@@ -11,6 +11,8 @@ so tháng trước cùng số ngày). Doanh số loại opening; trả hàng = h
 hist=1 (get_summary, get_channels, get_monthly, get_top_products): xin ghép số hệ thống cũ — chỉ có tác dụng khi đã nạp
 số cũ và "Dùng trong báo cáo" ở màn Nạp số hệ thống cũ đang bật; phần ghép và các khoá thêm nằm ở bc.api._ls_kd. Không
 thì mọi method chạy đúng câu truy vấn, khoá cache và payload như trước khi có số cũ.
+hist=1 ở get_provinces, get_item_groups, get_top_customers: xin thêm kỳ so sánh (cùng kỳ, cả năm ngoái, tăng trưởng) — số
+hệ thống cũ + hoá đơn khi số cũ đang được dùng, không thì chỉ hoá đơn; cũng dựng ở bc.api._ls_kd.
 
 [VERIFY port] SQL dưới đây dựng theo mô tả cột của 15 report (SPEC bảng 3) vì phiên
 build không truy cập được site. Trước khi nghiệm thu chạy:
@@ -449,10 +451,11 @@ def get_daily_report(year=None, month=None, channel=None, refresh=0):
 
 
 @frappe.whitelist()
-def get_item_groups(refresh=0):
+def get_item_groups(refresh=0, hist=0):
 	"""Doanh số bán ra theo ngành hàng (item_group dòng hoá đơn), năm TC đến hôm nay.
 
-	rows: [{item_group, amount}] giảm dần
+	rows: [{item_group, amount}] giảm dần; hist=1 thêm cùng kỳ, cả năm ngoái, tăng trưởng, và xếp theo nhóm hiện tại của mã
+	hàng thay cho nhóm ghi trên hoá đơn (_ls_kd.nganh_hang)
 	"""
 	_guard("tong-quan")
 
@@ -473,14 +476,17 @@ def get_item_groups(refresh=0):
 		return {"rows": [{"item_group": r.item_group or "Khác", "amount": flt(r.amount)} for r in rows],
 			"meta": {"fy": _fy_meta(fy)}}
 
+	if cint(hist):
+		c = _ls_kd.dung(hist)
+		return run_cached("kd.get_item_groups", _ls_kd.khoa(c), lambda: _ls_kd.nganh_hang(c, _fy_meta(fy_range())), refresh)
 	return run_cached("kd.get_item_groups", {}, build, refresh)
 
 
 @frappe.whitelist()
-def get_top_customers(limit=8, refresh=0):
+def get_top_customers(limit=8, refresh=0, hist=0):
 	"""Top khách hàng theo doanh số bán ra năm TC đến hôm nay.
 
-	rows: [{customer, customer_id, amount}]
+	rows: [{customer, customer_id, amount}]; hist=1 thêm cùng kỳ, cả năm ngoái, tăng trưởng và ref_rows (_ls_kd.khach_dau)
 	"""
 	_guard("tong-quan")
 	limit = min(max(cint(limit) or 8, 1), 50)
@@ -502,6 +508,10 @@ def get_top_customers(limit=8, refresh=0):
 		return {"rows": [{"customer": r.customer or r.customer_id, "customer_id": r.customer_id,
 			"amount": flt(r.amount)} for r in rows], "meta": {"fy": _fy_meta(fy), "limit": limit}}
 
+	if cint(hist):
+		c = _ls_kd.dung(hist)
+		return run_cached("kd.get_top_customers", _ls_kd.khoa(c, limit=limit),
+			lambda: _ls_kd.khach_dau(c, _fy_meta(fy_range()), limit), refresh)
 	return run_cached("kd.get_top_customers", {"limit": limit}, build, refresh)
 
 
@@ -549,10 +559,10 @@ def get_monthly(refresh=0, hist=0):
 
 
 @frappe.whitelist()
-def get_provinces(refresh=0):
+def get_provinces(refresh=0, hist=0):
 	"""Doanh số bán ra theo tỉnh (chuẩn hoá 34 tỉnh), năm TC đến hôm nay.
 
-	rows: [{province, sales, pct}] giảm dần; pct = % tổng doanh số.
+	rows: [{province, sales, pct}] giảm dần; pct = % tổng doanh số. hist=1 thêm cùng kỳ, cả năm ngoái, tăng trưởng (_ls_kd.tinh)
 	"""
 	_guard("tinh-thanh")
 	from bc.api import _provinces
@@ -598,6 +608,9 @@ def get_provinces(refresh=0):
 			key=lambda x: x["sales"], reverse=True)
 		return {"rows": out, "meta": {"fy": _fy_meta(fy), "source": col or "customer.territory", "total": total}}
 
+	if cint(hist):
+		c = _ls_kd.dung(hist)
+		return run_cached("kd.get_provinces", _ls_kd.khoa(c), lambda: _ls_kd.tinh(c, _fy_meta(fy_range())), refresh)
 	return run_cached("kd.get_provinces", {}, build, refresh)
 
 

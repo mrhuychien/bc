@@ -327,9 +327,8 @@ class _DB:
 		return bool(self.sql("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = %s",
 			(f"tab{doctype}",)))
 
-	def has_column(self, doctype, column):
-		return bool(self.sql("""SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-			AND table_name = %s AND column_name = %s""", (f"tab{doctype}", column)))
+	def has_column(self, doctype, column):  # như v16: so tên cột ở Python — "custom_tinh" không phải "custom_tỉnh"
+		return column in self.get_table_columns(doctype)
 
 	def get_table_columns(self, doctype):
 		return [r[0] for r in self.sql("""SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE()

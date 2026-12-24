@@ -1,22 +1,24 @@
-"""Bộ thử số hệ thống cũ làm KỲ SO SÁNH trong các báo cáo đang có (đặc tả §3, §5.5): tham số hist = 1 của bc.api.kd
-(get_summary, get_channels, get_monthly, get_top_products), bc.api.tet (get_npp_growth, get_npp_detail, get_mt_detail,
-get_items) và bc.api.live (get_snapshot: luỹ kế năm tài chính); phần ghép nằm ở bc.api._ls_kd.
+"""Bộ thử số hệ thống cũ làm KỲ SO SÁNH trong các báo cáo đang có (đặc tả §3, §5.5; r3 §1): tham số hist = 1 của bc.api.kd
+(get_summary, get_channels, get_monthly, get_top_products và ba bảng bán ra get_provinces, get_item_groups, get_top_customers),
+bc.api.tet (get_npp_growth, get_npp_detail, get_mt_detail, get_items), bc.api.live (get_snapshot: luỹ kế năm tài chính); phần
+ghép nằm ở bc.api._ls_kd.
 
 DB riêng: <BC_TEST_DB> (mặc định bc_test_ls_kd), dựng bằng ls_seed.world() trên lược đồ rút gọn (chỉ các bảng những method
 này và bộ nạp đọc / ghi), thêm các ca khó của bo_sung(). Phép đo cỡ thật (150 nghìn dòng số cũ, bảng sản phẩm quá 300 mã)
 chạy trong tiến trình con trên <BC_TEST_DB_BIG> (mặc định <BC_TEST_DB>_big).
 
-Số kỳ vọng: viết tay (TAY_TC, TAY_TET, phần E) hoặc tính lại từ dòng TRẦN bằng ls_seed.naive_hist / naive_live và các hàm
-mong_* trong file này (cửa sổ, chất lượng, cặp đủ tháng, tập dòng, thứ tự viết lại từ đặc tả) — KHÔNG gọi bc.api._ls hay
+Số kỳ vọng: viết tay (TAY_TC, TAY_TET, phần E, O – R) hoặc tính lại từ dòng TRẦN bằng ls_seed.naive_hist / naive_live và các
+hàm mong_* trong file này (cửa sổ, chất lượng, cặp đủ tháng, tập dòng, thứ tự viết lại từ đặc tả) — KHÔNG gọi bc.api._ls hay
 _ls_kd. "Như hôm nay" = kd.py, tet.py, live.py của commit 1705a32 (git show) nạp thành ba module riêng, chạy trên cùng DB: máy
 chạy bộ thử phải có lịch sử git, không có thì trượt một dòng nói rõ. Không mạng.
 
 Phần: A tĩnh (chữ y hệt 1705a32, _guard, chữ ký) · B năm tài chính viết tay · C hist = 0 khi số cũ đang công bố = bản
 1705a32 (payload, câu SQL, khoá cache) · D mọi số của mọi dòng, chín ngày xem × hai cách so Tết · E Hàng Tết viết tay, tập
 dòng, mã ẩn · F cấu hình khác (mốc, tháng chồng, năm TC, mục tiêu, loại hàng, hôm nay còn trong số cũ …; F4 ép một cặp cắt giữa
-tháng) · G cache (G2: số cũ đổi đúng lúc một request đang dở) · H quyền, dạng của hist · I bộ thu thập của Trợ lý AI · N Thời gian
-thực (thẻ Phòng Chủ tịch) · K hist = 1 mà số cũ không dùng được = bản 1705a32 · L cỡ thật + cắt 300 dòng (tiến trình con) · M soát
-chung mọi payload đã nhận.
+tháng) · O ngành hàng (số cũ tính vào nhóm nào), P top khách, Q tỉnh thành, R năm trước đã nằm trên ERPNext: thế giới nhỏ, số viết
+tay · G cache (G2: số cũ đổi đúng lúc một request đang dở) · H quyền, dạng của hist · I bộ thu thập của Trợ lý AI · N Thời gian
+thực (thẻ Phòng Chủ tịch) · K hist = 1 mà số cũ không dùng được = bản 1705a32 (ba bảng bán ra: kỳ so chỉ từ hoá đơn) · L cỡ thật +
+cắt 300 dòng (tiến trình con) · M soát chung mọi payload đã nhận.
 
 Chạy: BC_TEST_DB=bc_test_ls_kd python3 -B test_ls_kd.py       (thêm "nho": bỏ phần L; "lon": chỉ phần L, ngay trên BC_TEST_DB;
 BC_TEST_GIO=1: in số giây của từng phần)
@@ -35,20 +37,21 @@ import sys
 import tempfile
 import time
 import traceback
+import unicodedata
 from fractions import Fraction
 
 os.environ.setdefault("BC_TEST_DB", "bc_test_ls_kd")  # DB riêng; phần cỡ thật dùng <DB>_big
 
 import ls_seed as S  # noqa: E402  (nạp seed: sys.path, bỏ qua khi không có MariaDB)
 import seed  # noqa: E402
-from seed import Check, bc_settings, drop_doctype, insert  # noqa: E402
+from seed import Check, bc_settings, drop_column, drop_doctype, insert  # noqa: E402
 
 import frappe  # noqa: E402  (giả)
 import ls_fixture as F  # noqa: E402
 from paths import BC_ROOT, DB  # noqa: E402
 
 from bc.ai import collect, qa  # noqa: E402
-from bc.api import kd, live, ls_nap, sections, tet  # noqa: E402
+from bc.api import kd, live, ls, ls_nap, sections, tet  # noqa: E402
 from bc.bc.doctype.bc_sales_history_customer.bc_sales_history_customer import BCSalesHistoryCustomer  # noqa: E402
 from bc.bc.doctype.bc_sales_history_item.bc_sales_history_item import BCSalesHistoryItem  # noqa: E402
 
@@ -68,7 +71,7 @@ S.reset = reset  # ls_seed.world() dựng DB bằng tên này
 TET = {**S.TET_SEED, 2028: "2028-01-26"}  # ngày 10/05/2027 đã cần ngày Tết 2028
 c = Check()
 
-# Mười lời gọi của tám method: nhãn → (module, hàm, tham số, mảng của _guard)
+# Mười lời gọi của tám method có sẵn cột năm trước: nhãn → (module, hàm, tham số, mảng của _guard)
 CAC = {
 	"tổng quan": ("kd", "get_summary", {}, "tong-quan"),
 	"kênh": ("kd", "get_channels", {}, "tong-quan"),
@@ -84,9 +87,18 @@ CAC = {
 CAC_TET = tuple(CAC)[5:]  # lời gọi theo mùa Tết — cách so (lịch dương / căn theo Tết) chỉ đụng tới các lời gọi này
 SAN_PHAM = tuple(CAC)[3:6]
 THEO_KHACH = tuple(CAC)[6:9]
+# Ba bảng bán ra (r3): bản GOC không có cột năm trước nào nên hist = 1 LUÔN thêm kỳ so, cả khi không kỳ nào chạm số cũ (lúc đó
+# mọi lời gọi của CAC trả payload y như hist = 0)
+BA = {
+	"tỉnh": ("kd", "get_provinces", {}, "tinh-thanh"),
+	"ngành hàng": ("kd", "get_item_groups", {}, "tong-quan"),
+	"top khách": ("kd", "get_top_customers", {}, "tong-quan"),
+	"top khách 50": ("kd", "get_top_customers", {"limit": 50}, "tong-quan"),
+}
+BANG_KY = {**CAC, **BA}  # mọi lời gọi có dòng số theo kỳ
 # Ảnh chụp vận hành của Thời gian thực: chỉ khối fy (năm nay / cùng kỳ) có số cũ, payload dạng khác nên đứng riêng
 TT = "thời gian thực"
-LOI_GOI = {**CAC, TT: ("live", "get_snapshot", {}, "thoi-gian-thuc")}
+LOI_GOI = {**BANG_KY, TT: ("live", "get_snapshot", {}, "thoi-gian-thuc")}
 
 
 # ═══ Tiện ích ═════════════════════════════════════════════════════════════════
@@ -154,8 +166,8 @@ def goi_tho(nhan, ban=None, **them) -> dict:
 	m, ten, ts, _mang = LOI_GOI[nhan]
 	tu = len(frappe.db.queries)
 	p = getattr((ban or {"kd": kd, "tet": tet, "live": live})[m], ten)(**ts, **them)
-	if them.get("hist"):
-		if nhan in CAC:
+	if frappe.utils.cint(them.get("hist")):
+		if nhan in BANG_KY:
 			_DA_NHAN.append((nhan, p))
 		_CAU_LA.extend(f"{nhan}: {q}" for q in map(str, frappe.db.queries[tu:])
 			if not q.lstrip().upper().startswith("SELECT") or _DONG_HO.search(q))
@@ -316,12 +328,13 @@ def song_dau(w, nay) -> str | None:
 
 def chat(w, a, b, tet=False) -> dict:
 	"""{used, q, est} của số cũ trong cửa sổ [a, b] — đếm từng ngày (§3.3); tet: áp quy ước tháng Tết. Có tháng mà không hệ
-	thống nào có đủ số (ngoài số cũ, và hệ thống mới chưa bán đều — w.moi, đặt ở xem()) → thêm gap: các tháng đó."""
+	thống nào có đủ số (ngoài số cũ, và hệ thống mới chưa bán đều — w.moi, đặt ở xem()) → thêm gap: các tháng đó; mốc trước
+	tháng đầu của số cũ (không tháng nào được dùng) thì như chưa có số cũ, không xét."""
 	ngay, ho, x = {}, [], a
 	while x <= b:
 		if w.first <= thang(x) <= w.cutover:
 			ngay.setdefault(thang(x), []).append(x.day)
-		elif thang(x) not in ho and not (w.moi and thang(x) >= w.moi):
+		elif w.first <= w.cutover and thang(x) not in ho and not (w.moi and thang(x) >= w.moi):
 			ho.append(thang(x))
 		x += MOT
 	q, est = "exact", []
@@ -350,7 +363,8 @@ def cap_tron(w, a, b, pa, chan=None, tet=False):
 
 
 def tang(nay, truoc):
-	return round((nay - truoc) / truoc * 100, 1) if truoc else None
+	"""Kỳ trước bằng 0 hay âm (file cũ có dòng ghi ngược dấu) → không có tăng trưởng."""
+	return round((nay - truoc) / truoc * 100, 1) if truoc > 0 else None
 
 
 def ty_le(tu, mau):
@@ -380,7 +394,8 @@ def tien(x) -> dict:
 
 
 def co_dung(cl) -> bool:
-	return any(x["used"] for x in cl.values())
+	"""Báo cáo có dính tới số cũ: một kỳ chạm số cũ, hay có tháng thiếu số giữa hai hệ thống."""
+	return any(x["used"] or "gap" in x for x in cl.values())
 
 
 def khong_so(*cl) -> bool:
@@ -549,6 +564,105 @@ def mong_ma_tet(ca, nen):
 	return {"rows": rows, "meta": meta}
 
 
+def gon(s, bo_dau=False) -> str:
+	"""Tên nhóm hàng để so: không kể hoa thường, khoảng trắng thừa; bo_dau: không kể cả dấu (đ như d)."""
+	s = " ".join(unicodedata.normalize("NFC", s).split()).casefold()
+	if bo_dau:
+		s = "".join(x for x in unicodedata.normalize("NFD", s) if not unicodedata.combining(x)).replace("đ", "d")
+	return s
+
+
+def nhom_dung(w) -> dict:
+	"""{khoá mã cũ: (nhóm hàng đang dùng mà số của nó tính vào, nhóm chỉ có ở hệ thống cũ không)} — r3 §1, Ngành hàng."""
+	co, ra = [r[0] for r in frappe.db.sql("SELECT name FROM `tabItem Group`")], {}
+	co_ma = {r[0] for r in frappe.db.sql("SELECT item_group FROM `tabItem`")}
+	# "Khác" (dòng không ghi nhóm) và hai nhóm của BC Settings là nhóm đang dùng cả khi ERPNext không có nhóm tên đó
+	rieng = {k: w.settings[f"{x}_item_group"] for k, x in (("tet", "tet"), ("traditional", "traditional"))}
+	co += [x for x in ("Khác", *rieng.values()) if gon(x) not in {gon(y) for y in co}]
+
+	def ung(ten):
+		"""Tên y hệt; không có thì MỘT nhóm duy nhất trùng khi gọn chữ; rồi MỘT nhóm duy nhất trùng khi bỏ cả dấu."""
+		cac = [[x for x in co if x == ten], *([x for x in co if gon(x, d) == gon(ten, d)] for d in (False, True))]
+		return next((x[0] for x in cac if len(x) == 1), None)
+
+	for ma, khoa in w.keys["items"].items():
+		cu, loai = w.old_item_group[ma], w.kind[ma]
+		if not khoa.startswith("ls:"):  # đã khớp: nhóm của Item đang dùng, nhóm cũ ghi gì cũng vậy
+			ra[khoa] = w.item_group[khoa] or "Khác", False
+		elif loai != "other":
+			ra[khoa] = ung(rieng[loai]) or rieng[loai], False
+		elif not cu or ung(cu) in {ung(x) or x for x in rieng.values()}:  # tên là nhóm Tết mà quản trị đặt "khác": không về lại Tết
+			ra[khoa] = "Khác", False
+		else:  # nhóm trống trên ERPNext không phải nhóm đang bán
+			ten = ung(cu) or cu
+			ra[khoa] = ten, ten not in co_ma and gon(ten) != gon("Khác")
+	return ra
+
+
+def ban_ra(w, a, b, by=None) -> dict:
+	"""{khoá: đồng} BÁN RA của [a, b], số cũ + hoá đơn; by = "group": nhóm hàng đang dùng (các mã cũ của nhóm cộng xong mới tròn)."""
+	if by != "group":
+		return {k: x["sales"] for k, x in gop(w, a, b, by=by).items()}
+	nhom, cu, ra = nhom_dung(w), {}, {}
+	for k, x in S.naive_hist(w, a, b, by="item")["rows"].items():
+		cu.setdefault(nhom[k][0], []).append(x["sales"])
+	for x in w.live:
+		if a <= x["date"] <= b and not x["is_return"]:
+			ra[nhom_dong(w, x)] = ra.get(nhom_dong(w, x), 0) + x["amount"]
+	return {k: S.round_half(sum(cu.get(k, ()))) + ra.get(k, 0) for k in {*cu, *ra}}
+
+
+def nhom_dong(w, x) -> str:
+	"""Nhóm hàng của một dòng hoá đơn: nhóm hiện tại của mã; mã không còn (hay để trống nhóm) thì nhóm ghi trên hoá đơn."""
+	return w.item_group.get(x["item_code"]) or x["item_group"] or "Khác"
+
+
+def mong_ba(ca, nen, by, limit=None):
+	"""Ba bảng bán ra (r3 §1): ba kỳ của Tổng quan; không kỳ nào chạm số cũ thì chỉ từ hoá đơn — tăng trưởng tính thẳng, không
+	history, không closed."""
+	w, ky = ca.w, ky_tc(ca)
+	cl = {k: chat(w, *v) for k, v in ky.items()}
+	uoc = co_dung(cl) and khong_so(cl["current"], cl["same_period"])
+	cap = cap_tron(w, *ky["current"], ky["same_period"][0]) if uoc else None
+	khoang = [*ky.values(), *(cap[:2] if cap else ())]
+	tong, bang = [ban_ra(w, *k)[None] for k in khoang], [ban_ra(w, *k, by) for k in khoang]
+	cot, khoa = {"province": ("sales", "province"), "group": ("amount", "item_group"), "customer": ("amount", "customer_id")}[by]
+	if by == "group":  # nhóm của hệ thống cũ mà hoá đơn của các kỳ này có đúng tên đó thì là nhóm đang dùng
+		nhom = nhom_dung(w).values()
+		chi_cu = {t for t, cu in nhom if cu} - {t for t, cu in nhom if not cu} - {nhom_dong(w, x) for x in w.live
+			if not x["is_return"] and any(a <= x["date"] <= b for a, b in khoang)}
+	ten_cu = {k: ten for ten, k in w.keys["customers"].items() if k.startswith("ls:")}
+	rows = []
+	for k in {k for x in bang for k in x}:
+		s = [x.get(k, 0) for x in bang]
+		if not any(s[:3]):
+			continue
+		cu = k in (chi_cu if by == "group" else ten_cu)
+		x = {khoa: k, cot: s[0], "same_period": s[1], "last_year": s[2], "growth": None if uoc or cu else tang(s[0], s[1])}
+		if cap:
+			x.update(cur_closed=s[3], sp_closed=s[4], growth_closed=None if cu else tang(s[3], s[4]))
+		if by == "province":
+			x["pct"] = ty_le(s[0], tong[0])  # cả nước chưa bán đồng nào → None
+		else:
+			x["old_only"] = cu
+		if by == "customer":
+			x["customer"] = ten_cu[k] if cu else w.customer_name[k]
+		rows.append(x)
+	rows.sort(key=lambda r: (by == "group" and r["old_only"], -r[cot], -r["same_period"], r[khoa]))
+	ra = {"rows": rows, "meta": {**nen["meta"], "compare": {**dict(zip(ky, tong)), "growth": None if uoc else tang(*tong[:2])}}}
+	if by == "province":
+		ra["meta"]["total"] = tong[0]
+	if by == "customer":
+		truoc = sorted((r for r in rows if r["same_period"] > 0), key=lambda r: (-r["same_period"], -r["last_year"], r[khoa]))
+		ra["rows"] = [r for r in rows if r[cot] > 0][:limit]
+		ra["ref_rows"] = [r for r in truoc[:limit] if r not in ra["rows"]]
+	if co_dung(cl):
+		ra["meta"]["history"] = {"cutover": w.cutover, "ref": cl}
+	if cap:
+		ra["meta"]["closed"] = {**cap[2], "current": tong[3], "same_period": tong[4], "growth": tang(*tong[3:])}
+	return ra
+
+
 MONG = {
 	"tổng quan": mong_tong_quan,
 	"kênh": mong_kenh,
@@ -560,6 +674,10 @@ MONG = {
 	"NPP chi tiết": functools.partial(mong_khach, kenh="npp", chi_tiet=True),
 	"siêu thị": functools.partial(mong_khach, kenh="mt", chi_tiet=True),
 	"mã hàng Tết": mong_ma_tet,
+	"tỉnh": functools.partial(mong_ba, by="province"),
+	"ngành hàng": functools.partial(mong_ba, by="group"),
+	"top khách": functools.partial(mong_ba, by="customer", limit=8),
+	"top khách 50": functools.partial(mong_ba, by="customer", limit=50),
 }
 
 
@@ -569,7 +687,7 @@ def xem(w, ngay, cac=None, **cau_hinh) -> list:
 	ca, ra = Ca(w, ngay, **cau_hinh), []
 	w.moi = song_dau(w, ca.d)
 	with S.on_day(ngay):
-		for nhan in cac or CAC:
+		for nhan in cac or BANG_KY:
 			ra.append((f"{nhan} {ngay}", goi(nhan, hist=1), MONG[nhan](ca, goi(nhan))))
 	return ra
 
@@ -613,22 +731,26 @@ def nap(w, rows=None, moc="2026-04") -> None:
 _so_hd = itertools.count(1)
 
 
-def hoa_don(w, ngay, khach, dong_hang, tra=0, nhom="", duyet=1, dau_ky="No") -> str:
+def hoa_don(w, ngay, khach, dong_hang, tra=0, nhom="", duyet=1, dau_ky="No", tinh="Hà Nội", tinh_34=None) -> str:
 	"""Một hoá đơn của hệ thống mới, vào DB; vào w.live chỉ khi đã duyệt và không phải số dư đầu kỳ. dong_hang: [(mã, số hộp —
-	"0.1" được —, đồng)], âm khi trả hàng; nhom: nhóm khách ghi trên hoá đơn (mặc định: nhóm hiện tại của khách)."""
+	"0.1" được —, đồng[, nhóm hàng ghi trên dòng])], âm khi trả hàng; nhom: nhóm khách ghi trên hoá đơn (mặc định: nhóm hiện
+	tại của khách); tinh: tỉnh ghi trên hoá đơn, tinh_34: tên phải quy ra khi khác. Các báo cáo đọc net_total, net_amount: hai
+	cột base_* ghi gấp ba để đọc nhầm là lộ."""
 	ten, nhom = f"SI-KD-{next(_so_hd):04d}", w.customer_group[khach] if nhom == "" else nhom
 	ngay, tong = D.fromisoformat(ngay), sum(x[2] for x in dong_hang)
 	insert("Sales Invoice", name=ten, docstatus=duyet, posting_date=ngay, customer=khach, customer_name=w.customer_name[khach],
-		customer_group=nhom, net_total=tong, base_net_total=tong, is_return=tra, is_opening=dau_ky, company="HGC")
-	for i, (ma, sl, tien_dong) in enumerate(dong_hang, 1):
+		customer_group=nhom, net_total=tong, base_net_total=3 * tong, is_return=tra, is_opening=dau_ky, company="HGC",
+		**{"custom_tỉnh": tinh})
+	for i, (ma, sl, tien_dong, *khac) in enumerate(dong_hang, 1):
+		nhom_hang = khac[0] if khac else w.item_group[ma]
 		insert("Sales Invoice Item", name=f"{ten}-{i}", parent=ten, parenttype="Sales Invoice", parentfield="items", idx=i,
-			docstatus=duyet, item_code=ma, item_name=w.item_name[ma], item_group=w.item_group[ma], qty=sl, stock_qty=sl,
-			net_amount=tien_dong, base_net_amount=tien_dong)
+			docstatus=duyet, item_code=ma, item_name=w.item_name[ma], item_group=nhom_hang, qty=sl, stock_qty=sl,
+			net_amount=tien_dong, base_net_amount=3 * tien_dong)
 		if duyet != 1 or dau_ky != "No":
 			continue
 		w.live.append({"date": ngay, "invoice": ten, "customer": khach, "customer_name": w.customer_name[khach],
-			"customer_group": nhom, "item_code": ma, "item_name": w.item_name[ma], "item_group": w.item_group[ma],
-			"amount": tien_dong, "qty": Fraction(str(sl)), "is_return": tra, "province": "Hà Nội"})
+			"customer_group": nhom, "item_code": ma, "item_name": w.item_name[ma], "item_group": nhom_hang,
+			"amount": tien_dong, "qty": Fraction(str(sl)), "is_return": tra, "province": tinh_34 or tinh})
 	return ten
 
 
@@ -726,8 +848,21 @@ def cac_khoi(chu: str) -> dict:
 	return ra
 
 
+def bo_hist(chu: str) -> tuple:
+	"""Chữ của một method → (cây cú pháp sau khi bỏ docstring, tham số cuối hist = 0 và khối `if cint(hist): … return …` ngay
+	trước câu return cuối; bỏ được đúng các thứ đó không)."""
+	f = ast.parse(chu).body[0]
+	f.body = f.body[1:] if ast.get_docstring(f) else f.body
+	khoi, ts = f.body[-2], f.args
+	dung = (ts.args[-1].arg == "hist" and ast.unparse(ts.defaults[-1]) == "0" and isinstance(khoi, ast.If) and not khoi.orelse
+		and ast.unparse(khoi.test) == "cint(hist)" and isinstance(khoi.body[-1], ast.Return))
+	if dung:
+		del f.body[-2], ts.args[-1], ts.defaults[-1]
+	return ast.dump(f), dung
+
+
 def phan_a():
-	print(f"\nA. Tĩnh: ngoài chín method (và _fy_sales) thì kd.py, tet.py, live.py, bộ thu thập của Trợ lý AI y hệt bản {GOC}")
+	print(f"\nA. Tĩnh: ngoài mười hai method (và _fy_sales) thì kd.py, tet.py, live.py, bộ thu thập của Trợ lý AI y hệt bản {GOC}")
 	def doc(tep):
 		with open(os.path.join(BC_ROOT, tep), encoding="utf-8") as f:
 			return f.read()
@@ -736,11 +871,17 @@ def phan_a():
 	c(f"đọc được bản {GOC} bằng git show (KHÔNG đọc được thì phần C, I, K không so được với bản trước khi có số cũ)",
 		all(cu.values()), f"git -C {BC_ROOT} show {GOC}:… lỗi — cần bản sao có lịch sử git (không phải bản nông)")
 	if all(cu.values()):
-		sau_ham = ("get_daily", "get_orders", "get_daily_report", "get_item_groups", "get_top_customers", "get_provinces")
+		ba_ham, ba_cu = {x[1] for x in BA.values()}, ("get_daily", "get_orders", "get_daily_report")
 		a, b = cac_khoi(cu["bc/api/kd.py"]), cac_khoi(doc("bc/api/kd.py"))
-		c("kd: " + ", ".join(sau_ham) + " — chữ y nguyên", all(a[h] == b.get(h) for h in sau_ham),
-			[h for h in sau_ham if a[h] != b.get(h)])
-		for tep, ham, them in (("bc/api/kd.py", {"get_summary", "get_channels", "get_monthly", "get_top_products"}, set()),
+		c("kd: " + ", ".join(ba_cu) + " — chữ y nguyên", all(a[h] == b.get(h) for h in ba_cu),
+			[h for h in ba_cu if a[h] != b.get(h)])
+		for h in sorted(ba_ham):
+			f = ast.parse(a[h]).body[0]
+			f.body = f.body[1:]  # docstring được đổi
+			moi, dung = bo_hist(b[h])
+			c(f"kd.{h}: bỏ tham số hist và một khối `if cint(hist)` đứng ngay trước câu cuối thì còn y nguyên mã cũ", dung
+				and moi == ast.dump(f), dung)
+		for tep, ham, them in (("bc/api/kd.py", {"get_summary", "get_channels", "get_monthly", "get_top_products", *ba_ham}, set()),
 				("bc/api/tet.py", {"get_npp_growth", "get_npp_detail", "get_mt_detail", "get_items"}, {"_co_so_cu"}),
 				("bc/api/live.py", {"_fy_sales", "get_snapshot"}, set())):
 			a, b = cac_khoi(cu[tep]), cac_khoi(doc(tep))
@@ -749,7 +890,8 @@ def phan_a():
 				({k for k in a if a[k] != b.get(k)}, set(b) - set(a)))
 		c("bc/ai/collect.py: cả tệp y nguyên (bộ thu thập không biết tới hist)", cu["bc/ai/collect.py"] == doc("bc/ai/collect.py"))
 	for m, tham_so in (("kd", {"get_summary": "refresh=0, hist=0", "get_channels": "refresh=0, hist=0",
-			"get_monthly": "refresh=0, hist=0", "get_top_products": "group='all', refresh=0, hist=0"}),
+			"get_monthly": "refresh=0, hist=0", "get_top_products": "group='all', refresh=0, hist=0", "get_provinces":
+			"refresh=0, hist=0", "get_item_groups": "refresh=0, hist=0", "get_top_customers": "limit=8, refresh=0, hist=0"}),
 			("tet", dict.fromkeys(("get_npp_growth", "get_npp_detail", "get_mt_detail", "get_items"), "refresh=0, hist=0")),
 			("live", {"get_snapshot": "refresh=0, hist=0"})):
 		mang = {ten: x for _m, ten, _t, x in LOI_GOI.values() if _m == m}
@@ -808,6 +950,7 @@ def phan_b(w):
 		with S.on_day(ngay):
 			tq, kn, th = (goi(n, hist=1) for n in ("tổng quan", "kênh", "theo tháng"))
 			sp = [goi(n, hist=1) for n in ("sản phẩm", "sản phẩm truyền thống")]
+			ba = {n: goi(n, hist=1)["meta"] for n in BA}
 			fy = goi(TT, hist=1)["fy"]
 		ky = {r["period"]: r for r in tq["rows"]}
 		nay = {k: ky["current"][k] for k in ("sales", "returns", "net")}
@@ -839,6 +982,12 @@ def phan_b(w):
 				"same_period")}}),
 			("thời gian thực · cặp đủ tháng", fy.get("closed"), {**tron, "growth": tang(nay_tron, bon_so(*cap[4:])["sales"])}
 				if cap else None)]
+		for n, m in ba.items():
+			dung += [(f"{n} · tổng ba kỳ", m["compare"], {"current": nay["sales"], "same_period": cung[0] * _TR,
+					"last_year": CA_NAM_2025[0] * _TR, "growth": None if est else tang(nay["sales"], cung[0] * _TR)}),
+				(f"{n} · số cũ", m.get("history"), {"cutover": "2026-04", "ref": ref}),
+				(f"{n} · cặp đủ tháng", m.get("closed"), {**tron, "current": nay_tron, "same_period": cap[4] * _TR,
+					"growth": tang(nay_tron, cap[4] * _TR)} if cap else None)]
 		cap_tq, cap_kn = tq["meta"].get("closed") or {}, kn["meta"].get("closed") or {}
 		if cap:
 			dung += [("tổng quan · cặp đủ tháng", {k: v for k, v in cap_tq.items() if k in tron}, tron),
@@ -861,28 +1010,69 @@ def phan_c(goc):
 	if not goc:
 		c("cần bản gốc để so", False)
 		return
+
+	def cap(nhan, **them) -> list:
+		return [(" · ".join((nhan, *map(repr, them.values()), ten)), a, b) for ten, a, b in zip(("payload", "câu SQL", "khoá cache"),
+			mot_lan(nhan, **them), mot_lan(nhan, goc))]
+
 	dat(cache_ttl=300)
-	for che_do in ("calendar", "tet_aligned"):
+	for che_do, cac in (("calendar", LOI_GOI), ("tet_aligned", CAC_TET)):
 		dat(tet_compare_mode=che_do)
 		for ngay in NGAY:
-			hai = []
 			with S.on_day(ngay):
-				for nhan in LOI_GOI if che_do == "calendar" else CAC_TET:
-					hai.append((nhan, mot_lan(nhan), mot_lan(nhan, goc)))
-			so_nhieu(f"{ngay}, so Tết {che_do}: {len(hai)} lời gọi", [(f"{nhan} · {ten}", a[i], b[i]) for nhan, a, b in hai
-				for i, ten in enumerate(("payload", "câu SQL", "khoá cache"))])
+				so_nhieu(f"{ngay}, so Tết {che_do}: {len(cac)} lời gọi", [x for nhan in cac for x in cap(nhan)])
+	for ngay in ("2026-12-15", "2027-05-10"):
+		with S.on_day(ngay):
+			so_nhieu(f"{ngay}: ba bảng bán ra, hist gửi lên là 0, \"0\", rỗng, None, chữ lạ (đọc bằng cint) — cũng y như bản cũ",
+				[x for nhan in BA for h in (0, "0", "", None, "abc") for x in cap(nhan, hist=h)])
 	dat(cache_ttl=0, tet_compare_mode="calendar")
 
 
 # ═══ D. Mọi số ════════════════════════════════════════════════════════════════
+def khop_tong_quan(ngay) -> list:
+	"""r3 §1: tổng của ba bảng bán ra (compare, closed) = "Doanh số bán ra" của Tổng quan cùng lúc, ± 1 đ; các dòng của tỉnh,
+	ngành hàng cộng lại = tổng đó (mỗi dòng tròn riêng: lệch không quá nửa đồng một dòng)."""
+	def gan(a, b, sai=1):
+		"""b khi hai số lệch nhau không quá `sai` (cả khi nằm trong dict cùng khoá), không thì a."""
+		if isinstance(a, dict) and isinstance(b, dict):
+			return {k: gan(v, b.get(k)) if k in ("current", "same_period", "last_year") else v for k, v in a.items()}
+		return b if a is not None and b is not None and abs(a - b) <= sai else a
+
+	with S.on_day(ngay):
+		tq, ds, ra = goi("tổng quan", hist=1), {n: goi(n, hist=1) for n in BA}, []
+	kv, cap = {**{r["period"]: r["sales"] for r in tq["rows"]}, "growth": lay(tq, "meta.growth.sales")}, tq["meta"].get("closed")
+	cap = cap and {**cap, **{k: cap[k]["sales"] for k in ("current", "same_period", "growth")}}
+	for n, p in ds.items():
+		cp, cl, rows = p["meta"]["compare"], p["meta"].get("closed"), p["rows"]
+		ra += [(f"{ngay} {n} · compare", gan(cp, kv), kv), (f"{ngay} {n} · closed", gan(cl, cap), cap)]
+		if n in ("tỉnh", "ngành hàng"):
+			ra += [(f"{ngay} {n} · cộng cột {cot}", gan(sum(r[cot] for r in rows), tong, len(rows) / 2), tong) for cot, tong in (
+				("sales" if n == "tỉnh" else "amount", cp["current"]), ("same_period", cp["same_period"]), ("last_year",
+				cp["last_year"]), *((("cur_closed", cl["current"]), ("sp_closed", cl["same_period"])) if cl else ()))]
+	return ra
+
+
+def nhu_lich_su(ngay) -> tuple:
+	"""Cả năm ngoái và năm nay của từng tỉnh = hai cột cuối của Lịch sử bán hàng › Tỉnh thành (số cũ lẫn hoá đơn) cùng lúc —
+	khi hôm nay đã qua hết tháng mốc: màn đó không chia tháng của hệ thống cũ theo ngày."""
+	with S.on_day(ngay):
+		p, mt = goi("tỉnh", hist=1), ls.get_matrix("tinh")["rows"]
+	kv = {r["province"]: r["sales"][-2:] for r in mt if any(r["sales"][-2:])}
+	return f"{ngay} · Lịch sử bán hàng", {r["province"]: [r["last_year"], r["sales"]] for r in p["rows"]}, kv
+
+
 def phan_d(w):
 	print("\nD. hist = 1: mọi số của mọi dòng, chất lượng từng kỳ, tăng trưởng, cặp đủ tháng, thứ tự dòng = kỳ vọng tính lại")
-	for che_do, cac in (("calendar", CAC), ("tet_aligned", CAC_TET)):
+	for che_do, cac in (("calendar", BANG_KY), ("tet_aligned", CAC_TET)):
 		dat(tet_compare_mode=che_do)
 		for ngay in NGAY:
 			for ten, p, kv in xem(w, ngay, cac, can_tet=che_do == "tet_aligned"):
 				so(f"{ten}{' (căn theo Tết)' if che_do == 'tet_aligned' else ''}: {len(kv['rows'])} dòng", p, kv)
 	dat(tet_compare_mode="calendar")
+	so_nhieu("chín ngày xem: tổng ba kỳ và cặp đủ tháng của tỉnh, ngành hàng, top khách = bán ra của Tổng quan; các dòng tỉnh, "
+		"ngành hàng cộng lại = tổng", [x for ngay in NGAY for x in khop_tong_quan(ngay)])
+	so_nhieu("cả năm ngoái, năm nay của từng tỉnh = Lịch sử bán hàng › Tỉnh thành", [nhu_lich_su(x) for x in ("2026-04-30", *NGAY,
+		"2027-03-31") if x >= "2026-04-30"])
 
 
 # ═══ E. Hàng Tết viết tay, tập dòng ═══════════════════════════════════════════
@@ -1017,9 +1207,10 @@ def phan_e3(w):
 	for i, m in enumerate(sorted(w.an), 1):
 		insert("BC Hidden Item", parent="BC Settings", parenttype="BC Settings", parentfield="hidden_items", idx=i, item_code=m)
 	quen()
-	cac = (*SAN_PHAM, "mã hàng Tết")
+	cac = (*SAN_PHAM, "mã hàng Tết", *BA)
 	for ngay in ("2026-10-27", "2026-12-15"):
-		so_nhieu(f"{ngay}: ẩn MH01, MH05, MH12, SP-THU-0014 → ba bảng sản phẩm và bảng mã hàng Tết = kỳ vọng", xem(w, ngay, cac))
+		so_nhieu(f"{ngay}: ẩn MH01, MH05, MH12, SP-THU-0014 → ba bảng sản phẩm, bảng mã hàng Tết = kỳ vọng; ngành hàng, tỉnh, top "
+			"khách vẫn tính cả mã ẩn", xem(w, ngay, cac))
 	with S.on_day("2026-10-31"):
 		sp = goi("sản phẩm", hist=1)
 	so("ẩn mã đang dùng SP-THU-0014 không ẩn mã cũ chưa khớp cùng chữ; mã ẩn đã khớp mất cả phần số cũ",
@@ -1035,7 +1226,7 @@ def phan_f1(w):
 	print("\nF1. Dời mốc")
 	dat_moc(w, "2026-02")
 	for ngay in ("2026-10-27", "2026-12-15", "2027-02-10"):
-		so_nhieu(f"mốc 02/2026, {ngay}: mười lời gọi = kỳ vọng", xem(w, ngay))
+		so_nhieu(f"mốc 02/2026, {ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay))
 	with S.on_day("2026-12-15"):
 		th = [r for r in goi("theo tháng", hist=1)["rows"] if r["period"] == "last_year"]
 	so("… tháng 3, 4/2026 (sau mốc) không cộng số cũ: 0; tháng 2/2026 vẫn đủ", [(r["month"], r["sales"] > 0) for r in th[-4:]],
@@ -1047,7 +1238,7 @@ def phan_f1(w):
 			("2025-12", ("2027-01-15", "2027-02-10", "2027-02-25"))):
 		dat_moc(w, moc)
 		for ngay in cac_ngay:
-			so_nhieu(f"mốc {moc[5:]}/{moc[:4]}, {ngay} (kỳ so thiếu số): mười lời gọi = kỳ vọng", xem(w, ngay))
+			so_nhieu(f"mốc {moc[5:]}/{moc[:4]}, {ngay} (kỳ so thiếu số): mọi lời gọi = kỳ vọng", xem(w, ngay))
 	TT = ("sales", "returns", "net")
 	dat_moc(w, "2026-03")
 	with S.on_day("2027-04-15"):
@@ -1078,7 +1269,7 @@ def phan_f1(w):
 	la = [hoa_don(w, "2026-03-20", "NPP Thử Nghiệm A", [("MH01", 9, 900 * _TR)], duyet=0),
 		hoa_don(w, "2026-03-21", "NPP Thử Nghiệm A", [("MH01", 9, 900 * _TR)], duyet=2),
 		hoa_don(w, "2026-04-02", "NPP Thử Nghiệm A", [("MH01", 9, 900 * _TR)], dau_ky="Yes")]
-	so_nhieu("mốc 02/2026, tháng 3, 4 chỉ có hoá đơn nháp, đã huỷ, số dư đầu kỳ → vẫn thiếu số: mười lời gọi = kỳ vọng",
+	so_nhieu("mốc 02/2026, tháng 3, 4 chỉ có hoá đơn nháp, đã huỷ, số dư đầu kỳ → vẫn thiếu số: mọi lời gọi = kỳ vọng",
 		xem(w, "2027-04-15"))
 	bo_hoa_don(w, *la)
 	dat_moc(w, "2026-03")
@@ -1090,13 +1281,13 @@ def phan_f1(w):
 	bo_hoa_don(w, som)
 	dat_moc(w, "2026-04")
 	tra = hoa_don(w, "2026-05-28", "NPP Thử Nghiệm A", [("MH01", -9, -149 * _TR)], tra=1)
-	so_nhieu("tháng 05/2026 bán đều nhưng bị trả gần hết (bán đều xét trên BÁN RA) → không phải tháng thiếu số: mười lời gọi "
+	so_nhieu("tháng 05/2026 bán đều nhưng bị trả gần hết (bán đều xét trên BÁN RA) → không phải tháng thiếu số: mọi lời gọi "
 		"= kỳ vọng", xem(w, "2026-10-27"))
 	bo_hoa_don(w, tra)
 
 	dat_moc(w, "2026-06")  # số cũ 05, 06/2026 (62 và 15 triệu) chồng lên hoá đơn mới: cộng cả hai
 	for ngay in ("2026-06-10", "2026-10-27", "2027-05-10", "2027-06-30"):
-		so_nhieu(f"mốc 06/2026 (05, 06/2026 có cả hai nguồn), {ngay}: mười lời gọi = kỳ vọng", xem(w, ngay))
+		so_nhieu(f"mốc 06/2026 (05, 06/2026 có cả hai nguồn), {ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay))
 	with S.on_day("2026-10-27"):
 		th = {(r["period"], r["month"]): r["sales"] for r in goi("theo tháng", hist=1)["rows"]}
 		nen = {(r["period"], r["month"]): r["sales"] for r in goi("theo tháng")["rows"]}
@@ -1118,13 +1309,14 @@ def phan_f1(w):
 	so_nhieu("mốc trước tháng đầu có số cũ → payload y như hist = 0, không meta.history", [(f"{n} {ngay}", goi(n, hist=1), goi(n))
 		for ngay in ("2026-10-27", "2026-12-15") if S.set_today(ngay) for n in CAC])
 	S.reset_today()
+	so_nhieu("… tỉnh, ngành hàng, top khách: vẫn có kỳ so (chỉ từ hoá đơn), không history, không closed", xem(w, "2026-12-15", BA))
 	dat_moc(w, "2026-04")
 
 
 def phan_f2(w):
 	print("\nF2. Hôm nay còn nằm trong số cũ (cả hai phía đều có thể ước tính)")
 	for ngay in ("2026-02-10", "2026-04-15", "2025-02-28", "2024-02-29"):
-		so_nhieu(f"{ngay}: mười lời gọi = kỳ vọng", xem(w, ngay))
+		so_nhieu(f"{ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay))
 	with S.on_day("2026-02-10"):
 		ct, sp, tq = (goi(n, hist=1) for n in ("NPP chi tiết", "sản phẩm Tết", "tổng quan"))
 	so("10/02/2026, bảng theo khách: mùa này 10/17 trước Tết; kỳ so chặn ở mùng 1 Tết 29/01/2025, cặp cũng chặn ở đó",
@@ -1152,7 +1344,7 @@ def phan_f3(w):
 	print("\nF3. Năm tài chính, mục tiêu, loại hàng, hoá đơn lùi ngày, số cũ bắt đầu muộn")
 	dat(fy_start_month=1)
 	for ngay in ("2026-10-27", "2026-12-31", "2027-01-15"):
-		so_nhieu(f"năm TC từ tháng 1, {ngay}: mười lời gọi = kỳ vọng", xem(w, ngay, tu=1))
+		so_nhieu(f"năm TC từ tháng 1, {ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay, tu=1))
 	dat(fy_start_month=5)
 	for muc in (0, 35):
 		dat(tet_target_pct=muc)
@@ -1175,7 +1367,7 @@ def phan_f3(w):
 		hoa_don(w, "2026-01-16", "NPP Thử Nghiệm A", [("MH99", 2_000, 640_000_000)], duyet=2),  # đã huỷ
 		hoa_don(w, "2026-01-16", "NPP Thử Nghiệm A", [("MH99", 4_000, 990_000_000)], dau_ky="Yes")]  # số dư đầu kỳ
 	for ngay in ("2026-10-27", "2026-12-15", "2027-02-10"):
-		so_nhieu(f"hoá đơn lùi ngày về 01, 02/2026 (cộng cùng số cũ của tháng), {ngay}: mười lời gọi = kỳ vọng", xem(w, ngay))
+		so_nhieu(f"hoá đơn lùi ngày về 01, 02/2026 (cộng cùng số cũ của tháng), {ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay))
 	with S.on_day("2026-12-15"):
 		mh = goi("mã hàng Tết", hist=1)
 	so("… MH99 không có mã cũ, mùa trước có hoá đơn mới (12,1 + 3,2 hộp; không tính nháp, huỷ, đầu kỳ, hàng trả sau Tết) → 15,3",
@@ -1198,7 +1390,7 @@ def phan_f3(w):
 	frappe.db.sql(f"DELETE FROM `tab{SO}` WHERE period < '2025-03-01'")
 	giu, w.rows, w.first = w.rows, [r for r in w.rows if r["month"] >= "2025-03"], "2025-03"
 	for ngay in ("2026-10-31", "2026-12-15", "2026-02-10"):
-		so_nhieu(f"số cũ chỉ có từ 03/2025, {ngay}: mười lời gọi = kỳ vọng", xem(w, ngay))
+		so_nhieu(f"số cũ chỉ có từ 03/2025, {ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay))
 	with S.on_day("2026-10-31"):
 		mh = goi("mã hàng Tết", hist=1)
 	so("số cũ chỉ có từ 03/2025, giữa hai mùa: mùa đang xem (11/2025 → 02/2026) thuộc số cũ, mùa trước thì không → bảng mã hàng "
@@ -1221,22 +1413,22 @@ def phan_f4(w):
 	_ls.closed = lambda a, b, pa, cap=None: {"to": D(2026, 11, 20), "ref_to": D(2025, 11, 20), "label": "hết T11", "months": 7}
 	try:
 		with S.on_day("2026-12-15"):
-			ds = [(n, goi(n, hist=1)) for n in CAC]
+			ds = [(n, goi(n, hist=1)) for n in BANG_KY]
 	finally:
 		_ls.closed = that
 	c("không payload nào có closed; tăng trưởng vẫn null", not [n for n, p in ds if "closed" in p["meta"]]
-		and not [n for n, p in ds for r in p["rows"] if r.get("growth_pct") is not None or "growth_closed" in r],
+		and not [n for n, p in ds for r in p["rows"] if r.get("growth_pct", r.get("growth")) is not None or "growth_closed" in r],
 		[n for n, p in ds if "closed" in p["meta"]])
 	del _DA_NHAN[-len(ds):]  # cặp ép, không soát chung
 
 
 def phan_f5():
 	print("\nF5. Tháng đủ số: dòng số cũ ghi sai ngày; hoá đơn to, tháng chạy thử của hệ thống mới trước mốc")
-	KY, TT = ("sales", "returns", "net"), lambda t, n: [f"{t[:5]}{int(t[5:]) + i:02d}" for i in range(n)]
+	KY, TT, TT_THUC = ("sales", "returns", "net"), lambda t, n: [f"{t[:5]}{int(t[5:]) + i:02d}" for i in range(n)], "thời gian thực"
 	w = the_gioi(them=F.LE)  # số cũ bán đều từ 01/2023; dòng lẻ ở 11/2009, 06/2021 và một dòng 9 tỷ ở 12/2022
 	so_nhieu("số cũ có dòng lẻ trước 01/2023, 15/10/2023: năm lời gọi = kỳ vọng", xem(w, "2023-10-15", tuple(CAC)[:5]))
 	for ngay in ("2023-12-15", "2024-02-20", "2026-12-15"):
-		so_nhieu(f"… {ngay}: mười lời gọi = kỳ vọng", xem(w, ngay))
+		so_nhieu(f"… {ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay))
 	with S.on_day("2023-12-15"):
 		tq, ct = goi("tổng quan", hist=1), goi("siêu thị", hist=1)
 	so("… 15/12/2023: cùng kỳ (05 → 15/12/2022) không có số, dòng 9 tỷ không được cộng, không tăng trưởng, không cặp",
@@ -1254,7 +1446,7 @@ def phan_f5():
 	to = max(thuong.values())
 	hoa_don(w, "2026-02-05", "NPP Thử Nghiệm A", [("MH05", 1_000, to)])
 	hoa_don(w, "2026-03-05", "NPP Thử Nghiệm A", [("MH05", 1_000, to)])
-	so_nhieu("mốc 01/2026; tháng 2, 3 mỗi tháng một hoá đơn to hơn cả tháng thường, 31/03/2027: mười lời gọi = kỳ vọng",
+	so_nhieu("mốc 01/2026; tháng 2, 3 mỗi tháng một hoá đơn to hơn cả tháng thường, 31/03/2027: mọi lời gọi = kỳ vọng",
 		xem(w, "2027-03-31"))
 	with S.on_day("2027-03-31"):
 		tq = goi("tổng quan", hist=1)
@@ -1262,7 +1454,7 @@ def phan_f5():
 		"same_period": cua(True, gap=TT("2026-02", 2)), "last_year": cua(True, gap=TT("2026-02", 3))})
 	for i in range(1, 13):  # đủ tiền, đủ số hoá đơn — nhưng 04/2026 lại không có gì
 		hoa_don(w, f"2026-03-{i:02d}", "NPP Thử Nghiệm A", [("MH06", 100, to // 10)])
-	so_nhieu("… thêm 12 hoá đơn ở tháng 3 (chạy thử, đứng riêng): mười lời gọi = kỳ vọng", xem(w, "2027-03-31"))
+	so_nhieu("… thêm 12 hoá đơn ở tháng 3 (chạy thử, đứng riêng): mọi lời gọi = kỳ vọng", xem(w, "2027-03-31"))
 	with S.on_day("2027-03-31"):
 		so("… vẫn thiếu số từ tháng 2 tới tháng 4", lay(goi("tổng quan", hist=1), "meta.history.ref.last_year.gap"), TT("2026-02", 3))
 
@@ -1271,11 +1463,30 @@ def phan_f5():
 		for i in range(1, n + 1):
 			hoa_don(w, f"{t}-{3 * i:02d}", "NPP Thử Nghiệm A", [("MH05", 10 * i, 600_000 * i)])
 	for ngay in ("2026-05-20", "2026-06-20"):
-		so_nhieu(f"hệ thống mới vừa chạy từ 05/2026, chạy thử 08/2025, mốc 03/2026, {ngay}: mười lời gọi = kỳ vọng", xem(w, ngay))
+		so_nhieu(f"hệ thống mới vừa chạy từ 05/2026, chạy thử 08/2025, mốc 03/2026, {ngay}: mọi lời gọi = kỳ vọng", xem(w, ngay))
 		with S.on_day(ngay):
 			tq = goi("tổng quan", hist=1)
 		so("… chỉ 04/2026 thiếu số; năm nay đủ số", [lay(tq, f"meta.history.ref.{k}.gap") for k in ("current", "last_year")],
 			[None, ["2026-04"]])
+
+	w = the_gioi(live=False)  # mốc 04/2026; hệ thống mới chạy thử 05/2026 rồi mới bán đều từ 06/2026
+	for t, n in (("2026-05", 2), *((f"{2026 + (5 + i) // 12}-{(5 + i) % 12 + 1:02d}", 4) for i in range(14))):
+		for i in range(1, n + 1):
+			hoa_don(w, f"{t}-{3 * i:02d}", "NPP Thử Nghiệm A", [("MH05", 10 * i, (600_000 if n == 4 else 9_000) * i)])
+	thieu, CO_KY = cua(False, gap=["2026-05"]), (*tuple(CAC)[:5], *BA)
+	for ngay in ("2027-05-31", "2027-07-15"):
+		so_nhieu(f"05/2026 chỉ có hai hoá đơn chạy thử, {ngay} (mọi kỳ đã ở hệ thống mới): mọi lời gọi = kỳ vọng", xem(w, ngay))
+		with S.on_day(ngay):
+			ds, fy = {n: goi(n, hist=1)["meta"] for n in CO_KY}, goi(TT_THUC, hist=1)["fy"]
+		so_nhieu("… cùng kỳ có tháng thiếu số: không tăng trưởng, không cặp, vẫn ghi thiếu tháng nào", [(n, (lay(m,
+			"history.ref"), [v for x in (m.get("growth"), m.get("compare")) for v in [lay({"x": x}, "x.sales"), lay({"x": x},
+			"x.growth")] if v is not None], "closed" in m), ({k: cua(False) if k == "current" else thieu for k in (
+			"current", "same_period", "last_year") if not (k == "same_period" and n == "theo tháng" or k == "last_year"
+			and n in SAN_PHAM)}, [], False)) for n, m in ds.items()] + [("thời gian thực", (fy["growth"], lay(fy, "history.ref"),
+			"closed" in fy), (None, {"current": cua(False), "same_period": thieu}, False))])
+	with S.on_day("2028-05-31"):
+		so_nhieu("… 31/05/2028, tháng thiếu đã ra khỏi mọi kỳ: payload như hist = 0, không meta.history", [(n, goi(n, hist=1),
+			goi(n)) for n in CO_KY[:5]] + [(n, "history" in goi(n, hist=1)["meta"], False) for n in BA])
 
 
 # ═══ G. Cache ═════════════════════════════════════════════════════════════════
@@ -1302,7 +1513,7 @@ def phan_g(w):
 	print("\nG. Cache (cache_ttl 300 s): đổi số cũ là ra số mới ngay, kể cả khi worker khác còn giữ bản cũ")
 	dat(cache_ttl=300)
 	quen()
-	ngay, bon = "2026-12-15", ("tổng quan", "sản phẩm", "NPP chi tiết", "mã hàng Tết")
+	ngay, bon = "2026-12-15", ("tổng quan", "sản phẩm", "NPP chi tiết", "mã hàng Tết", *BA)
 
 	def kiem(nhan, cac=bon):
 		"""hist = 1 với cache đang có = kỳ vọng của w lúc này, và không lời gọi nào lấy bản cũ."""
@@ -1317,27 +1528,31 @@ def phan_g(w):
 			+ [(f"{n} · không phải bản cache", p["meta"]["cached"], False) for n, p in ds])
 
 	with S.on_day(ngay):
-		moi = {n: goi_tho(n, hist=1) for n in CAC}
-		lai = {n: goi_tho(n, hist=1) for n in CAC}
-		khong = {n: goi_tho(n) for n in CAC}
-		ba = {n: goi_tho(n, hist=1) for n in CAC}
+		moi = {n: goi_tho(n, hist=1) for n in BANG_KY}
+		lai = {n: goi_tho(n, hist=1) for n in BANG_KY}
+		khong = {n: goi_tho(n) for n in BANG_KY}
+		ba = {n: goi_tho(n, hist=1) for n in BANG_KY}
+		dem = [kd.get_top_customers(limit=k, hist=1) for k in (8, "8", "abc", 0, 50, 1000, 1, -3, 1)]
 	so_nhieu("hist = 1 lần hai lấy từ cache, số y hệt", [(n, (moi[n]["meta"]["cached"], lai[n]["meta"]["cached"], bo(lai[n])),
-		(False, True, bo(moi[n]))) for n in CAC])
+		(False, True, bo(moi[n]))) for n in BANG_KY])
 	so_nhieu("hist = 0 không dính bản cache của hist = 1 (khoá riêng), và ngược lại", [(n, [x for m in (khong[n]["meta"],
-		ba[n]["meta"]) for x in (m["cached"], "history" in m)], [False, False, True, True]) for n in CAC])
+		ba[n]["meta"]) for x in (m["cached"], "history" in m)], [False, False, True, True]) for n in BANG_KY])
 	so_nhieu("ba nhóm của bảng sản phẩm: ba khoá riêng", [(n, lai[n]["meta"]["group"], CAC[n][2]["group"]) for n in SAN_PHAM])
+	so("top khách: mỗi số dòng một khoá, số dòng đã chặn (1 → 50) mới là khoá", [(p["meta"]["limit"], p["meta"]["cached"],
+		len(p["rows"])) for p in dem], [(8, True, 8)] * 4 + [(50, True, len(moi["top khách 50"]["rows"]))] * 2
+		+ [(1, False, 1), (1, True, 1), (1, True, 1)])
 
 	tam = hoa_don(w, "2026-12-14", "NPP Thử Nghiệm A", [("MH01", 9, 1_350_000), ("MH04", 2, 600_000)])
 	tam2 = hoa_don(w, "2026-12-14", "Siêu thị thử 02", [("MH02", 4, 1_000_000)])
 	with S.on_day(ngay):
-		cu = {n: goi_tho(n, hist=1) for n in CAC}
-		tuoi = {n: goi_tho(n, hist=1, refresh=1) for n in CAC}
-		sau = {n: goi_tho(n, hist=1) for n in CAC}
+		cu = {n: goi_tho(n, hist=1) for n in BANG_KY}
+		tuoi = {n: goi_tho(n, hist=1, refresh=1) for n in BANG_KY}
+		sau = {n: goi_tho(n, hist=1) for n in BANG_KY}
 		frappe.cache().store.clear()
-		nen = {n: goi(n) for n in CAC}
+		nen = {n: goi(n) for n in BANG_KY}
 	so_nhieu("thêm hoá đơn mới: hist = 1 còn bản cache cho tới khi bấm ↻ (refresh = 1) → tính lại, ghi đè cache như hôm nay",
 		[(n, (cu[n]["meta"]["cached"], bo(cu[n]) == bo(moi[n]), tuoi[n]["meta"]["cached"], sau[n]["meta"]["cached"], bo(tuoi[n]),
-			bo(sau[n])), (True, True, False, True, *[MONG[n](Ca(w, ngay), nen[n])] * 2)) for n in CAC])
+			bo(sau[n])), (True, True, False, True, *[MONG[n](Ca(w, ngay), nen[n])] * 2)) for n in BANG_KY])
 	bo_hoa_don(w, tam, tam2)
 	quen()
 
@@ -1350,6 +1565,8 @@ def phan_g(w):
 	with S.on_day(ngay):
 		so_nhieu("tắt \"Dùng trong báo cáo\" (cache không bị xoá): payload hôm nay, không số cũ nào", [(n, goi(n, hist=1), goi(n))
 			for n in CAC])
+	w.cutover = ""  # kỳ vọng: không có số cũ nào
+	kiem("… tỉnh, ngành hàng, top khách: kỳ so chỉ còn hoá đơn, tính lại chứ không lấy bản cache có số cũ", BA)
 	dat(ls_in_reports=1)
 	dat_moc(w, "2026-04")
 	with S.on_day(ngay):
@@ -1359,7 +1576,7 @@ def phan_g(w):
 	dat(ls_kind_map=json.dumps(w.kind_map, ensure_ascii=False))
 	w.derive()
 	kiem("loại hàng đặt lại thẳng trong DB (cache không bị xoá): số theo loại mới", ("sản phẩm Tết", "NPP chi tiết",
-		"mã hàng Tết"))
+		"mã hàng Tết", "ngành hàng"))
 	w.kind_map = {}
 	dat(ls_kind_map="")
 	w.derive()
@@ -1383,14 +1600,15 @@ def phan_g(w):
 	for ten in ("NPP Thử Nghiệm A", "NPP thử 51"):  # muốn gộp hai khách cũ thì gán tay cả hai (gán tay gỡ liên kết máy tự khớp)
 		noi_khach(w, ten, "NPP Thử Nghiệm A")
 	kiem("nối tay hai khách cũ \"NPP Thử Nghiệm A\", \"NPP thử 51\" vào một khách đang dùng trên Desk: cộng dồn vào một dòng",
-		("NPP tăng trưởng", "NPP chi tiết"))
+		("NPP tăng trưởng", "NPP chi tiết", "top khách", "top khách 50"))
 	with S.on_day(ngay):
 		sau = goi("NPP chi tiết", hist=1)
 	A, cot = "NPP Thử Nghiệm A", ("this_year", "last_year", "last_year_out", "ly_closed")
 	so("… dòng \"NPP thử 51\" biến mất, khách đang dùng thêm đúng 0 / 88 / 45 / 30 triệu", (dong(sau, "customer", "NPP thử 51"),
 		[dong(sau, "customer", A)[k] - dong(truoc, "customer", A)[k] for k in cot]), ({}, [0, 88 * _TR, 45 * _TR, 30 * _TR]))
 	noi_hang(w, "MH97", "MH99")
-	kiem("nối tay mã cũ MH97 → MH99 trên Desk: số hộp cũ sang mã đang dùng", ("sản phẩm", "sản phẩm Tết", "mã hàng Tết"))
+	kiem("nối tay mã cũ MH97 → MH99 trên Desk: số hộp cũ sang mã đang dùng", ("sản phẩm", "sản phẩm Tết", "mã hàng Tết",
+		"ngành hàng"))
 	hop_03 = S.naive_hist(w, D(2025, 11, 1), D(2026, 2, 17), by="item", kind="tet")["rows"][w.keys["items"]["MH03"]]["qty"]
 	w.links["items"]["MH01"] = None  # một - một (§4.1): gán tay MH03 → MH01 thì liên kết máy tự khớp của mã cũ MH01 bị gỡ
 	noi_hang(w, "MH03", "MH01")
@@ -1404,17 +1622,18 @@ def phan_g(w):
 		(None, 780, hop_03, mh["meta"]["history"]["ly_boxes_all"]))
 	noi_khach(w, "NPP thử 55", "Khách không còn trên ERPNext")
 	kiem("liên kết trỏ tới khách không còn tồn tại: vẫn là dòng khách cũ chưa khớp, không lỗi, không mất số", ("NPP tăng trưởng",
-		"NPP chi tiết"))
+		"NPP chi tiết", "top khách 50"))
 	insert("Customer", name="NPP thử 53", customer_name="NPP thử 53", customer_group="NPP", territory="Việt Nam")
 	w.customer_group["NPP thử 53"] = "NPP"
 	w.customer_name["NPP thử 53"] = w.links["customers"]["NPP thử 53"] = "NPP thử 53"
 	ls_nap.rematch()
 	w.derive()
-	kiem("tạo khách \"NPP thử 53\" rồi bấm \"Khớp lại\": dòng khách cũ thành khách đang dùng", ("NPP tăng trưởng", "NPP chi tiết"))
+	kiem("tạo khách \"NPP thử 53\" rồi bấm \"Khớp lại\": dòng khách cũ thành khách đang dùng", ("NPP tăng trưởng", "NPP chi tiết",
+		"top khách 50"))
 	ls_nap.set_kind("Hàng TTết", "other")
 	w.kind_map = {"Hàng TTết": "other"}
 	w.derive()
-	kiem("đổi loại hàng bằng trang nạp", ("sản phẩm Tết", "NPP chi tiết", "mã hàng Tết"))
+	kiem("đổi loại hàng bằng trang nạp", ("sản phẩm Tết", "NPP chi tiết", "mã hàng Tết", "ngành hàng"))
 	ls_nap.set_kind("Hàng TTết", "")
 	w.kind_map = {}
 	w.derive()
@@ -1426,9 +1645,12 @@ def phan_g(w):
 	ls_nap.set_in_reports(0)
 	with S.on_day(ngay):
 		tat = [(n, goi(n, hist=1), goi(n)) for n in CAC]
-	so_nhieu("tắt bằng trang nạp: payload hôm nay ở mọi lời gọi", tat)
+	so_nhieu("tắt bằng trang nạp: payload hôm nay ở mười lời gọi", tat)
+	w.cutover = ""
+	kiem("… tỉnh, ngành hàng, top khách: kỳ so chỉ còn hoá đơn", BA)
+	w.cutover = "2026-04"
 	ls_nap.set_in_reports(1)
-	kiem("bật lại bằng trang nạp: có số cũ ngay", ("tổng quan", "NPP chi tiết"))
+	kiem("bật lại bằng trang nạp: có số cũ ngay", ("tổng quan", "NPP chi tiết", *BA))
 	frappe.session.user = VIEWER
 	dat(cache_ttl=0)
 	# Trả thế giới về như cũ: bỏ các liên kết tay, khách vừa tạo
@@ -1491,8 +1713,9 @@ def phan_g2(w):
 		loai("")
 
 	xen("đổi mốc: bản tính theo mốc trước nằm ở khoá khác → không bao giờ được lấy ra", lambda: moc("2025-12"),
-		[(n, tra_mac_dinh) for n in ("tổng quan", "sản phẩm", "NPP chi tiết", "mã hàng Tết")])
-	xen("đổi loại hàng: như trên", lambda: loai("other"), [(n, tra_mac_dinh) for n in ("sản phẩm Tết", "NPP chi tiết")])
+		[(n, tra_mac_dinh) for n in ("tổng quan", "sản phẩm", "NPP chi tiết", "mã hàng Tết", *BA)])
+	xen("đổi loại hàng: như trên", lambda: loai("other"), [(n, tra_mac_dinh) for n in ("sản phẩm Tết", "NPP chi tiết",
+		"ngành hàng")])
 
 	def go_noi():
 		frappe.db.sql(f"UPDATE `tab{KHACH_CU}` SET manual = 0, customer = NULL WHERE customer_name = 'NPP thử 51'")
@@ -1506,7 +1729,7 @@ def phan_g2(w):
 
 	xen("đổi liên kết trên Desk: bản tính theo liên kết trước cũng không được lấy ra (dấu trong khoá cache phải đổi theo liên "
 		"kết — chỉ xoá cache thì request đang dở ghi lại bản cũ, sống tới hết cache_ttl)", noi_ca_hai,
-		[(n, go_noi) for n in ("sản phẩm Tết", "NPP chi tiết", "mã hàng Tết")])
+		[(n, go_noi) for n in ("sản phẩm Tết", "NPP chi tiết", "mã hàng Tết", "top khách 50", "ngành hàng")])
 	dat(cache_ttl=0)
 	quen()
 
@@ -1528,15 +1751,15 @@ def bi_chan(nhan, loi, **them) -> str:
 def phan_h(w):
 	print("\nH. Quyền và dạng của hist")
 	with S.on_day("2026-12-15"):
-		cu = {n: goi(n, hist=1) for n in CAC}
-		nen = {n: goi(n) for n in CAC}
-		for mang in ("tong-quan", "thang", "san-pham", "tet"):
+		cu = {n: goi(n, hist=1) for n in BANG_KY}
+		nen = {n: goi(n) for n in BANG_KY}
+		for mang in ("tong-quan", "thang", "san-pham", "tet", "tinh-thanh"):
 			frappe.session.user = ADMIN
 			sections.set_hidden(mang, 1)
-			cac = [n for n in CAC if CAC[n][3] == mang]
+			cac = [n for n in BANG_KY if BANG_KY[n][3] == mang]
 			frappe.session.user = VIEWER
 			sai = {n: x for n in cac for x in [bi_chan(n, frappe.PermissionError, hist=1)] if x}
-			con_lai = [n for n in CAC if n not in cac and lech(goi(n, hist=1), cu[n])]
+			con_lai = [n for n in BANG_KY if n not in cac and lech(goi(n, hist=1), cu[n])]
 			frappe.session.user = ADMIN
 			ad = [n for n in cac if lech(goi(n, hist=1), cu[n])]
 			sections.set_hidden(mang, 0)
@@ -1544,7 +1767,7 @@ def phan_h(w):
 			c(f"ẩn mảng {mang}: người xem bị từ chối {len(cac)} lời gọi hist = 1 trước khi đọc số cũ, mảng khác như cũ; quản trị "
 				"vẫn xem được", not sai and not con_lai and not ad and bool(cac), (sai, con_lai, ad))
 		frappe.session.user = LA
-		sai = {(n, h): x for n in CAC for h in (0, 1) for x in [bi_chan(n, frappe.PermissionError, hist=h)] if x}
+		sai = {(n, h): x for n in BANG_KY for h in (0, 1) for x in [bi_chan(n, frappe.PermissionError, hist=h)] if x}
 		frappe.session.user = VIEWER
 		c("tài khoản không có quyền: mọi lời gọi bị từ chối, hist = 1 cũng không đọc tới số cũ", not sai, sai)
 		c("nhóm hàng lạ + hist = 1: từ chối như hôm nay", _nhom_la() == "")
@@ -1593,6 +1816,11 @@ def phan_i(w, goc):
 				c(f"cần bản {GOC} để so gói số", False)
 			c("số cũ đang công bố thật (cùng lúc đó hist = 1 có meta.history)", "history" in goi("tổng quan", hist=1)["meta"]
 				and not [x for x in kd_tet if "history" in goi_ai[x[0]][x[1]]["meta"]] and len(kd_tet) == 10)
+			ba = {f"{mang}.{ten}": goi_ai[mang][ten] for mang, ten, dotted, _ts in kd_tet if dotted.split(".")[1] in {x[1]
+				for x in BA.values()}}
+			c("ba khối tỉnh, ngành hàng, top khách của gói số: không kỳ so, không ref_rows, không khoá nào của hist = 1", len(ba) == 3
+				and not [k for k, p in ba.items() if set(p) != {"rows", "meta"} or "compare" in p["meta"] or not p["rows"]
+				or {x for r in p["rows"] for x in r} & {"same_period", "last_year", "growth", "old_only"}], list(ba))
 		c("hỏi đáp: mô hình đưa hist thì bị từ chối ở mọi khối", not [k for k in qa.catalog()
 			if qa.check_params(k, {"hist": 1})[0] is not None])
 	finally:
@@ -1739,23 +1967,33 @@ _SAN_SANG = re.compile(r"SELECT field, value FROM `tabSingles` WHERE doctype = %
 
 
 def phan_k(w, goc):
-	print(f"\nK. hist = 1 mà số cũ không dùng được: payload, khoá cache = bản {GOC}, chỉ thêm vài câu SELECT rẻ")
+	print(f"\nK. hist = 1 mà số cũ không dùng được: payload, khoá cache = bản {GOC}, chỉ thêm vài câu SELECT rẻ; tỉnh, ngành hàng, "
+		"top khách: kỳ so chỉ từ hoá đơn")
 	if not goc:
 		c("cần bản gốc để so", False)
 		return
 	dat(cache_ttl=300)
-	chuan = {}
+	chuan, khoa_ba = {}, {}
 	for ngay in ("2026-10-27", "2026-12-15"):
 		with S.on_day(ngay):
 			chuan[ngay] = {n: mot_lan(n, goc) for n in LOI_GOI}
+			khoa_ba.update({n: mot_lan(n, hist=1)[2] for n in BA})  # khoá lúc CÒN số cũ
+	w.cutover = ""  # từ đây kỳ vọng của ba bảng bán ra không có số cũ nào
 
 	def nhu_goc(nhan, cac_ngay=("2026-12-15",)):
-		cap, la, nhieu = [], [], 0
+		cap, la, nhieu, ba, khoa_la = [], [], 0, [], []
 		for ngay in cac_ngay:
 			with S.on_day(ngay):
 				for n in LOI_GOI:
 					for h in (1, 0):
 						p, cau, khoa = mot_lan(n, hist=h)
+						if h and n in BA:
+							doc = [q for q, _p in cau if not _SAN_SANG.fullmatch(q)]
+							ba += [(f"{n} {ngay} · payload", p, MONG[n](Ca(w, ngay), chuan[ngay][n][0])),
+								(f"{n} {ngay} · câu đọc bảng số cũ", [q for q in doc if "BC Sales History" in q], [])]
+							khoa_la += [n for x in (chuan[ngay][n][2], khoa_ba[n]) if set(x) & set(khoa)]
+							nhieu = max(nhieu, len(cau) - len(doc))
+							continue
 						cap += [(f"{n} {ngay} hist={h} · payload", p, chuan[ngay][n][0]),
 							(f"{n} {ngay} hist={h} · khoá cache", khoa, chuan[ngay][n][2])]
 						them = cau_them(cau, chuan[ngay][n][1])
@@ -1765,6 +2003,8 @@ def phan_k(w, goc):
 		so_nhieu(nhan, cap)
 		c(f"… câu SQL hôm nay còn nguyên, thêm nhiều nhất {nhieu} câu kiểm (≤ 8) và chỉ khi hist = 1",
 			not la and 0 < nhieu <= 8, la[:2])
+		so_nhieu("… tỉnh, ngành hàng, top khách: kỳ so chỉ từ hoá đơn, không đọc bảng số cũ; khoá cache riêng, khác khoá của hist = 0 "
+			"và của lúc còn số cũ", [*ba, ("khoá cache trùng", khoa_la, [])])
 
 	def lap(nhan, **o):
 		giu = dict(frappe.db.sql("SELECT field, value FROM `tabSingles` WHERE doctype = 'BC Settings' AND field IN %s",
@@ -1802,7 +2042,7 @@ def phan_k(w, goc):
 		frappe.get_meta = that
 	with S.on_day("2026-12-15"):
 		c("meta đủ lại → có số cũ (các trường hợp trên khác nhau đúng ở điều đang thử)", all("history" in goi(n, hist=1)["meta"]
-			for n in CAC) and "history" in goi(TT, hist=1)["fy"])
+			for n in BANG_KY) and "history" in goi(TT, hist=1)["fy"])
 	frappe.db.sql(f"DELETE FROM `tab{SO}`")
 	nhu_goc("bảng số cũ rỗng (chưa nạp file nào)", ("2026-10-27", "2026-12-15"))
 	lap("… và chưa ô ls_* nào từng được ghi (site vừa migrate)", **dict.fromkeys(O_LS))
@@ -1833,7 +2073,7 @@ def _chen(bang: str, cot: tuple, rows: list, lo: int = 500) -> None:
 def _dem_cau(ngay) -> dict:
 	"""{lời gọi: số câu SQL khi cache trống} — BC Settings đã đọc sẵn (site thật giữ trong cache)."""
 	with S.on_day(ngay):
-		return {n: len(mot_lan(n, hist=1)[1]) for n in CAC}
+		return {n: len(mot_lan(n, hist=1)[1]) for n in BANG_KY}
 
 
 def phan_l():
@@ -1862,6 +2102,7 @@ def phan_l():
 	finally:
 		shutil.rmtree(thu_muc, ignore_errors=True)
 	dat(ls_in_reports=1)
+	tinh = (*raw["tinhs"], None)  # tên 63 tỉnh cũ, "(không rõ)" và trống
 	hd, dh, x = [], [], 12345
 	for q in range(8):  # mỗi khách đang dùng một hoá đơn / tháng (05 → 12/2026), 3 dòng hàng; khoảng 1/10 là trả hàng
 		for k, g in khach:
@@ -1874,9 +2115,9 @@ def phan_l():
 				dong_tien = sl * (20_000 + (x >> 8) % 50 * 1_000)
 				tong += dong_tien
 				dh.append((f"{ten}-{i}", ten, "Sales Invoice", "items", i + 1, 1, m, t, nhom, sl, sl, dong_tien, dong_tien))
-			hd.append((ten, 1, ngay, k, k, g, tong, tong, tra, "No", "HGC"))
-	_chen("Sales Invoice", ("name", "docstatus", "posting_date", "customer", "customer_name", "customer_group", "net_total",
-		"base_net_total", "is_return", "is_opening", "company"), hd)
+			hd.append((ten, 1, ngay, k, k, g, tinh[(x >> 5) % len(tinh)], tong, tong, tra, "No", "HGC"))
+	_chen("Sales Invoice", ("name", "docstatus", "posting_date", "customer", "customer_name", "customer_group", "custom_tỉnh",
+		"net_total", "base_net_total", "is_return", "is_opening", "company"), hd)
 	_chen("Sales Invoice Item", ("name", "parent", "parenttype", "parentfield", "idx", "docstatus", "item_code", "item_name",
 		"item_group", "qty", "stock_qty", "net_amount", "base_net_amount"), dh)
 	c(f"đã nạp {kq['rows']:,} dòng số cũ, nối 1.200 khách + 320 mã; {len(hd):,} hoá đơn mới, {len(dh):,} dòng hàng",
@@ -1884,7 +2125,7 @@ def phan_l():
 	quen()
 
 	with S.on_day("2026-12-15"):
-		for n in CAC:
+		for n in BANG_KY:
 			tot = None
 			for _i in range(3):
 				frappe.cache().store.clear()
@@ -1899,6 +2140,8 @@ def phan_l():
 		tot = time.perf_counter() - t0
 		c(f"thời gian thực (có số cũ, tháng 12 ước tính): {tot:.3f} s (< {GIOI_HAN} s)", tot < GIOI_HAN and "closed" in fy, fy)
 	so("số câu SQL của từng lời gọi không đổi theo số dòng (3 nghìn ↔ 150 nghìn dòng số cũ)", _dem_cau("2026-12-15"), it)
+	so_nhieu("tỉnh, ngành hàng, top khách: tổng ba kỳ và cặp đủ tháng = Tổng quan, các dòng tỉnh / ngành hàng cộng lại = tổng",
+		khop_tong_quan("2026-12-15"))
 
 	# Bảng sản phẩm quá 300 mã: kỳ vọng từ câu SELECT trần. 31/10/2026: năm nay = hoá đơn 05 → 10/2026 + số cũ 05/2026; cùng
 	# kỳ = số cũ 05 → 10/2025, đủ tháng
@@ -1919,6 +2162,7 @@ def phan_l():
 	with S.on_day("2026-10-31"):
 		sp = goi("sản phẩm", hist=1)["rows"]
 		tr = goi("sản phẩm truyền thống", hist=1)["rows"]
+		tk = kd.get_top_customers(limit=1000, hist=1)
 	so(f"bảng sản phẩm: cộng hai nguồn rồi mới xếp và cắt 300 trong {len(xep)} mã ({len(lot)} mã chỉ lọt vào nhờ số cũ)",
 		[(r["item_code"], r["old_only"], r["qty"], r["qty_sp"], r["growth_pct"]) for r in sp], kv)
 	c("dữ liệu đủ khó: hơn 300 mã, có mã ngoài 300 dòng đầu của riêng hoá đơn mới", len(xep) > 300 and len(lot) > 0,
@@ -1926,6 +2170,20 @@ def phan_l():
 	cu_sau = [r["old_only"] for r in tr]
 	c(f"nhóm truyền thống ({len(tr)} mã, dưới 300): đủ mã đang dùng rồi tới mã cũ chưa khớp",
 		0 < cu_sau.count(True) < len(tr) < 300 and cu_sau == sorted(cu_sau))
+
+	# Top khách, cùng ngày: [năm nay, cùng kỳ, cả năm ngoái] của từng khách, bán ra
+	khoa = {r[0]: r[1] or "ls:" + r[0] for r in frappe.db.sql(f"SELECT name, customer FROM `tab{KHACH_CU}`")}
+	so_kh = {k: [int(s), 0, 0] for k, s in frappe.db.sql("""SELECT customer, SUM(net_total) FROM `tabSales Invoice`
+		WHERE is_return = 0 AND posting_date <= '2026-10-31' GROUP BY customer""")}
+	for cot, a, b in ((0, "2026-05-01", "2026-05-31"), (1, "2025-05-01", "2025-10-31"), (2, "2025-05-01", "2026-04-30")):
+		for k, s in frappe.db.sql(f"SELECT customer, SUM(sales) FROM `tab{SO}` WHERE period BETWEEN %s AND %s GROUP BY customer",
+				(a, b)):
+			so_kh.setdefault(khoa[k], [0, 0, 0])[cot] += int(s)
+	nay = sorted((-v[0], -v[1], k) for k, v in so_kh.items() if v[0] > 0)[:50]
+	truoc = [x for x in sorted((-v[1], -v[2], k) for k, v in so_kh.items() if v[1] > 0)[:50] if x[2] not in {k for _a, _b, k in nay}]
+	so(f"top khách, xin 1000 dòng: cộng hai nguồn rồi mới xếp và cắt 50 trong {len(so_kh):,} khách; {len(truoc)} khách đầu cùng kỳ "
+		"ngoài bảng", [[(-r[a], -r[b], r["customer_id"]) for r in tk[bang]] for bang, a, b in (("rows", "amount", "same_period"),
+		("ref_rows", "same_period", "last_year"))], [nay, truoc])
 
 
 def chay_con() -> None:
@@ -1944,10 +2202,381 @@ def chay_con() -> None:
 		c("tiến trình con chạy hết", False, (p.returncode, p.stderr[-3000:]))
 
 
+# ═══ O – R. Ba bảng bán ra, số viết tay ═══════════════════════════════════════
+def the_gioi_nho(khach, hang, cu, nhom=()) -> S.W:
+	"""Thế giới tính tay được: số cũ CHỈ có `cu` = [(tháng, tên khách cũ, mã cũ, nghìn đồng bán ra)], mốc 04/2026; chưa có hoá
+	đơn nào. khach: {tên cũ: (tỉnh trong file, tên ở 34 tỉnh, ERPNext có khách cùng tên không)}; hang: {mã cũ: (nhóm cũ, nhóm
+	của Item cùng mã — False khi không có Item đó)}; nhom: Item Group thêm vào ba nhóm của ls_seed, mỗi nhóm có sẵn một mã."""
+	w = the_gioi(live=False)
+	for ten, (_tinh, tinh_34, co) in khach.items():
+		F.TINH_MOI[ten] = tinh_34
+		if co:
+			khach_moi(w, ten)
+	for ma, (_nhom_cu, nhom_song) in hang.items():
+		if nhom_song is not False:
+			insert("Item", name=ma, item_code=ma, item_name=f"Hàng thử {ma}", item_group=nhom_song, stock_uom="Hộp")
+			w.item_group[ma], w.item_name[ma] = nhom_song, f"Hàng thử {ma}"
+	for i, g in enumerate(nhom):
+		insert("Item Group", name=g, item_group_name=g)
+		insert("Item", name=f"HTN{i}", item_code=f"HTN{i}", item_name=f"Hàng thử nhóm {i}", item_group=g, stock_uom="Hộp")
+	w.fixture.update(customers=[{"name": k, "group": "Khác", "province": x[0]} for k, x in khach.items()],
+		items=[{"code": k, "name": f"Hàng thử {k}", "group": x[0], "per_carton": 10} for k, x in hang.items()],
+		months=sorted({x[0] for x in cu}), grps=None, tinhs=None, nhoms=None)
+	w.old_group, w.old_item_group = dict.fromkeys(khach, "Khác"), {k: x[0] for k, x in hang.items()}
+	w.links = {"customers": {k: k if x[2] else None for k, x in khach.items()},
+		"items": {k: None if x[1] is False else k for k, x in hang.items()}}
+	nap(w, [F.dong(t, kh, ma, nghin * 1000) for t, kh, ma, nghin in cu])
+	return w
+
+
+def khach_moi(w, ten, dia_ban="Việt Nam") -> None:
+	insert("Customer", name=ten, customer_name=ten, customer_group="Khách lẻ", territory=dia_ban)
+	w.customer_group[ten], w.customer_name[ten] = "Khách lẻ", ten
+
+
+def nhu_mong(w, cac_ngay, cac=BA) -> list:
+	"""Kỳ vọng viết tay của các phần O – R và mong_ba phải nói cùng một điều."""
+	return [x for ngay in cac_ngay for x in xem(w, ngay, cac)]
+
+
+# Luật quy nhóm hàng của số cũ: [(luật, [(mã cũ, nhóm cũ, nhóm của Item cùng mã | False, nhóm phải tính vào, chỉ có ở hệ thống
+# cũ)])]. Mã thứ i (đếm từ 0) bán 1, 2, 5 lần 2^i nghìn đồng ở tháng 5, 6/2025, 4/2026: từ số của một dòng đọc ngược ra được các
+# mã nằm trong nó
+LUAT_NHOM = (
+	("đã khớp: nhóm của Item đang dùng, dù nhóm cũ là gì; Item để trống nhóm → Khác", (
+		("NT01", "Nhóm thử gọn", "Hàng truyền thống", "Hàng truyền thống", False), ("NT02", "Hàng TTết", None, "Khác", False))),
+	("chưa khớp, loại Tết / truyền thống: nhóm Tết / truyền thống của BC Settings", (
+		("NT03", "Hàng TTết", False, "Hàng Tết", False), ("NT04", "Hàng truyền thống", False, "Hàng truyền thống", False))),
+	("loại khác, tên y hệt một nhóm đang dùng (dù có thêm nhóm chỉ khác khoảng trắng)", (
+		("NT05", "Nhóm thử y hệt", False, "Nhóm thử y hệt", False),)),
+	("… trùng khi bỏ qua hoa thường / khoảng trắng; xét trước cách bỏ dấu (bỏ dấu thì thành hai nhóm)", (
+		("NT06", "NHÓM  THỬ GỌN", False, "Nhóm thử gọn", False), ("NT07", "NHÓM THỬ ĐẬU", False, "Nhóm thử đậu", False))),
+	("… trùng khi bỏ thêm dấu", (("NT08", "Nhom thu bo dau", False, "Nhóm thử bỏ dấu", False),)),
+	("… hai nhóm đang dùng cùng trùng: không gộp vào nhóm nào", (
+		("NT09", "NHÓM THỬ ĐÔI", False, "NHÓM THỬ ĐÔI", True), ("NT10", "Nhom thu dau", False, "Nhom thu dau", True))),
+	("… không nhóm nào trùng: dòng riêng mang tên cũ; mã giả \"(…)\" cũng tính", (
+		("NT11", "Nhóm thử không có", False, "Nhóm thử không có", True),
+		("(mã thử)", "Nhóm thử không có", False, "Nhóm thử không có", True))),
+	("nhóm cũ tên là Khác (ERPNext không có nhóm tên đó, viết kiểu nào cũng vậy), nhóm cũ để trống → Khác, không phải dòng cũ", (
+		("NT16", "Khác", False, "Khác", False), ("NT17", "KHÁC", False, "Khác", False), ("NT12", "", False, "Khác", False))),
+	("nhóm cũ không có Item Group nhưng hoá đơn ghi đúng tên đó: chung một dòng, không phải dòng cũ", (
+		("NT13", "Nhóm thử trên hoá đơn", False, "Nhóm thử trên hoá đơn", False),)),
+	("trùng tên (kể cả khác hoa thường) một Item Group trống, không mã hàng nào: nhóm của hệ thống cũ, một dòng, mang tên trên "
+		"ERPNext", (("NT18", "Nhóm thử trống", False, "Nhóm thử trống", True), ("NT19", "NHÓM THỬ  TRỐNG", False, "Nhóm thử trống", True))),
+	("nhóm cũ trùng tên nhóm Tết", (("NT20", "Hàng Tết", False, "Hàng Tết", False),)),
+)
+NHOM_THEM = ("Nhóm thử y hệt", "Nhóm  thử y hệt", "Nhóm thử gọn", "Nhóm thử đậu", "Nhóm thử dậu", "Nhóm thử bỏ dấu",
+	"Nhóm thử đôi", "Nhóm  thử đôi")
+# Hai nhóm chỉ có ở hệ thống cũ, số y hệt nhau, B đứng trước trong file
+HAI_NHOM_CU = (("NT14", "Nhóm thử cũ B"), ("NT15", "Nhóm thử cũ A"))
+
+
+def phan_o():
+	print("\nO. Ngành hàng, viết tay: số cũ tính vào nhóm nào, thứ tự dòng")
+	KHAC = ("NT12", "NT16", "NT17")
+	ma_o, KH = [x for _luat, ds in LUAT_NHOM for x in ds], "Khách thử O"
+	co_ma = {**{x[0]: 2 ** i for i, x in enumerate(ma_o)}, **{ma: 2 ** len(ma_o) for ma, _g in HAI_NHOM_CU}}
+	w = the_gioi_nho({KH: ("Hà Nội", "Hà Nội", False)}, {**{x[0]: x[1:3] for x in ma_o}, **{ma: (g, False) for ma, g in
+		HAI_NHOM_CU}}, [(t, KH, ma, he * k) for t, he in (("2025-05", 1), ("2025-06", 2), ("2026-04", 5)) for ma, k in co_ma.items()],
+		NHOM_THEM)
+	w.old_kind["Hàng Tết"] = "tet"  # nhóm cũ tên y hệt nhóm Tết của BC Settings
+	w.derive()
+	insert("Item Group", name="Nhóm thử trống", item_group_name="Nhóm thử trống")
+	w.item_name["NTX"] = "Hàng thử đã xoá"  # mã không còn trên ERPNext: dòng hoá đơn của nó giữ nhóm ghi trên hoá đơn
+	# Hoá đơn (nghìn đồng) theo nhóm HIỆN TẠI của mã, dù dòng ghi nhóm nào: tháng 5, 01 – 15/6, 16 – 30/6/2026. "Khác" = mã để
+	# trống nhóm (NT02), mã đã xoá có dòng không ghi nhóm
+	moi = {"Hàng truyền thống": (1_000, 2_000, 5_000), "Nhóm thử trên hoá đơn": (3_000, 0, 0), "Nhóm thử gọn": (0, 700, 0),
+		"Khác": (600, 0, 0), "Nhóm thử mới B": (250, 0, 0), "Nhóm thử mới A": (250, 0, 0)}
+	hoa_don(w, "2026-05-10", "Khách thử 001", [("NT01", 1, 500_000), ("NT01", 1, 300_000, "Nhóm thử mới B"), ("NT01", 1, 200_000, ""),
+		("NT02", 1, 400_000), ("NTX", 1, 200_000, ""), ("NTX", 1, 3_000_000, "Nhóm thử trên hoá đơn"),
+		("NTX", 1, 250_000, "Nhóm thử mới B"), ("NTX", 1, 250_000, "Nhóm thử mới A")])
+	hoa_don(w, "2026-06-15", "Khách thử 001", [("NT01", 1, 1_000_000), ("NT01", 1, 1_000_000, "Nhóm thử gọn"),
+		("NTX", 1, 700_000, "Nhóm thử gọn")])
+	hoa_don(w, "2026-06-16", "Khách thử 001", [("NT01", 1, 5_000_000)])
+	for them in ({"tra": 1}, {"duyet": 0}, {"duyet": 2}, {"dau_ky": "Yes"}):  # trả hàng, nháp, đã huỷ, số dư đầu kỳ: không tính
+		dau = -1 if "tra" in them else 1
+		hoa_don(w, "2026-06-10", "Khách thử 001", [("NT01", dau, dau * 9_000_000), ("NTX", dau, dau * 9_000_000, "Nhóm thử nháp")],
+			**them)
+
+	def nam_o(p) -> dict:
+		"""{mã cũ: (nhóm, old_only) của dòng đang chứa số của nó}."""
+		return {x[0]: (r["item_group"], r["old_only"]) for r in p["rows"] for i, x in enumerate(ma_o)
+			if int(r["same_period"]) // 3000 >> i & 1}
+
+	with S.on_day("2026-06-30"):
+		nam = nam_o(goi("ngành hàng", hist=1))
+	for luat, ds in LUAT_NHOM:
+		so(luat, {x[0]: nam.get(x[0]) for x in ds}, {x[0]: x[3:] for x in ds})
+	co = {g: co_ma[ma] for ma, g in HAI_NHOM_CU}
+	for x in ma_o:
+		co[x[3]] = co.get(x[3], 0) + co_ma[x[0]]
+	cuoi = ("Hàng Tết", "Nhóm thử bỏ dấu", "Nhóm thử đậu", "Nhóm thử y hệt", "Nhóm thử cũ A", "Nhóm thử cũ B", "Nhóm thử trống",
+		"Nhóm thử không có", "Nhom thu dau", "NHÓM THỬ ĐÔI")
+	rieng = cuoi[-6:]  # xếp sau mọi nhóm đang dùng, dù cùng kỳ lớn hơn
+
+	def dong_o(g, n, he, tron) -> dict:
+		"""Dòng của nhóm g: năm nay = n phần đầu của `moi`, cùng kỳ = he × cỡ, cả năm ngoái = 8 × cỡ, cặp hết T5 = 1 × cỡ."""
+		nay, k = moi.get(g, (0, 0, 0)), co.get(g, 0) * 1000
+		return {"item_group": g, "old_only": g in rieng, "amount": sum(nay[:n]) * 1000, "same_period": he * k, "last_year": 8 * k,
+			"growth": None if tron or g in rieng else tang(sum(nay[:n]) * 1000, he * k), **({"cur_closed": nay[0] * 1000,
+			"sp_closed": k, "growth_closed": None if g in rieng else tang(nay[0] * 1000, k)} if tron else {})}
+
+	hd, htt, dau = "Nhóm thử trên hoá đơn", "Hàng truyền thống", ("Nhóm thử gọn", "Khác", "Nhóm thử mới A", "Nhóm thử mới B")
+	for ngay, n, he, thu_tu in (("2026-06-30", 3, 3, (htt, hd, *dau, *cuoi)), ("2026-06-15", 2, 2, (hd, htt, *dau, *cuoi))):
+		with S.on_day(ngay):
+			p = goi("ngành hàng", hist=1)
+		so(f"{ngay}: mọi số của {len(thu_tu)} dòng, đúng thứ tự (năm nay, rồi cùng kỳ, rồi tên; nhóm chỉ có ở hệ thống cũ xếp sau)"
+			+ ("; nửa tháng 6 ước tính → cặp hết T5" if he == 2 else ""), p["rows"], [dong_o(g, n, he, he == 2) for g in thu_tu])
+	so_nhieu("… = kỳ vọng tính lại", nhu_mong(w, ("2026-06-15", "2026-06-30"), ("ngành hàng",)))
+
+	def doi(nhan, nhom):
+		"""Sau một thay đổi: {nhóm: (năm nay nghìn đồng, các mã cũ, old_only)} của ngày 30/06."""
+		with S.on_day("2026-06-30"):
+			p = goi("ngành hàng", hist=1)
+		so_nhieu(nhan, [(g, [dong(p, "item_group", g).get(x) for x in ("amount", "same_period", "old_only")], [nay * 1000, 3000 * sum(
+			co_ma[x] for x in cac_ma), cu]) for g, (nay, cac_ma, cu) in nhom.items()] + nhu_mong(w, ("2026-06-30",), ("ngành hàng",)))
+
+	w.settings.update(tet_item_group="Nhóm thử quà", traditional_item_group="Nhóm thử y hệt")
+	w.kind_map = {"Hàng TTết": "tet", "Hàng truyền thống": "traditional", "Nhóm thử y hệt": "other"}
+	w.old_kind["Hàng Tết"] = "other"
+	dat(tet_item_group="Nhóm thử quà", traditional_item_group="Nhóm thử y hệt", ls_kind_map=json.dumps(w.kind_map))
+	w.derive()
+	doi("BC Settings đặt nhóm Tết, nhóm truyền thống khác (chưa có mã hàng, dòng hoá đơn nào): mã chưa khớp sang nhóm mới, mã đã "
+		"khớp ở lại; nhóm cũ trùng tên nhóm truyền thống mà quản trị đặt là loại khác → Khác; trùng tên nhóm Tết trước đây → nhóm đó",
+		{"Nhóm thử quà": (0, ("NT03",), False), "Nhóm thử y hệt": (0, ("NT04",), False),
+		"Hàng truyền thống": (8_000, ("NT01",), False), "Khác": (600, ("NT02", "NT05", *KHAC), False), "Hàng Tết": (0, ("NT20",),
+		False)})
+	insert("Item Group", name="Nhóm thử không có", item_group_name="Nhóm thử không có")
+	frappe.db.sql("DELETE FROM `tabItem Group` WHERE name = 'Nhóm thử dậu'")
+	doi("ERPNext thêm nhóm trùng tên nhóm cũ nhưng chưa có mã nào: vẫn là nhóm của hệ thống cũ; bớt một trong hai nhóm trùng khi bỏ "
+		"dấu: dòng cũ vào nhóm còn lại", {"Nhóm thử không có": (0, ("NT11", "(mã thử)"), True), "Nhóm thử đậu": (0, ("NT07",
+		"NT10"), False)})
+	for ma, g in (("HTM1", "Nhóm thử không có"), ("HTM2", "Nhóm thử trống")):
+		insert("Item", name=ma, item_code=ma, item_name=f"Hàng thử {ma}", item_group=g, stock_uom="Hộp")
+	doi("… nhóm có mã hàng đầu tiên: thành nhóm đang dùng", {"Nhóm thử không có": (0, ("NT11", "(mã thử)"), False),
+		"Nhóm thử trống": (0, ("NT18", "NT19"), False)})
+	noi_hang(w, "NT01", "Mã thử đã xoá")
+	noi_hang(w, "NT02", "Mã thử đã xoá")
+	doi("liên kết của mã cũ trỏ tới Item không còn trên ERPNext: mã cũ quay về nhóm cũ, loại cũ của nó", {"Hàng truyền thống": (8_000,
+		(), False), "Nhóm thử gọn": (700, ("NT01", "NT06"), False), "Nhóm thử quà": (0, ("NT02", "NT03"), False), "Khác": (600,
+		("NT05", *KHAC), False)})
+	insert("Item Group", name="Nhóm thử mới A", item_group_name="Nhóm thử mới A")
+	w.settings["tet_item_group"] = "nhóm  thử MỚI A"
+	dat(tet_item_group="nhóm  thử MỚI A")
+	w.derive()
+	doi("tên nhóm ở BC Settings khác tên trên ERPNext về hoa thường, khoảng trắng: vẫn vào đúng dòng của nhóm trên ERPNext", {
+		"Nhóm thử mới A": (250, ("NT02", "NT03"), False)})
+	w.settings["tet_item_group"] = "Nhóm thử quà"
+	dat(tet_item_group="Nhóm thử quà")
+	w.derive()
+	with S.on_day("2026-05-05"):
+		p = goi("ngành hàng", hist=1)
+	so("05/05/2026, chưa có hoá đơn nào: nhóm về sau mới có trên hoá đơn là nhóm của hệ thống cũ, nhóm cũ trống (Khác) thì không",
+		{r["item_group"]: r["old_only"] for r in p["rows"]}, {**dict.fromkeys(("Khác", "Nhóm thử gọn", "Nhóm thử quà", "Nhóm thử đậu",
+		"Nhóm thử y hệt", "Nhóm thử bỏ dấu", "Nhóm thử không có", "Nhóm thử trống", "Hàng Tết"), False), **dict.fromkeys((
+		"Nhóm thử trên hoá đơn", "Nhóm thử cũ A", "Nhóm thử cũ B", "NHÓM THỬ ĐÔI"), True)})
+	w.settings.update(tet_item_group="Hàng Tết", traditional_item_group="Hàng truyền thống")
+	w.kind_map = {"Hàng Tết": "other"}
+	dat(tet_item_group="Hàng Tết", traditional_item_group="Hàng truyền thống", ls_kind_map=json.dumps(w.kind_map))
+	w.derive()
+	doi("quản trị đặt nhóm cũ trùng tên nhóm Tết là loại khác: không về lại nhóm Tết theo tên mà vào Khác", {
+		"Hàng Tết": (0, ("NT02", "NT03"), False), "Khác": (600, ("NT20", *KHAC), False)})
+
+
+# Khách (số sau "Khách thử P"), ERPNext có khách đó không, nghìn đồng: năm nay · cùng kỳ (tháng 5, 6) · phần sau của năm ngoái
+KHACH_P = ((1, True, 900, 100, 0), (2, True, 500, 300, 0), (3, True, 500, 800, 0), (5, True, 400, 200, 0), (4, True, 400, 200, 0),
+	(6, True, 300, 0, 0), (7, True, 0, 2_000, 0), (8, False, 0, 1_000, 500), (10, False, 0, 1_000, 500), (9, False, 0, 1_000, 900),
+	(11, True, 0, 0, 700), (12, True, 0, 600, 0), (13, True, 100, -200, 0))  # P13: file cũ ghi ngược dấu, bán ra âm
+# Số dòng xin → số dòng được, rows, ref_rows
+TAY_P = ((1, 1, (1,), (7,)), (-3, 1, (1,), (7,)), (4, 4, (1, 3, 2, 4), (7, 9, 8, 10)), ("5", 5, (1, 3, 2, 4, 5), (7, 9, 8, 10)),
+	(6, 6, (1, 3, 2, 4, 5, 6), (7, 9, 8, 10, 12)), *((x, n, (1, 3, 2, 4, 5, 6, 13), (7, 9, 8, 10, 12)) for x, n in (
+	(8, 8), (0, 8), ("abc", 8), (None, 8), ("", 8), (50, 50), (1000, 50))))
+
+
+def phan_p():
+	print("\nP. Top khách hàng, viết tay: số dòng, thứ tự, khách lớn của cùng kỳ (ref_rows), khách đổi tên / gộp")
+	ten = "Khách thử P{}".format
+	w = the_gioi_nho({ten(i): ("Hà Nội", "Hà Nội", co) for i, co, _nay, *cu in KHACH_P if any(cu)},
+		{"NP01": ("Hàng truyền thống", "Hàng truyền thống")}, [(t, ten(i), "NP01", so) for i, _co, _nay, cung, sau in KHACH_P
+		for t, so in (("2025-05", cung // 2), ("2025-06", cung // 2), ("2026-04", sau)) if so])
+	khach_moi(w, ten(6))
+	for i, _co, nay, *_cu in KHACH_P:
+		for ngay in ("2026-05-10", "2026-06-10") if nay else ():
+			hoa_don(w, ngay, ten(i), [("NP01", 1, nay * 500)])
+	hoa_don(w, "2026-06-11", ten(7), [("NP01", -1, -50_000)], tra=1)
+	hoa_don(w, "2026-06-12", ten(6), [("NP01", 1, 5_000_000)], duyet=0)
+	khoa = {i: ten(i) if co else "ls:" + w.docnames["customers"][ten(i)] for i, co, *_so in KHACH_P}
+
+	def dong_p(i) -> dict:
+		co, nay, cung, sau = next(x[1:] for x in KHACH_P if x[0] == i)
+		return {"customer": ten(i), "customer_id": khoa[i], "old_only": not co, "amount": nay * 1000, "same_period": cung * 1000,
+			"last_year": (cung + sau) * 1000, "growth": tang(nay, cung) if co else None}
+
+	with S.on_day("2026-06-30"):
+		ds = [(x, kd.get_top_customers(limit=x[0], hist=1)) for x in TAY_P]
+		nen = [(x, kd.get_top_customers(limit=x[0])["meta"]["limit"]) for x in TAY_P]
+	so_nhieu("limit = 1, −3, 4, \"5\", 6, 8, 0, chữ lạ, None, rỗng, 50, 1000: số dòng được (1 → 50, như hist = 0), rows và ref_rows "
+		"đúng khách, đúng thứ tự", [(f"limit={x[0]!r}", [p["meta"]["limit"], *([r["customer_id"] for r in p[k]] for k in ("rows",
+		"ref_rows"))], [x[1], *([khoa[i] for i in y] for y in x[2:])]) for x, p in ds] + [(f"hist = 0, limit={x[0]!r}", n, x[1])
+		for x, n in nen])
+	p = next(p for x, p in ds if x[0] == 8)
+	so("… mọi số của từng dòng: hoà số thì theo cùng kỳ (cả năm ngoái với ref_rows) rồi mã khách; khách mới, khách có cùng kỳ âm "
+		"không tăng trưởng; khách cũ chưa khớp mang mã ls:…", {k: p[k] for k in ("rows", "ref_rows")}, {"rows": [dong_p(i) for i in (1, 3,
+		2, 4, 5, 6, 13)],
+		"ref_rows": [dong_p(i) for i in (7, 9, 8, 10, 12)]})
+	so("… tổng gồm cả khách không có trong bảng (khách chỉ mua phần sau của năm ngoái)", p["meta"]["compare"],
+		{"current": 3_100_000, "same_period": 7_000_000, "last_year": 9_600_000, "growth": -55.7})
+	so_nhieu("… = kỳ vọng tính lại (30/06, và 15/06 có cặp hết T5)", nhu_mong(w, ("2026-06-30", "2026-06-15"),
+		("top khách", "top khách 50")))
+	for ngay, nhan, *kv in (("2026-04-30", "cả năm nay còn trong số cũ", (7, 9, 8, 10, 3, 11, 12, 2, 4, 5, 1), ()),
+			("2026-05-05", "năm nay chưa bán gì, cùng kỳ 5/31 tháng 5", (), (7, 9, 8, 10, 3, 12, 2, 4, 5, 1))):
+		with S.on_day(ngay):
+			p = goi("top khách 50", hist=1)
+		so(f"{ngay}, {nhan}: rows, ref_rows; hai khách số y hệt nhau theo mã, không theo thứ tự trong file", [[r["customer_id"]
+			for r in p[k]] for k in ("rows", "ref_rows")], [[khoa[i] for i in x] for x in kv])
+
+	def doi_ma(cu, moi, gop_vao=False):
+		"""Đổi tên khách trên ERPNext (frappe.rename_doc): mã ở mọi cột Link đổi theo, customer_name trên hoá đơn cũ giữ nguyên;
+		gop_vao: gộp vào khách `moi` đã có."""
+		frappe.db.sql("DELETE FROM `tabCustomer` WHERE name = %s" if gop_vao else
+			"UPDATE `tabCustomer` SET name = %(m)s, customer_name = %(m)s WHERE name = %(c)s", (cu,) if gop_vao else {"m": moi, "c": cu})
+		frappe.db.sql("UPDATE `tabSales Invoice` SET customer = %s WHERE customer = %s", (moi, cu))
+		frappe.db.sql(f"UPDATE `tab{KHACH_CU}` SET customer = %s WHERE customer = %s", (moi, cu))
+		for x in w.live:
+			x["customer"] = moi if x["customer"] == cu else x["customer"]
+		w.customer_group[moi], w.customer_name[moi] = w.customer_group.pop(cu), moi
+		del w.customer_name[cu]
+		w.links["customers"] = {k: moi if v == cu else v for k, v in w.links["customers"].items()}
+		w.derive()
+
+	doi_ma(ten(3), "A khách thử P3")
+	doi_ma(ten(2), ten(1), gop_vao=True)
+	with S.on_day("2026-06-30"):
+		p = goi("top khách", hist=1)
+	so("P3 đổi tên, P2 gộp vào P1 trên ERPNext: mỗi khách một dòng, đủ số cũ lẫn hoá đơn, tổng không đổi", ([[r[k] for k in (
+		"customer_id", "old_only", "amount", "same_period", "last_year", "growth")] for r in p["rows"][:2]], len(p["rows"]),
+		[r["customer_id"] for r in p["ref_rows"]], p["meta"]["compare"]["same_period"]), ([[ten(1), False, 1_400_000, 400_000, 400_000,
+		250.0], ["A khách thử P3", False, 500_000, 800_000, 800_000, -37.5]], 6, [khoa[i] for i in (7, 9, 8, 10, 12)], 7_000_000))
+	so("… tên hiện ra là tên đang dùng", [r["customer"] for r in p["rows"][:2]], [ten(1), "A khách thử P3"])
+
+
+# Hoá đơn của phần Q: (ngày, khách "Khách thử T…", tỉnh ghi trên hoá đơn, tên ở 34 tỉnh, nghìn đồng)
+HD_Q = (("2026-05-10", "1", "Hà Giang", "Tuyên Quang", 600), ("2026-05-11", "2", "TP Hồ Chí Minh", "TP. Hồ Chí Minh", 300),
+	("2026-06-10", "3", "Quận thử 9, TP. Hồ Chí Minh", "TP. Hồ Chí Minh", 100), ("2026-06-11", "4", None, "Khác", 50),
+	("2026-06-12", "4", "", "Khác", 30), ("2026-06-13", "5", "Chưa rõ", "Khác", 20), ("2026-06-14", "7 Đà Nẵng", "Huế", "Huế", 100),
+	("2026-06-16", "6", "Quảng Trị", "Quảng Trị", 0), ("2026-06-17", "9", "Hà Nội", "Hà Nội", 10))
+# Khách cũ: tỉnh trong file, tên ở 34 tỉnh, cỡ (tháng 5, 6/2025, 4/2026 bán 1, 2, 5 × cỡ nghìn đồng), địa bàn trên ERPNext
+KHACH_Q = {"1": ("Hà Giang", "Tuyên Quang", 1, "Bắc Giang"), "2": ("Tuyên Quang", "Tuyên Quang", 2, "All Territories"),
+	"3": ("Bình Dương", "TP. Hồ Chí Minh", 4, "Hà Nội"), "4": ("(không rõ)", "Khác", 8, None),
+	"5": ("Nghệ An", "Nghệ An", 32, "TP. Hồ Chí Minh"), "6": ("Cần Thơ", "Cần Thơ", 64, "Việt Nam"),
+	"7 Đà Nẵng": ("(không rõ)", "Đà Nẵng", 16, "Việt Nam"), "8": ("Yên Bái", "Lào Cai", 128, "Việt Nam"),
+	"9": ("Vĩnh Long", "Vĩnh Long", 3, "Hà Nội"), "10": ("Kiên Giang", "An Giang", 3, "Việt Nam")}
+# Ba kiểu site → các dòng ngày 30/06/2026, đúng thứ tự: (tỉnh, năm nay nghìn đồng, tỷ trọng, cỡ của số cũ)
+_HET_Q = (("Lào Cai", 0, 0, 128), ("Cần Thơ", 0, 0, 64), ("Nghệ An", 0, 0, 32))
+TAY_Q = (
+	("custom_tỉnh", "cột tỉnh trên hoá đơn", (("Tuyên Quang", 600, 49.6, 3), ("TP. Hồ Chí Minh", 400, 33.1, 4),
+		("Khác", 100, 8.3, 8), ("Huế", 100, 8.3, 0), ("Hà Nội", 10, 0.8, 0), *_HET_Q, ("Đà Nẵng", 0, 0, 16), ("An Giang", 0, 0, 3),
+		("Vĩnh Long", 0, 0, 3))),
+	("custom_tinh", "site đặt tên cột không dấu", (("Thanh Hóa", 1_210, 100.0, 0), *_HET_Q, ("Đà Nẵng", 0, 0, 16), ("Khác", 0, 0, 8),
+		("TP. Hồ Chí Minh", 0, 0, 4), ("An Giang", 0, 0, 3), ("Tuyên Quang", 0, 0, 3), ("Vĩnh Long", 0, 0, 3))),
+	# T3 không còn trên ERPNext; T2, T4, T6 không có địa bàn rõ và tên không có tên tỉnh; T7: tỉnh nằm trong tên
+	("customer.territory", "không có cột tỉnh: địa bàn của khách, rồi tên khách", (("Bắc Ninh", 600, 49.6, 0),
+		("Khác", 480, 39.7, 8), ("Đà Nẵng", 100, 8.3, 16), ("TP. Hồ Chí Minh", 20, 1.7, 4), ("Hà Nội", 10, 0.8, 0), *_HET_Q,
+		("An Giang", 0, 0, 3), ("Tuyên Quang", 0, 0, 3), ("Vĩnh Long", 0, 0, 3))),
+)
+
+
+def phan_q():
+	print("\nQ. Tỉnh thành, viết tay: tỉnh của số cũ và của hoá đơn, tỉnh chỉ có năm trước, ba kiểu site")
+	ten = "Khách thử T{}".format
+	w = the_gioi_nho({ten(k): (*x[:2], True) for k, x in KHACH_Q.items()}, {"NQ01": ("Hàng truyền thống", "Hàng truyền thống")},
+		[(t, ten(k), "NQ01", he * x[2]) for t, he in (("2025-05", 1), ("2025-06", 2), ("2026-04", 5)) for k, x in KHACH_Q.items()])
+	for k, x in KHACH_Q.items():
+		frappe.db.sql("UPDATE `tabCustomer` SET territory = %s WHERE name = %s", (x[3], ten(k)))
+	for ngay, k, tinh, tinh_34, nghin in HD_Q:
+		hoa_don(w, ngay, ten(k), [("NQ01", 1, nghin * 1000)], tinh=tinh, tinh_34=tinh_34)
+	hoa_don(w, "2026-06-15", ten("6"), [("NQ01", -1, -40_000)], tra=1, tinh="Quảng Ninh")
+	hoa_don(w, "2026-06-15", ten("6"), [("NQ01", 1, 70_000)], dau_ky="Yes", tinh="Quảng Ninh")
+	so_nhieu("cột tỉnh trên hoá đơn: 15/06 (có cặp hết T5), 30/06 = kỳ vọng tính lại", nhu_mong(w, ("2026-06-15", "2026-06-30"),
+		("tỉnh",)))
+	for nguon, nhan, dong_kv in TAY_Q:
+		if nguon == "custom_tinh":
+			frappe.db.sql("ALTER TABLE `tabSales Invoice` CHANGE `custom_tỉnh` `custom_tinh` VARCHAR(140)")
+			frappe.db.sql("UPDATE `tabSales Invoice` SET custom_tinh = 'Thanh Hoá'")
+		elif nguon == "customer.territory":
+			drop_column("Sales Invoice", "custom_tinh")
+			frappe.db.sql("DELETE FROM `tabCustomer` WHERE name = %s", (ten("3"),))
+		with S.on_day("2026-06-30"):
+			p, nen = goi("tỉnh", hist=1), goi("tỉnh")
+		so(f"{nhan}: mọi số, tỷ trọng (tỉnh năm nay chưa bán: 0), thứ tự; hoá đơn 0 đồng, hàng trả, số dư đầu kỳ không thành dòng",
+			(p["meta"]["source"], p["meta"]["total"], p["rows"]), (nguon, 1_210_000, [{"province": t, "sales": s * 1000, "pct": ty,
+			"same_period": 3000 * co, "last_year": 8000 * co, "growth": tang(s, 3 * co)} for t, s, ty, co in dong_kv]))
+		nay = [({r["province"]: r["sales"] for r in x["rows"] if r["sales"]}, x["meta"]["source"], x["meta"]["total"])
+			for x in (p, nen)]
+		so_nhieu("… năm nay, nguồn, tổng như hist = 0; cả năm ngoái, năm nay như Lịch sử bán hàng › Tỉnh thành", [("hist = 0", *nay),
+			nhu_lich_su("2026-06-30")])
+
+
+def bo_ten(p) -> dict:
+	"""Payload bỏ tên khách (customer), còn mã khách."""
+	return {k: v if k == "meta" else [{a: b for a, b in r.items() if a != "customer"} for r in v] for k, v in p.items()}
+
+
+def phan_r():
+	print("\nR. Kỳ so chỉ từ hoá đơn, viết tay: năm trước cũng đã nằm trên ERPNext; số cũ đang tắt")
+	ten, HTT, SPK = "Khách thử R{}".format, "Hàng truyền thống", "Sản phẩm khác"
+	w = the_gioi_nho({ten(1): ("Hà Nội", "Hà Nội", True)}, {"NR01": (HTT, HTT), "NR02": ("Sản phẩm", SPK)},
+		[(f"{y}-{m:02d}", ten(1), "NR01", 1_000) for y, m in ((2025, 5), (2025, 6), (2025, 12), (2026, 4))])
+	for i in (2, 3, 4):
+		khach_moi(w, ten(i))
+	for ngay, i, ma, tinh, nghin in (("2026-05-15", 1, "NR01", "Hà Nội", 1_000), ("2026-06-10", 2, "NR02", "Huế", 400),
+			("2026-06-25", 1, "NR01", "Hà Nội", 5_000), ("2026-12-10", 3, "NR02", "Cần Thơ", 700)):
+		hoa_don(w, ngay, ten(i), [(ma, 1, nghin * 1000)], tinh=tinh)
+	# Đầu năm TC mới khách R1 đổi tên trên ERPNext (mã giữ nguyên): hoá đơn cũ còn mang tên trước
+	frappe.db.sql("UPDATE `tabCustomer` SET customer_name = 'An khách thử' WHERE name = %s", (ten(1),))
+	w.customer_name[ten(1)] = "An khách thử"
+	for ngay, i, ma, tinh, nghin in (("2027-05-10", 1, "NR01", "Hà Nội", 1_500), ("2027-06-20", 2, "NR02", "Huế", 100),
+			("2027-06-20", 4, "NR01", "Đà Nẵng", 50), ("2027-06-21", 1, "NR01", "Hà Nội", 9_999)):
+		hoa_don(w, ngay, ten(i), [(ma, 1, nghin * 1000)], tinh=tinh)
+	frappe.db.sql("UPDATE `tabSales Invoice` SET customer_name = NULL WHERE customer = %s", (ten(4),))
+
+	def dong_r(khoa, cot, ma, nay, cung, ca_nam, tang_truong, **khac) -> dict:
+		return {khoa: ma, cot: nay * 1000, "same_period": cung * 1000, "last_year": ca_nam * 1000, "growth": tang_truong, **khac}
+
+	kh = [dong_r("customer_id", "amount", ten(i), *x, old_only=False) for i, *x in ((1, 1_500, 1_000, 6_000, 50.0),
+		(2, 100, 400, 400, -75.0), (4, 50, 0, 0, None))]
+	kv = {"tỉnh": [dong_r("province", "sales", *x, pct=ty) for *x, ty in (("Hà Nội", 1_500, 1_000, 6_000, 50.0, 90.9),
+			("Huế", 100, 400, 400, -75.0, 6.1), ("Đà Nẵng", 50, 0, 0, None, 3.0), ("Cần Thơ", 0, 0, 700, None, 0))],
+		"ngành hàng": [dong_r("item_group", "amount", *x, old_only=False) for x in ((HTT, 1_550, 1_000, 6_000, 55.0),
+			(SPK, 100, 400, 1_100, -75.0))], "top khách": kh, "top khách 50": kh}
+	cp = {"current": 1_650_000, "same_period": 1_400_000, "last_year": 7_100_000, "growth": 17.9}
+	for bat in (1, 0):
+		dat(ls_in_reports=bat)
+		with S.on_day("2027-06-20"):
+			ds = {n: goi(n, hist=1) for n in BA}
+			nen = {n: goi(n) for n in BA}
+		so_nhieu(f"20/06/2027, hai năm đều nằm trên ERPNext, số cũ {'đang dùng (không kỳ nào chạm)' if bat else 'đang tắt'}: "
+			"tăng trưởng tính thẳng, không history, không closed", [x for n, p in ds.items() for x in ((f"{n} · dòng",
+			bo_ten(p)["rows"], kv[n]), (f"{n} · ref_rows", p.get("ref_rows"), [] if n.startswith("top") else None),
+			(f"{n} · meta", p["meta"], {**nen[n]["meta"], "compare": cp}))])
+	so("… hoá đơn không ghi tên khách: hiện mã khách, như hist = 0", [dong(p, "customer_id", ten(4)).get("customer") for p in (
+		ds["top khách"], nen["top khách"])], [ten(4)] * 2)
+	so("… khách đổi tên giữa hai năm: tên đang dùng như hist = 0, không phải tên trên hoá đơn năm ngoái", [dong(p, "customer_id",
+		ten(1)).get("customer") for p in (ds["top khách"], nen["top khách"])], ["An khách thử"] * 2)
+	with S.on_day("2026-06-20"):
+		ds = {n: goi(n, hist=1) for n in BA}
+	so_nhieu("20/06/2026, số cũ đang tắt: chưa năm nào trước đó có hoá đơn → kỳ so 0, không tăng trưởng", [(n, (p["meta"]["compare"],
+		{x for r in p["rows"] for x in (r["same_period"], r["last_year"], r["growth"])}, "history" in p["meta"]), ({"current":
+		1_400_000, "same_period": 0, "last_year": 0, "growth": None}, {0, None}, False)) for n, p in ds.items()])
+	dat(ls_in_reports=1)
+	so_nhieu("bật lại: = kỳ vọng tính lại ở 30/04 (năm trước còn ở số cũ), 20/06/2026 và 20/06/2027, kể cả tên khách",
+		nhu_mong(w, ("2027-04-30", "2026-06-20", "2027-06-20")))
+
+
 # ═══ M. Soát chung ════════════════════════════════════════════════════════════
 SO_SANH = {"current", "same_period", "this_year", "last_year_out"}  # cửa sổ được đem so (last_year chỉ để xem)
 TIEN = {"sales", "returns", "net", "this_year", "last_year", "last_year_out", "last_year_target", "total_in", "total_return",
-	"ty_closed", "ly_closed"}
+	"ty_closed", "ly_closed", "amount", "current", "same_period", "cur_closed", "sp_closed", "total"}
 HOP = {"qty", "qty_sp", "qty_closed", "qty_sp_closed", "ly_net_boxes"}
 
 
@@ -1959,13 +2588,13 @@ def phan_m():
 			json.dumps(p, allow_nan=False)
 		except (TypeError, ValueError) as e:
 			xau["json"].append((n, str(e)))
-		h, cap = p["meta"].get("history"), p["meta"].get("closed")
-		for r in p["rows"]:
+		h, cap, rows = p["meta"].get("history"), p["meta"].get("closed"), [*p["rows"], *p.get("ref_rows", ())]
+		for r in (*rows, *((p["meta"], p["meta"]["compare"], cap or {}) if n in BA else ())):
 			for k, v in r.items():
 				if v is not None and (k in TIEN and v != round(v) or k in HOP and v != round(v, 3)):
 					xau["tron"].append((n, k, v))
-		if not h:
-			if cap or any("old_only" in r for r in p["rows"]):
+		if not h:  # ba bảng bán ra luôn có khoá old_only, nhưng dòng chỉ có ở hệ thống cũ thì phải có số cũ
+			if cap or any(r["old_only"] if n in BA else True for r in rows if "old_only" in r):
 				xau["cap"].append((n, "có số cũ mà không có meta.history"))
 			continue
 		for k, x in h["ref"].items():
@@ -1976,7 +2605,8 @@ def phan_m():
 					and all(re.fullmatch(r"\d{4}-\d\d", t) for t in x["gap"])):
 				xau["est"].append((n, k, x))
 		uoc = khong_so(*(x for k, x in h["ref"].items() if k in SO_SANH))
-		tang_chinh = [*(r.get("growth_pct") for r in p["rows"]), *(p["meta"].get("growth") or {}).values()]
+		tang_chinh = [*(r.get("growth_pct", r.get("growth")) for r in rows), *(p["meta"].get("growth") or {}).values(),
+			lay(p, "meta.compare.growth")]
 		if uoc and n not in ("theo tháng", "mã hàng Tết") and [v for v in tang_chinh if v is not None]:
 			xau["tang"].append((n, h["ref"]))
 		if cap and not (uoc and cap["label"] == f"hết T{int(cap['to'][5:7])}" and cap["to"][5:7] == cap["ref_to"][5:7]
@@ -2019,7 +2649,8 @@ def chay_chinh(lon=True):
 	chay(phan_i, w, goc)
 	chay(phan_n, w)
 	chay(phan_k, w, goc)  # phá dữ liệu (xoá bảng) — sau cùng của w
-	chay(phan_f5)  # ba thế giới riêng
+	for f in (phan_f5, phan_o, phan_p, phan_q, phan_r):  # mỗi phần dựng thế giới riêng
+		chay(f)
 	chay(phan_m)
 	if lon:
 		chay_con()

@@ -481,7 +481,7 @@ async function scenario(page, base, mobile, role) {
         banner === 'Doanh số theo ngày Bán ra · trả về · thực bán từng ngày — theo kênh & khách hàng' && (await page.title()).startsWith('Theo ngày')
         && squash(await page.$eval('#bc-sidebar a[data-route="/ngay"]', (e) => e.textContent).catch(() => '')) === 'Theo ngày', banner);
     const build = await page.evaluate(() => window.BC?.build);
-    check(`${tag} dấu build shell = www/bc.py = bc-p12-r2`, SHELL_BUILD === 'bc-p12-r2' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
+    check(`${tag} dấu build shell = www/bc.py = bc-p12-r3`, SHELL_BUILD === 'bc-p12-r3' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
     const first = rec.of(REPORT);
     check(`${tag} mở #/ngay: MỘT lượt get_daily_report không tham số (máy chủ chọn tháng hiện tại), chưa gọi get_orders, không gọi get_daily của màn cũ`,
         first.length === 1 && !Object.keys(first[0]).length && !rec.of(ORDERS).length && !rec.of('bc.api.kd.get_daily').length, J(rec.log));

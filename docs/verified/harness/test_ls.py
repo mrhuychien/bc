@@ -1,5 +1,5 @@
 """Bộ thử phần 2 của bc.api._ls — bước đọc số hệ thống cũ: tet_date, parts, window, series, late, early, dims, labels,
-closed (đặc tả §3.1–§3.4, §4.2, §5.2).
+closed (đặc tả §3.1–§3.4, §4.2, §5.2; r3 §1: window(by="group") — từng luật quy nhóm hàng thử ở test_ls_kd.py, phần O).
 
 DB riêng: <BC_TEST_DB> (mặc định bc_test_ls), dựng bằng ls_seed.world() (thế giới thử chung). Phép thử cỡ thật (150
 nghìn dòng) chạy trong tiến trình con trên <BC_TEST_DB_BIG> (mặc định <BC_TEST_DB>_big). Số kỳ vọng viết tay (hằng
@@ -116,6 +116,27 @@ def dat_tet(nam: int, ngay) -> None:
 	if ngay:
 		insert("BC Tet Date", parent="BC Settings", parenttype="BC Settings", parentfield="tet_dates", idx=nam,
 			year=nam, tet_date=ngay)
+
+
+# Nhóm hàng ĐANG DÙNG mà số của từng mã cũ được tính vào, viết tay: mã đã nối → nhóm của Item; chưa nối thì mã Tết (MH03), truyền
+# thống (MH10, 14, 15) → nhóm của BC Settings; "Hộp", "Sản phẩm" không ứng với Item Group nào → giữ tên cũ, linked False
+NHOM_MA = {"Hàng Tết": ("MH01", "MH02", "MH03", "MH12"), "Hàng truyền thống": ("MH04", "MH05", "MH06", "mh 07 thử", "MH08-ĐẶC",
+	"MH09", "MH10", "MH14", "MH15"), "Sản phẩm khác": ("MH11",), "Hộp": ("MH13",), "Sản phẩm": ("(không rõ)",)}
+NHOM_CHI_CU = {"Hộp", "Sản phẩm"}
+
+
+def tran(w, a, b, by=None, chuyen=None, **k) -> dict:
+	"""S.naive_hist, thêm by="group": cộng dòng by="item" theo NHOM_MA; chuyen: {mã cũ: nhóm} khác với bảng đó."""
+	if by != "group":
+		return S.naive_hist(w, a, b, by=by, **k)
+	nhom = {w.keys["items"][ma]: g for g, cac in NHOM_MA.items() for ma in cac}
+	nhom.update({w.keys["items"][ma]: g for ma, g in (chuyen or {}).items()})
+	n, rows = S.naive_hist(w, a, b, by="item", **k), {}
+	for khoa, v in n["rows"].items():
+		x = rows.setdefault(nhom[khoa], dict.fromkeys(v, 0))
+		for m in v:
+			x[m] += v[m]
+	return {"total": n["total"], "rows": {g: x for g, x in rows.items() if any(x.values())}}
 
 
 def ten_cu(w):
@@ -470,13 +491,15 @@ def phan_d2(w):
 			[ban(kind="other"), *(ban(kind=x) for x in ls_)] == [1_100, 10_000, 0])
 		c("… lọc cả kênh lẫn loại", [ban(channels="khac", kind="other"), ban(channels="npp", kind="other"),
 			ban(channels="khac", kind="tet"), ban(channels="npp", kind="tet")] == [1_100, 0, 0, 10_000])
-		c("… by=customer / item / channel / kind: khoá 'ls:…', kênh khac, loại other",
+		c("… by=customer / item / channel / kind / group: khoá 'ls:…', kênh khac, loại other, nhóm Khác",
 			_ls.window("2021-06-01", "2021-06-30", by="customer")["rows"]["ls:LSK-KHONG-CO"]["sales"] == 100
 			and _ls.window("2021-06-01", "2021-06-30", by="item")["rows"]["ls:LSM-KHONG-CO"]["sales"] == 100
 			and {k: v["sales"] for k, v in _ls.window("2021-06-01", "2021-06-30", by="channel")["rows"].items()}
 			== {"npp": 10_000, "khac": 1_100}
 			and {k: v["sales"] for k, v in _ls.window("2021-06-01", "2021-06-30", by="kind")["rows"].items()}
-			== {"tet": 10_000, "other": 1_100})
+			== {"tet": 10_000, "other": 1_100}
+			and {k: v["sales"] for k, v in _ls.window("2021-06-01", "2021-06-30", by="group")["rows"].items()}
+			== {"Hàng Tết": 10_000, "Khác": 1_100})
 	finally:
 		frappe.db.sql(f"DELETE FROM `tab{FACT}` WHERE name LIKE 'LS-TRON-%'")
 		dat_deu(w.first)
@@ -484,7 +507,7 @@ def phan_d2(w):
 
 
 # ═══ E. window vs naive_hist — cửa sổ ngẫu nhiên ═════════════════════════════
-BYS = (None, "channel", "customer", "item", "kind", "province", "period")
+BYS = (None, "channel", "customer", "item", "kind", "group", "province", "period")
 LOAI = (None, "tet", "traditional", "other")
 KENH = (None, "npp", ("mt", "khac"), ())
 CACH = ("old", "current")
@@ -498,7 +521,7 @@ def phan_e(w):
 	dai = (0, 1, 6, 13, 16, 27, 28, 30, 31, 45, 59, 90, 120, 200, 365, 400)
 	sai = {b: [] for b in BYS}
 	dem = {b: 0 for b in BYS}
-	sai_q, so_cs = [], 0
+	sai_q, sai_noi, so_cs = [], [], 0
 	tu = len(frappe.db.queries)
 	t0 = time.perf_counter()
 	for by in BYS:
@@ -512,19 +535,22 @@ def phan_e(w):
 							b = a - 3 * NGAY
 						tet = rng.choice((None, None, True, False))
 						r = _ls.window(a, b, by=by, kind=kind, channels=kenh, channel_mode=mode, tet=tet)
-						n = S.naive_hist(w, a, b, kind=kind, by=by, channels=kenh, mode=mode, tet=tet)
+						n = tran(w, a, b, kind=kind, by=by, channels=kenh, mode=mode, tet=tet)
 						so_cs += 1
 						dem[by] += 1
 						goi = (str(a), str(b), by, kind, kenh, mode, tet)
 						if r["total"] != cong_bo(n["total"]) or {k: chi_so(v) for k, v in r["rows"].items()} != {
 								k: cong_bo(v) for k, v in n["rows"].items()}:
 							sai[by].append((goi, r["total"], cong_bo(n["total"])))
+						if by == "group" and [g for g, v in r["rows"].items() if v["linked"] is not (g not in NHOM_CHI_CU)]:
+							sai_noi.append((goi, {g: v["linked"] for g, v in r["rows"].items()}))
 						tet_that = (kind == "tet") if tet is None else tet
 						if (r["used"], r["q"], r["est"]) != chat_luong(w, a, b, tet_that):
 							sai_q.append((goi, (r["used"], r["q"], r["est"])))
 	for by in BYS:
 		c(f"by={by}: {dem[by]} cửa sổ — total và từng dòng = naive_hist (làm tròn nửa xa 0)", not sai[by],
 			sai[by][:2])
+	c(f"by=group: linked False đúng ở nhóm chỉ có ở hệ thống cũ ({', '.join(sorted(NHOM_CHI_CU))})", not sai_noi, sai_noi[:2])
 	c(f"used / q / est = đếm tay trên cả {so_cs} cửa sổ", not sai_q, sai_q[:3])
 	lech = [q for q in frappe.db.queries[tu:] if dau(q) != "select"]
 	c(f"{so_cs} lần window(): chỉ câu SELECT ({len(frappe.db.queries) - tu} câu, "
@@ -607,7 +633,7 @@ def kiem_dims(w, d, nhan) -> None:
 
 
 def so_naive(w, a, b, **k) -> dict:
-	n = S.naive_hist(w, a, b, **k)
+	n = tran(w, a, b, **k)
 	return {"total": cong_bo(n["total"]), "rows": {x: cong_bo(v) for x, v in n["rows"].items()}}
 
 
@@ -659,6 +685,8 @@ def phan_g(w):
 				channel_mode=mode) == so_naive(w, "2025-11-01", "2026-02-10", by=by, mode=mode))
 		c("… window(kind=tet) không còn MH12", so_window("2025-11-01", "2026-02-10", kind="tet", by="item")
 			== so_naive(w, "2025-11-01", "2026-02-10", kind="tet", by="item"))
+		c("… window(by=group) năm TC 2025–26: số của MH12 về nhóm cũ 'Sản phẩm'", so_window("2025-05-01", "2026-04-30",
+			by="group") == so_naive(w, "2025-05-01", "2026-04-30", by="group", chuyen={"MH12": "Sản phẩm"}))
 	finally:
 		insert("Customer", name="NPP Thử Nghiệm D", customer_name="NPP Thử Nghiệm D", customer_group=cg,
 			territory="Việt Nam")
@@ -686,7 +714,7 @@ def phan_g(w):
 				d["customers"]["LSK-00028"]["customer_name"], d["items"]["LSM-00005"]["key"],
 				d["items"]["LSM-00005"]["kind"]) == ("ls:LSK-00028", None, "Khách thử Lân", "ls:LSM-00005",
 				"traditional"), (d["customers"]["LSK-00028"], d["items"]["LSM-00005"]))
-		for by in ("customer", "item", "channel"):
+		for by in ("customer", "item", "channel", "group"):
 			c(f"… window(by={by}, current) 10 → 12/2025 = naive; khách / mã mới không nhận số cũ", so_window(
 				"2025-10-01", "2025-12-20", by=by, channel_mode="current") == so_naive(w, "2025-10-01", "2025-12-20",
 				by=by, mode="current") and not {"Khách thử Lan", "mh05"} & set(_ls.window("2025-10-01", "2025-12-20",
@@ -755,10 +783,24 @@ def phan_g(w):
 			c(f"… window(kind={kind}, by=item) 10/2025 → 03/2026 = naive", so_window(
 				"2025-10-01", "2026-03-15", kind=kind, by="item") == so_naive(w, "2025-10-01", "2026-03-15", kind=kind,
 				by="item"))
+		c("… window(by=group): 'Hộp' giờ là loại Tết → nhóm Tết; 'Hàng truyền thống' đặt là loại khác → Khác, không về lại nhóm "
+			"truyền thống theo tên", so_window("2025-10-01", "2026-03-15", by="group") == so_naive(w, "2025-10-01", "2026-03-15",
+			by="group", chuyen={"MH13": "Hàng Tết", **dict.fromkeys(("MH10", "MH14", "MH15"), "Khác")}))
 	finally:
 		frappe.db.set_single_value("BC Settings", "ls_kind_map", "")
 		w.kind_map = {}
 		w.derive()
+
+	# Nhóm cũ tên "KHÁC" mà ERPNext không có, hay có nhóm "Khác" chưa mã hàng nào: vẫn là "Khác" đang dùng, không phải nhóm cũ
+	frappe.db.sql(f"UPDATE `tab{MH}` SET old_group = 'KHÁC' WHERE item_code = 'MH13'")
+	try:
+		ra = [_ls.window("2025-10-01", "2025-10-31", by="group")["rows"].get("Khác", {}).get("linked")]
+		insert("Item Group", name="Khác", item_group_name="Khác")
+		ra.append(_ls.window("2025-10-01", "2025-10-31", by="group")["rows"].get("Khác", {}).get("linked"))
+		c("window(by=group): nhóm cũ 'KHÁC' → Khác, linked, dù ERPNext chưa có nhóm đó hay nhóm đó chưa có mã nào", ra == [True, True], ra)
+	finally:
+		frappe.db.sql("DELETE FROM `tabItem Group` WHERE name = 'Khác'")
+		frappe.db.sql(f"UPDATE `tab{MH}` SET old_group = %s WHERE item_code = 'MH13'", (w.old_item_group["MH13"],))
 
 	# Item đang dùng mang ĐÚNG mã của một mã cũ chưa nối (thêm sau khi nạp, không khớp lại): vẫn hai khoá riêng
 	insert("Item", name="MH13", item_code="MH13", item_name="Hộp thử mới", item_group="Sản phẩm khác", stock_uom="Hộp")
@@ -993,7 +1035,7 @@ def phan_i2(w):
 		b = a + rng.choice((0, 14, 30, 45, 200, 400, 5_000)) * NGAY
 		by, kind, kenh = rng.choice(BYS), rng.choice(LOAI), rng.choice(KENH)
 		r = _ls.window(a, b, by=by, kind=kind, channels=kenh)
-		n = S.naive_hist(w, a, b, kind=kind, by=by, channels=kenh)
+		n = tran(w, a, b, kind=kind, by=by, channels=kenh)
 		if (r["total"], {k: chi_so(v) for k, v in r["rows"].items()}, (r["used"], r["q"], r["est"])) != (
 				cong_bo(n["total"]), {k: cong_bo(v) for k, v in n["rows"].items()}, chat_luong(w, a, b, kind == "tet")):
 			sai.append((str(a), str(b), by, kind, kenh))
@@ -1031,6 +1073,7 @@ def rong_het(nhan) -> None:
 		("window", lambda: _ls.window("2025-10-01", "2025-10-31", by="customer", kind="tet", channels="npp",
 			channel_mode="current"), RONG),
 		("window by=item", lambda: _ls.window("2023-01-01", "2026-12-31", by="item"), RONG),
+		("window by=group", lambda: _ls.window("2023-01-01", "2026-12-31", by="group"), RONG),
 		("parts", lambda: _ls.parts("2025-10-01", "2025-10-27", True), []),
 		("series", lambda: _ls.series(by="customer", group="fy"), {}),
 		("late", lambda: _ls.late(channels="npp"), None),
@@ -1071,6 +1114,7 @@ def phan_j(w):
 		("window(a=None)", lambda: _ls.window(None, "2025-10-31")),
 		("parts('2025-13-01', …)", lambda: _ls.parts("2025-13-01", "2025-12-31")),
 		("series(by='period')", lambda: _ls.series(by="period")),
+		("series(by='group')", lambda: _ls.series(by="group")),
 		("series(group='x')", lambda: _ls.series(group="x")),
 		("labels('channel')", lambda: _ls.labels("channel")),
 		("closed(a='x')", lambda: _ls.closed("x", "2025-12-31", "2024-01-01")),

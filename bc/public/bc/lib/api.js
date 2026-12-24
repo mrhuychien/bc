@@ -45,6 +45,7 @@ export async function call(method, args = {}) {
 
 // hist: 1 = xin ghép số hệ thống cũ làm kỳ so sánh; máy chủ chỉ ghép khi "Dùng trong báo cáo" (màn Nạp số hệ thống
 // cũ) đang bật và khi đó trả thêm meta.history. Tab mở từ trước không gửi hist nên vẫn nhận đúng payload cũ.
+// Với provinces, itemGroups, topCustomers, hist: 1 còn xin cả cột năm trước (meta.compare), có số cũ hay không.
 export const kd = {
     summary:      ()             => call('bc.api.kd.get_summary', { hist: 1 }),
     channels:     ()             => call('bc.api.kd.get_channels', { hist: 1 }),
@@ -53,9 +54,9 @@ export const kd = {
     // Màn Theo ngày: báo cáo tháng theo kênh (channel rỗng = mọi kênh) — tổng, từng ngày, kênh, khách, luỹ kế.
     dailyReport:  (year, month, channel) => call('bc.api.kd.get_daily_report', { year, month, channel: channel || undefined }),
     orders:       (date)         => call('bc.api.kd.get_orders', { date }),
-    provinces:    ()             => call('bc.api.kd.get_provinces'),
-    itemGroups:   ()             => call('bc.api.kd.get_item_groups'),
-    topCustomers: (limit = 8)    => call('bc.api.kd.get_top_customers', { limit }),
+    provinces:    ()             => call('bc.api.kd.get_provinces', { hist: 1 }),
+    itemGroups:   ()             => call('bc.api.kd.get_item_groups', { hist: 1 }),
+    topCustomers: (limit = 8)    => call('bc.api.kd.get_top_customers', { limit, hist: 1 }),
     topProducts:  (group = 'all') => call('bc.api.kd.get_top_products', { group, hist: 1 }),
 };
 
