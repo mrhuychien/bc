@@ -17,7 +17,7 @@ let seq = 0;
  * @param {string}   [opts.sortKey]   sort ban đầu
  * @param {'asc'|'desc'} [opts.sortDir='desc']
  * @param {object}   [opts.totalRow]  dòng tổng {key: HTML đã dựng sẵn} — tính trên FULL set, ghim cuối mỗi trang
- * @param {function} [opts.onRowClick] (row) => void
+ * @param {function} [opts.onRowClick] (row, sự kiện bấm) => void
  * @param {boolean}  [opts.scrollButtons=true]
  * @param {number}   [opts.page=0]    trang mở đầu (tính từ 0, sau khi sắp xếp) — quá số trang thì về trang cuối
  * @param {string}   [opts.cls]       lớp CSS thêm cho khung bảng
@@ -29,7 +29,7 @@ export function dataTable(opts) {
     const id = 'dt' + (++seq);
     if (REG.size > 100) REG.delete(oldestGone() ?? REG.keys().next().value);
     REG.set(id, {
-        columns: opts.columns, rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
+        columns: opts.columns, goc: rows.slice(), rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
         sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
         totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null,
         scrollButtons: opts.scrollButtons !== false, onChange: opts.onChange || null,
@@ -60,7 +60,8 @@ function applySort(st) {
     const col = st.columns.find((c) => c.key === st.sortKey);
     if (!col) return;
     const dir = st.sortDir === 'asc' ? 1 : -1;
-    st.rows.sort((a, b) => {
+    // Từ thứ tự gốc, không từ thứ tự đang hiện: các dòng bằng nhau luôn đứng như nhau, dù trước đó đã sắp theo cột nào.
+    st.rows = st.goc.slice().sort((a, b) => {
         const x = sortVal(col, a), y = sortVal(col, b);
         if (col.trongCuoi && (x === -Infinity) !== (y === -Infinity)) return x === -Infinity ? 1 : -1;
         if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y), 'vi') * dir;
@@ -147,6 +148,6 @@ document.addEventListener('click', (e) => {
     const tr = e.target.closest('[data-dt-row]');
     if (tr && !e.target.closest('a')) {
         const st = REG.get(tr.dataset.dtRow);
-        if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)]);
+        if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)], e);
     }
 });

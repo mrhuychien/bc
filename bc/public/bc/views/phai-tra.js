@@ -10,7 +10,7 @@ import { kpiGrid } from '../components/kpi-grid.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { errorState } from '../components/empty-state.js';
-import { dsNcc, trangNcc } from '../components/cong-no-ct.js';
+import { batLien, dsNcc, tenNcc, topNcc, trangNcc } from '../components/cong-no-ct.js';
 
 const TYPE_LABEL = { Cash: 'Tiền mặt', Bank: 'Ngân hàng' };
 
@@ -69,9 +69,9 @@ export async function render({ container, query, isCurrent }) {
         fill('pt-sub', `Đến ${escapeHtml(fmtDate(d.meta.as_of))} · tiền gồm VAT · ${escapeHtml(d.meta.company)}`);
         fill('pt-kpis', kpisHtml(d));
         fill('pt-aging', agingHtml(d));
-        fill('pt-top', dataTable({ rows: d.ap.top, sortKey: 'outstanding', emptyMessage: 'Không có công nợ phải trả',
+        fill('pt-top', dataTable({ rows: d.suppliers ? topNcc(d) : d.ap.top, sortKey: 'outstanding', emptyMessage: 'Không có công nợ phải trả',
             columns: [
-                { key: 'supplier', label: 'Nhà cung cấp', align: 'left' },
+                { key: 'supplier', label: 'Nhà cung cấp', align: 'left', render: d.suppliers ? tenNcc : undefined },
                 { key: 'outstanding', label: 'Phải trả', render: (r) => money(r.outstanding) },
                 { key: 'days_overdue', label: 'Quá hạn', render: (r) => (r.days_overdue ? `<b class="bc-txt-danger">${fmtNum(r.days_overdue)} ngày</b>` : 'Trong hạn') },
             ] }));
@@ -91,7 +91,10 @@ export async function render({ container, query, isCurrent }) {
                 { key: 'balance', label: 'Số dư', render: (r) => `<span class="${r.balance < 0 ? 'bc-txt-danger' : ''}">${money(r.balance)}</span>` },
             ] }));
         const ds = dsNcc(document.getElementById('pt-ncc'), d, query, moPhaiThu());
-        if (ds) ds.veCho();
+        if (ds) {
+            batLien(document.getElementById('pt-top'), ds.mo);
+            ds.veCho();
+        }
     } catch (err) {
         if (!isCurrent()) return;
         fill('pt-kpis', errorState(err));

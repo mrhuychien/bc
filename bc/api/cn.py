@@ -16,6 +16,8 @@ Phải thu (get_receivables):
   dso_window_days ngày × số ngày.
 Phải trả + quỹ (get_payables): GL TK loại Payable (credit − debit), tuổi nợ theo chứng từ như
 ketoan.api.payables; số dư TK Cash/Bank như ketoan.api.cash.get_balances.
+Hai method trên nhận detail=1: thêm danh sách TỪNG khách / từng nhà cung cấp; không có detail thì trả đúng như trước
+(Trợ lý AI đọc bản đó). Trang của một người và sổ chi tiết: bc.api.cn_ct.
 
 Mọi số tiền ở đây GỒM VAT (khác doanh số trước VAT ở nhóm Kinh doanh). Công ty do server chọn
 (Ketoan Portal Settings.default_company → Global Defaults), KHÔNG nhận từ client — bc không lặp lại
@@ -134,7 +136,7 @@ def _fifo_rows(comp: str, customers: list, due_days: int) -> dict:
 	for i in range(0, len(customers), CHUNK):
 		for r in frappe.db.sql(
 			f"""
-			SELECT si.customer, si.posting_date, si.base_grand_total AS grand_total, {due} AS due
+			SELECT si.customer, si.name, si.posting_date, si.base_grand_total AS grand_total, {due} AS due
 			FROM `tabSales Invoice` si
 			WHERE si.docstatus = 1 AND si.company = %(company)s
 			  AND si.customer IN %(customers)s
@@ -165,11 +167,27 @@ def allocate(rows: list, balance: float, today) -> tuple[list, float]:
 	return out, (remaining if remaining > 0.5 else 0.0)
 
 
+def spread(rows: list, balance: float, today, limits) -> dict:
+	"""Số dư của một khách chia vào hoá đơn (allocate) rồi vào các ô tuổi nợ. limits = buckets()."""
+	parts, rest = allocate(rows, balance, today)
+	bk = _empty_buckets()
+	for amt, days in parts:
+		bk[bucket_of(days, *limits)] += amt
+	bk["unknown"] += rest
+	return {"parts": parts, "buckets": bk, "overdue": _overdue(bk), "max_days": max((d for _, d in parts if d > 0), default=0)}
+
+
+def _overdue(bk: dict) -> float:
+	return sum(v for k, v in bk.items() if k not in ("current", "unknown"))
+
+
 # ─── Phải thu ────────────────────────────────────────────────────────────────
-def _gl_balances(comp: str, exclude_mt: bool) -> list:
-	p = {"company": comp, "mt_group": mt_group()}
+def _gl_balances(comp: str, exclude_mt: bool, customer: str | None = None) -> list:
+	"""Số dư khác 0 của từng khách trên sổ cái; customer: chỉ của một khách."""
+	p = {"company": comp, "mt_group": mt_group(), "customer": customer}
 	racc = _racc(p)
 	nomt = "AND COALESCE(c.customer_group, '') != %(mt_group)s" if exclude_mt else ""
+	who = "AND gle.party = %(customer)s" if customer else ""
 	return frappe.db.sql(
 		f"""
 		SELECT gle.party AS customer, MAX(COALESCE(c.customer_name, gle.party)) AS customer_name,
@@ -178,7 +196,7 @@ def _gl_balances(comp: str, exclude_mt: bool) -> list:
 		JOIN `tabAccount` acc ON acc.name = gle.account
 		JOIN `tabCustomer` c ON c.name = gle.party
 		WHERE gle.is_cancelled = 0 AND gle.company = %(company)s
-		  AND gle.party_type = 'Customer' AND {racc} {nomt}
+		  AND gle.party_type = 'Customer' AND {racc} {nomt} {who}
 		GROUP BY gle.party
 		HAVING ROUND(SUM(gle.debit - gle.credit), 2) != 0
 		""",
@@ -216,24 +234,32 @@ def _dso(comp: str, today) -> dict:
 	return {"debt": debt, "revenue": rev, "window_days": window, "dso": round(debt / rev * window, 1) if rev else None}
 
 
-def _unallocated(comp: str) -> float:
+def _unallocated(comp: str, customer: str | None = None) -> float:
+	who = "AND party = %(customer)s" if customer else ""
 	return flt(frappe.db.sql(
-		"""SELECT SUM(unallocated_amount) FROM `tabPayment Entry`
-		   WHERE docstatus = 1 AND party_type = 'Customer' AND company = %s AND unallocated_amount > 0""",
-		(comp,))[0][0])
+		f"""SELECT SUM(unallocated_amount) FROM `tabPayment Entry`
+		   WHERE docstatus = 1 AND party_type = 'Customer' AND company = %(company)s AND unallocated_amount > 0 {who}""",
+		{"company": comp, "customer": customer})[0][0])
 
 
-def _over_limit(comp: str) -> int:
-	"""Số khách nợ vượt hạn mức tín dụng (ketoan alert A1; tắt khi enable_credit_limit_alert = 0)."""
+def limit_alert() -> bool:
+	"""Kế toán có bật cảnh báo vượt hạn mức không (enable_credit_limit_alert)."""
 	if frappe.db.exists("DocType", KT):
 		try:
-			if not cint(frappe.db.get_single_value(KT, "enable_credit_limit_alert")):
-				return 0
+			return bool(cint(frappe.db.get_single_value(KT, "enable_credit_limit_alert")))
 		except Exception:
 			frappe.clear_last_message()
-	p = {"company": comp}
+	return True
+
+
+def _over_limit(comp: str, customer: str | None = None) -> list:
+	"""Mã các khách nợ vượt hạn mức tín dụng (ketoan alert A1; tắt khi enable_credit_limit_alert = 0)."""
+	if not limit_alert():
+		return []
+	p = {"company": comp, "customer": customer}
 	racc = _racc(p)
-	return len(frappe.db.sql(
+	who = "AND gle.party = %(customer)s" if customer else ""
+	return [r[0] for r in frappe.db.sql(
 		f"""
 		SELECT gle.party
 		FROM `tabGL Entry` gle
@@ -241,15 +267,36 @@ def _over_limit(comp: str) -> int:
 		JOIN `tabCustomer Credit Limit` ccl ON ccl.parent = gle.party AND ccl.parenttype = 'Customer'
 			AND ccl.company = %(company)s
 		WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Customer' AND {racc}
-		  AND ccl.credit_limit > 0
+		  AND ccl.credit_limit > 0 {who}
 		GROUP BY gle.party, ccl.credit_limit
 		HAVING SUM(gle.debit - gle.credit) > ccl.credit_limit
-		""", p))
+		""", p)]
 
 
-def _mt_block(md, comp: str, today, b1, b2, b3) -> dict:
-	"""MT theo bảng kê chuỗi — gọi helper ketoan, gom về cùng bộ cột tuổi nợ với các kênh khác."""
-	rows = md._enrich(md._fetch(comp, today), today)
+def credit_limits(comp: str, customer: str | None = None) -> dict:
+	"""{khách: hạn mức tín dụng đặt cho công ty này}, chỉ khách có đặt."""
+	who = "AND parent = %(customer)s" if customer else ""
+	return {r[0]: flt(r[1]) for r in frappe.db.sql(
+		f"""SELECT parent, MAX(credit_limit) FROM `tabCustomer Credit Limit`
+		    WHERE parenttype = 'Customer' AND company = %(company)s AND credit_limit > 0 {who} GROUP BY parent""",
+		{"company": comp, "customer": customer})}
+
+
+def mt_rows(md, comp: str, today, customer: str | None = None) -> list:
+	"""Hoá đơn MT còn nợ theo bảng kê của chuỗi, đủ hạn và số ngày quá hạn; customer: chỉ của một khách."""
+	return md._enrich(md._fetch(comp, today, **({"customer": customer} if customer else {})), today)
+
+
+def mt_spread(rows: list, limits) -> dict:
+	"""Như spread() nhưng từ các dòng của mt_rows(): chuỗi khai hạn thì có tuổi nợ, chưa khai thì "Chưa rõ hạn"."""
+	bk = _empty_buckets()
+	for r in rows:
+		bk[bucket_of(r.get("days_overdue"), *limits)] += flt(r.get("remaining"))
+	return {"buckets": bk, "overdue": _overdue(bk), "max_days": max((r.get("days_overdue") or 0 for r in rows), default=0)}
+
+
+def _mt_block(md, comp: str, today, rows: list, b1, b2, b3) -> dict:
+	"""MT theo bảng kê chuỗi — gọi helper ketoan, gom về cùng bộ cột tuổi nợ với các kênh khác. rows: mt_rows()."""
 	roll = md._rollup(rows)
 	roll.update(md._orphan_returns(comp, today))
 	bk = _empty_buckets()
@@ -285,8 +332,29 @@ def _mt_block(md, comp: str, today, b1, b2, b3) -> dict:
 	}
 
 
+def _customer_row(customer: str, channel: str, receivable: float, debt: dict, chain=None) -> dict:
+	"""Một dòng của danh sách từng khách. debt: spread() | mt_spread(); chain: chuỗi siêu thị khi tính theo bảng kê, None = theo sổ cái."""
+	return {"customer_id": customer, "channel": channel, "chain": chain or None, "receivable": round(receivable, 2),
+		"overdue": round(debt["overdue"], 2), "max_days": debt["max_days"], "buckets": _round(debt["buckets"]),
+		"basis": "gl" if chain is None else "statement"}
+
+
+def _name_people(comp: str, customers: list, advances: list, over: list) -> None:
+	"""Ghi thêm tên hiện tại, đã ngừng, hạn mức vào các dòng; xếp nợ nhiều, trả trước nhiều lên đầu."""
+	ids = [r["customer_id"] for r in (*customers, *advances)]
+	info = {c.name: c for c in frappe.get_all("Customer", filters={"name": ["in", ids]}, fields=["name", "customer_name", "disabled"])} if ids else {}
+	limits, over = credit_limits(comp), set(over)
+	for r in (*customers, *advances):
+		c = info.get(r["customer_id"]) or {}
+		r["customer"], r["closed"] = c.get("customer_name") or r["customer_id"], bool(cint(c.get("disabled")))
+	for r in customers:
+		r["credit_limit"], r["over_limit"] = limits.get(r["customer_id"]), r["customer_id"] in over
+	customers.sort(key=lambda r: (-r["receivable"], r["customer_id"]))
+	advances.sort(key=lambda r: (-r["amount"], r["customer_id"]))
+
+
 @frappe.whitelist()
-def get_receivables(refresh=0):
+def get_receivables(refresh=0, detail=0):
 	"""Phải thu khách hàng: KPI, tuổi nợ theo kênh, top khách quá hạn, MT theo chuỗi.
 
 	{meta: {company, as_of, buckets[{key,label}], mt: {source: statement|gl, basis, gl_total}},
@@ -295,24 +363,32 @@ def get_receivables(refresh=0):
 	 channels: [{key, label, receivable, overdue, customers, overdue_customers, buckets{...}}],
 	 top_overdue: [{customer, channel, receivable, overdue, unknown, max_days}] (10, ngoài MT),
 	 mt: {chains[...], total, overdue, invoice_count, pending_review, orphan_return_*, einv_known} | null}
+	detail=1 thêm:
+	 customers: [{customer_id, customer, channel (khoá), chain, closed, receivable, overdue, max_days, buckets{...}, credit_limit | null,
+	              over_limit, basis: gl | statement}] mọi khách đang nợ, nợ nhiều trước; cộng theo kênh = channels,
+	 advances: [{customer_id, customer, channel, closed, amount}] khách trả trước; cộng = kpis.advances (bỏ các khoản dưới 0,5đ).
+	 over_limit so số dư SỔ CÁI với hạn mức như kpis.over_limit; khách MT hết nợ theo bảng kê thì có trong kpi mà không có dòng.
 	"""
 	_guard("cong-no")
 	comp = company()
 	today = getdate(nowdate())
+	detail = cint(detail)
 
 	def build():
-		b1, b2, b3 = buckets()
+		limits = b1, b2, b3 = buckets()
 		due_days = cint(kt("invoice_due_days")) or 30
 		md = _mt_debt()
 		mt = None
 		mt_error = None
+		statement = []
 		if md:
 			try:
-				mt = _mt_block(md, comp, today, b1, b2, b3)
+				statement = mt_rows(md, comp, today)
+				mt = _mt_block(md, comp, today, statement, b1, b2, b3)
 			except Exception:
 				# Fail closed: báo "chưa có số" thay vì nửa số; MT quay về GL để tổng không hụt.
 				frappe.log_error(frappe.get_traceback(), "bc.cn MT theo bảng kê")
-				mt, mt_error = None, "error"
+				mt, mt_error, statement = None, "error", []
 		balances = _gl_balances(comp, exclude_mt=mt is not None)
 		positive = [r for r in balances if flt(r.bal) > 0.5]
 		fifo = _fifo_rows(comp, [r.customer for r in positive], due_days)
@@ -320,19 +396,18 @@ def get_receivables(refresh=0):
 		ch = {k: {"key": k, "label": CHANNEL_LABELS[k], "receivable": 0.0, "overdue": 0.0, "customers": 0,
 			"overdue_customers": 0, "buckets": _empty_buckets()} for k in CHANNEL_LABELS}
 		advances = 0.0
-		people = []
+		people, customers, prepaid = [], [], []
 		for r in balances:
 			bal = flt(r.bal)
+			key = channel_of(r.customer_group)
 			if bal <= 0.5:
 				advances += -bal if bal < 0 else 0.0
+				if bal < -0.5:
+					prepaid.append({"customer_id": r.customer, "channel": key, "amount": round(-bal, 2)})
 				continue
-			key = channel_of(r.customer_group)
-			parts, rest = allocate(fifo.get(r.customer, []), bal, today)
-			bk = _empty_buckets()
-			for amt, days in parts:
-				bk[bucket_of(days, b1, b2, b3)] += amt
-			bk["unknown"] += rest
-			overdue = sum(v for k, v in bk.items() if k not in ("current", "unknown"))
+			debt = spread(fifo.get(r.customer, []), bal, today, limits)
+			bk, overdue = debt["buckets"], debt["overdue"]
+			customers.append(_customer_row(r.customer, key, bal, debt))
 			c = ch[key]
 			c["receivable"] += bal
 			c["overdue"] += overdue
@@ -341,8 +416,7 @@ def get_receivables(refresh=0):
 			for k, v in bk.items():
 				c["buckets"][k] += v
 			people.append({"customer": r.customer_name, "channel": CHANNEL_LABELS[key], "receivable": round(bal, 2),
-				"overdue": round(overdue, 2), "unknown": round(rest, 2),
-				"max_days": max((d for a, d in parts if d > 0), default=0)})
+				"overdue": round(overdue, 2), "unknown": round(bk["unknown"], 2), "max_days": debt["max_days"]})
 		if mt:
 			c = ch["mt"]
 			c["receivable"] += mt["total"]
@@ -365,7 +439,8 @@ def get_receivables(refresh=0):
 		people.sort(key=lambda x: (x["overdue"], x["receivable"]), reverse=True)
 		mt_meta = {"source": "statement" if mt else "gl", "basis": MT_BASIS if mt else None, "error": mt_error,
 			"group": mt_group(), "gl_total": round(_mt_gl_total(comp), 2) if mt else None}
-		return {
+		over = _over_limit(comp)
+		out = {
 			"meta": {"company": comp, "as_of": iso(today), "buckets": bucket_labels(b1, b2, b3), "mt": mt_meta,
 				"due_days": due_days},
 			"kpis": {
@@ -378,14 +453,23 @@ def get_receivables(refresh=0):
 				"overdue_customers": sum(c["overdue_customers"] for c in channels),
 				"dso": _dso(comp, today),
 				"unallocated": round(_unallocated(comp), 2),
-				"over_limit": _over_limit(comp),
+				"over_limit": len(over),
 			},
 			"channels": channels,
 			"top_overdue": [x for x in people if x["overdue"] > 0.5][:10],
 			"mt": mt,
 		}
+		if detail:
+			by_customer: dict = {}
+			for r in statement:
+				by_customer.setdefault(r["customer"], []).append(r)
+			for c, rows in by_customer.items():
+				customers.append(_customer_row(c, "mt", sum(flt(r["remaining"]) for r in rows), mt_spread(rows, limits), rows[0].get("chain") or ""))
+			_name_people(comp, customers, prepaid, over)
+			out.update(customers=customers, advances=prepaid)
+		return out
 
-	return run_cached("cn.get_receivables", {"c": comp, "d": iso(today)}, build, refresh)
+	return run_cached("cn.get_receivables", {"c": comp, "d": iso(today), **({"detail": 1} if detail else {})}, build, refresh)
 
 
 # ─── Phải trả + quỹ ──────────────────────────────────────────────────────────
@@ -403,18 +487,66 @@ def cash_types() -> tuple:
 	return {"Cash": ("Cash",), "Bank": ("Bank",)}.get(f, ("Cash", "Bank"))
 
 
+def open_vouchers(comp: str, today, supplier: str | None = None) -> list:
+	"""Chứng từ phải trả chưa tất toán, từng nhà cung cấp: cùng cách gộp và cùng tuổi nợ với get_payables.
+
+	[{supplier, ref, owed (âm = mình trả trước, hàng trả lại chưa trừ), date, due, total, age}]. ref: hoá đơn mua được trả, không có thì chính
+	chứng từ đó. due, total: chỉ hoá đơn mua có. age: số ngày quá hạn, chứng từ không có hạn thì đếm từ ngày chứng từ."""
+	who = "AND gle.party = %(supplier)s" if supplier else ""
+	return frappe.db.sql(
+		f"""
+		SELECT y.*, pi.posting_date AS bill_date, pi.due_date AS due, pi.base_grand_total AS total,
+			DATEDIFF(%(today)s, COALESCE(pi.due_date, pi.posting_date, y.first_date)) AS age
+		FROM (
+			SELECT gle.party AS supplier, COALESCE(gle.against_voucher, gle.voucher_no) AS ref, SUM(gle.credit - gle.debit) AS owed,
+				MIN(gle.posting_date) AS first_date, MAX(COALESCE(gle.against_voucher_type, gle.voucher_type)) AS ref_type
+			FROM `tabGL Entry` gle
+			STRAIGHT_JOIN `tabAccount` acc ON acc.name = gle.account
+			WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Supplier' AND acc.account_type = 'Payable' {who}
+			GROUP BY gle.party, COALESCE(gle.against_voucher, gle.voucher_no)
+			HAVING ROUND(SUM(gle.credit - gle.debit), 2) != 0
+		) y
+		LEFT JOIN `tabPurchase Invoice` pi ON pi.name = y.ref
+		ORDER BY y.supplier, age DESC, y.ref
+		""", {"company": comp, "today": today, "supplier": supplier}, as_dict=True)
+
+
+def supplier_debt(rows: list, limits) -> dict:
+	"""Công nợ của một nhà cung cấp từ các dòng của open_vouchers()."""
+	bk = _empty_buckets()
+	for r in rows:
+		bk[bucket_of(cint(r.age), *limits)] += flt(r.owed)
+	return {"outstanding": round(sum(flt(r.owed) for r in rows), 2), "overdue": round(_overdue(bk), 2), "buckets": _round(bk),
+		"max_days": max((cint(r.age) for r in rows if flt(r.owed) > 0 and cint(r.age) > 0), default=0)}
+
+
+def _suppliers(comp: str, today, limits) -> list:
+	by: dict = {}
+	for r in open_vouchers(comp, today):
+		by.setdefault(r.supplier, []).append(r)
+	info = {s.name: s for s in frappe.get_all("Supplier", filters={"name": ["in", list(by)]}, fields=["name", "supplier_name", "disabled"])} if by else {}
+	out = []
+	for s, rows in by.items():
+		who = info.get(s) or {}
+		out.append({"supplier_id": s, "supplier": who.get("supplier_name") or s, "closed": bool(cint(who.get("disabled"))), **supplier_debt(rows, limits)})
+	return sorted(out, key=lambda r: (-r["outstanding"], r["supplier_id"]))
+
+
 @frappe.whitelist()
-def get_payables(refresh=0):
+def get_payables(refresh=0, detail=0):
 	"""Phải trả nhà cung cấp + số dư quỹ tiền mặt / ngân hàng.
 
 	{meta: {company, as_of, buckets[...], due_ahead},
 	 ap: {total, overdue, buckets{...}, top[{supplier, outstanding, days_overdue}],
 	      due: {overdue_total, overdue_count, upcoming_total, upcoming_count, rows[{supplier, due_date, days_to_due, amount}]}},
 	 cash: {rows[{account, type, balance}], total, cash, bank}}
+	detail=1 thêm suppliers: [{supplier_id, supplier, closed, outstanding (âm = mình trả trước), overdue, max_days, buckets{...}}], mọi nhà
+	 cung cấp còn chứng từ chưa tất toán; cộng = ap.total, ap.buckets. overdue đã trừ tiền trả trước, hàng trả lại cùng tuổi nợ.
 	"""
 	_guard("phai-tra")
 	comp = company()
 	today = getdate(nowdate())
+	detail = cint(detail)
 	ahead = 14
 
 	def build():
@@ -491,8 +623,8 @@ def get_payables(refresh=0):
 			HAVING ROUND(SUM(gle.debit - gle.credit), 2) != 0
 			ORDER BY acc.account_type, SUM(gle.debit - gle.credit) DESC
 			""", {**p, "types": cash_types()}, as_dict=True)
-		ap_overdue = sum(v for k, v in bk.items() if k not in ("current", "unknown"))
-		return {
+		ap_overdue = _overdue(bk)
+		out = {
 			"meta": {"company": comp, "as_of": iso(today), "buckets": bucket_labels(b1, b2, b3)[:5], "due_ahead": ahead},
 			"ap": {
 				"total": round(total, 2),
@@ -515,5 +647,8 @@ def get_payables(refresh=0):
 				"bank": round(sum(flt(r.balance) for r in cash_rows if r.account_type == "Bank"), 2),
 			},
 		}
+		if detail:
+			out["suppliers"] = _suppliers(comp, today, (b1, b2, b3))
+		return out
 
-	return run_cached("cn.get_payables", {"c": comp, "d": iso(today)}, build, refresh)
+	return run_cached("cn.get_payables", {"c": comp, "d": iso(today), **({"detail": 1} if detail else {})}, build, refresh)

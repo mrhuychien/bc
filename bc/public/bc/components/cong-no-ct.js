@@ -35,12 +35,13 @@ const lien = (m, ma) => `#${m.route}?${m.khoa}=${encodeURIComponent(ma)}`;
 const nhan = (chu, mau) => `<span class="bc-badge bc-badge-${mau}">${chu}</span>`;
 const phu = (...cac) => { const c = cac.filter(Boolean).join(' '); return c ? `<div class="bc-cn-phu">${c}</div>` : ''; };
 
-/** Lỗi của máy chủ thành câu người xem hiểu được. */
-function cauLoi(err) {
-    if (!err?.status) return 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.';
-    if (/get method/i.test(err.message)) return CHUA_CAP_NHAT;   // Frappe: máy chủ chưa có hàm này
-    return err.status >= 500 ? 'Máy chủ gặp lỗi. Thử lại sau ít phút.' : err.message;
+/** Lỗi của máy chủ thành câu người xem hiểu được; thuLai: tải lại thì có thể được. */
+function doiLoi(err) {
+    if (!err?.status) return { cau: 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.', thuLai: true };
+    if (/get method/i.test(err.message)) return { cau: CHUA_CAP_NHAT, thuLai: true };   // Frappe: máy chủ chưa có hàm này
+    return err.status >= 500 ? { cau: 'Máy chủ gặp lỗi. Thử lại sau ít phút.', thuLai: true } : { cau: err.message, thuLai: false };
 }
+const NUT_THU_LAI = '<button type="button" class="bc-btn bc-mt-2" data-thu-lai>Thử lại</button>';
 
 /** Chỗ đang xem của trang đang mở (goc: khối của trang đó). cu: bản đã lưu, trang vừa mở thì rỗng. */
 function choXem(goc) {
@@ -99,7 +100,7 @@ function danhSach(el, m, query) {
             ${m.kenh ? tabs([{ key: '', label: 'Tất cả', count: 0 }, ...m.kenh.map((k) => ({ ...k, count: 0 }))], ui.kenh, 'cn-kenh') : ''}
             ${tabs(m.loc.map((l) => ({ key: l.key, label: l.label, count: 0 })), ui.loc.key, 'cn-loc')}
             <input type="search" class="bc-input bc-cn-tim" autocomplete="off" placeholder="${m.goiY}" aria-label="${m.goiY}" value="${escapeHtml(ui.q)}">
-            <div class="bc-cn-meo">Bấm vào tên để xem chi tiết. Vuốt ngang bảng để xem tuổi nợ.</div>
+            <div class="bc-cn-meo">Bấm vào tên để xem chi tiết.<span class="bc-cn-vuot"> Vuốt ngang bảng để xem tuổi nợ.</span></div>
         </div>
         <div class="bc-cn-ds"></div>`;
     const ds = el.querySelector('.bc-cn-ds'), oTim = el.querySelector('.bc-cn-tim');
@@ -111,7 +112,8 @@ function danhSach(el, m, query) {
         const { loc } = ui, khoa = `${k.key}${loc.bang || ''}`, st = ui.bang[khoa] || {};
         return dataTable({
             rows, columns: loc.cot(rows), totalRow: loc.tong(rows, nguyen ? k : null), cls: 'bc-cn-bang', scrollButtons: false,
-            sortKey: st.sortKey || loc.sap, sortDir: st.sortDir, page: st.page, onRowClick: (r) => mo(m.ma(r)),
+            sortKey: st.sortKey || loc.sap, sortDir: st.sortDir, page: st.page,
+            onRowClick: (r, e) => (!e || bamThuong(e) ? mo(m.ma(r)) : window.open(lien(m, m.ma(r)))),   // Ctrl + bấm: tab mới, như bấm vào tên
             onChange: (moi) => { ui.bang[khoa] = moi; cho.luu({ bang: ui.bang }); },
         });
     };
@@ -257,6 +259,9 @@ export function topQuaHan(d) {
         .map((r) => ({ ...r, channel: KENH[r.channel], unknown: r.buckets.unknown }));
 }
 export const tenKhach = (r) => lienTen(KHACH, r.customer_id, r.customer);
+/** Mười nhà cung cấp phải trả nhiều nhất, lấy từ chính danh sách để hai bảng trên một màn không nói hai số quá hạn khác nhau. */
+export const topNcc = (d) => d.suppliers.filter((r) => r.outstanding > 0).slice(0, 10).map((r) => ({ ...r, days_overdue: r.max_days }));
+export const tenNcc = (r) => lienTen(NCC, r.supplier_id, r.supplier);
 
 /** Công nợ từng nhà cung cấp. d: get_payables(detail=1); moPhaiThu: người xem mở được mảng Phải thu. */
 export function dsNcc(el, d, query, moPhaiThu) {
@@ -298,21 +303,28 @@ function oHan(n) {
     return n ? `<span class="bc-muted">còn ${fmtNum(-n)} ngày</span>` : 'hôm nay';
 }
 
-/** Bảng hoá đơn / chứng từ còn lại. Màn hẹp: ngày nằm dưới số chứng từ, số còn lại và quá hạn đứng liền tên để khỏi phải cuộn mới thấy. */
+/**
+ * Bảng hoá đơn / chứng từ còn lại. Màn hẹp chỉ có ba cột, thấy đủ mà không phải cuộn ngang: ngày nằm dưới số chứng từ, hạn dưới số ngày quá hạn, tổng
+ * (cùng đã trả, trả hàng) dưới số còn lại. them: [khoá, nhãn] các cột tiền nữa; tong: { so: chữ đầu dòng cộng, con, tong, …them } — số.
+ */
 function bangChungTu(rows, { ten, nhanTen, nhanCon, nhanTong, them = [], tong, cho }) {
-    const nho = hep(), st = cho.cu.hd || {};
-    const cot = {
-        ten: { key: 'so', label: nhanTen, align: 'left', render: (r) => ten(r, nho) },
-        ngay: { key: 'ngay', label: 'Ngày', trongCuoi: true, render: (r) => (r.ngay ? fmtDate(r.ngay) : GACH) },
-        han: { key: 'han', label: 'Hạn', trongCuoi: true,
-            render: (r) => (r.han ? fmtDate(r.han) : r.khong ? GACH : '<span class="bc-muted">chưa khai hạn</span>') },
-        qua: { key: 'qua', label: 'Quá hạn', trongCuoi: true, render: (r) => oHan(r.qua) },
-        tong: { key: 'tong', label: nhanTong, trongCuoi: true, render: (r) => (r.tong === null ? GACH : du(r.tong)) },
-        con: { key: 'con', label: nhanCon, render: (r) => `<b>${du(r.con)}</b>` },
-    };
-    const { ten: t, ngay, han, qua, tong: tg, con } = cot;
-    return dataTable({ rows, totalRow: tong, sortKey: st.sortKey || 'qua', sortDir: st.sortDir, page: st.page, cls: 'bc-cn-hd', scrollButtons: false,
-        columns: nho ? [t, con, qua, han, tg, ...them] : [t, ngay, han, qua, tg, ...them, con], onChange: (moi) => cho.luu({ hd: moi }) });
+    const nho = hep(), st = cho.cu.hd || {}, chuaKhai = '<span class="bc-muted">chưa khai hạn</span>';
+    const tienPhu = (r) => [...(co(r.con - r.tong) ? [['tong', 'tổng']] : []), ...them].filter(([k]) => co(r[k] || 0))
+        .map(([k, nhanCot]) => phu(`${nhanCot.toLowerCase()} ${du(r[k])}`)).join('');
+    const con = (r) => `<b>${du(r.con)}</b>${nho ? tienPhu(r) : ''}`;
+    const tien = ([key, label]) => ({ key, label, trongCuoi: true, render: (r) => (co(r[key] || 0) ? du(r[key]) : GACH) });
+    const cotCon = { key: 'con', label: nhanCon, render: con };
+    const cotTen = { key: 'so', label: nhanTen, align: 'left', render: (r) => ten(r, nho) };
+    const cotQua = { key: 'qua', label: 'Quá hạn', trongCuoi: true,
+        render: (r) => oHan(r.qua) + (nho ? phu(r.han ? `hạn ${fmtDate(r.han)}` : !r.khong && chuaKhai) : '') };
+    const columns = nho ? [cotTen, cotCon, cotQua] : [cotTen,
+        { key: 'ngay', label: 'Ngày', trongCuoi: true, render: (r) => (r.ngay ? fmtDate(r.ngay) : GACH) },
+        { key: 'han', label: 'Hạn', trongCuoi: true, render: (r) => (r.han ? fmtDate(r.han) : r.khong ? GACH : chuaKhai) },
+        cotQua, ...[['tong', nhanTong], ...them].map(tien), cotCon];
+    const cuoi = { so: tong.so, con: con(tong) };
+    ['tong', ...them.map(([k]) => k)].forEach((k) => { if (k in tong) cuoi[k] = du(tong[k]); });
+    return dataTable({ rows, columns, totalRow: cuoi, sortKey: st.sortKey || 'qua', sortDir: st.sortDir, page: st.page, cls: 'bc-cn-hd',
+        scrollButtons: false, onChange: (moi) => cho.luu({ hd: moi }) });
 }
 
 function thanKhach(d, cho) {
@@ -341,12 +353,11 @@ function thanKhach(d, cho) {
     const rows = d.bills.map((b) => ({ so: b.name, ngay: b.posting_date, han: b.due_date, qua: b.days, tong: b.total, con: b.owed, tra: b.paid, lai: b.returned }));
     const khong = !theoKe && quaHan(d.unknown);   // phần nợ không có hoá đơn nào ứng với
     if (khong) rows.push({ so: '', khong: true, ngay: null, han: null, qua: null, tong: null, con: d.unknown });
-    const tien = (key, label) => ({ key, label, render: (r) => (co(r[key]) ? du(r[key]) : GACH) });
     const bang = rows.length ? bangChungTu(rows, {
-        cho, nhanTen: 'Hoá đơn', nhanTong: 'Tổng hoá đơn', nhanCon: 'Còn nợ', them: theoKe ? [tien('tra', 'Đã trả'), tien('lai', 'Trả hàng')] : [],
+        cho, nhanTen: 'Hoá đơn', nhanTong: 'Tổng hoá đơn', nhanCon: 'Còn nợ', them: theoKe ? [['tra', 'Đã trả'], ['lai', 'Trả hàng']] : [],
         ten: (r, nho) => (r.khong ? 'Nợ không gắn được hoá đơn' : escapeHtml(r.so) + phu(nho && fmtDate(r.ngay))),
-        tong: { so: khong ? 'Cộng' : `Cộng ${fmtNum(d.bills.length)} hoá đơn`, tong: du(cong(d.bills, (b) => b.total)), con: du(d.receivable),
-            tra: du(cong(d.bills, (b) => b.paid)), lai: du(cong(d.bills, (b) => b.returned)) },
+        tong: { so: khong ? 'Cộng' : `Cộng ${fmtNum(d.bills.length)} hoá đơn`, tong: cong(d.bills, (b) => b.total), con: d.receivable,
+            ...(theoKe ? { tra: cong(d.bills, (b) => b.paid), lai: cong(d.bills, (b) => b.returned) } : {}) },
     }) : '';
     return {
         the, ghi, tuoi: d.receivable > 0.5, tieuDe: 'Hoá đơn còn nợ',
@@ -377,7 +388,7 @@ function thanNcc(d, cho) {
         bang: rows.length ? bangChungTu(rows, {
             cho, nhanTen: 'Chứng từ', nhanTong: 'Tổng hoá đơn', nhanCon: 'Còn phải trả',
             ten: (r, nho) => escapeHtml(r.so) + phu(nho ? `${r.loai} · ${fmtDate(r.ngay)}` : r.loai),
-            tong: { so: `Cộng ${fmtNum(rows.length)} chứng từ`, con: du(d.outstanding) },
+            tong: { so: `Cộng ${fmtNum(rows.length)} chứng từ`, con: d.outstanding },
         }) : emptyState({ icon: '✅', title: 'Không còn chứng từ nào chưa tất toán' }),
         cach: [quaHan(tru) && `Số âm là tiền đã trả trước hoặc hàng trả lại chưa trừ vào hoá đơn nào. Khoản đó xếp vào ô tuổi nợ theo ngày chứng từ,
             nên một ô có thể âm và số quá hạn có thể đã trừ khoản đó.`,
@@ -400,19 +411,27 @@ async function trangMotNguoi({ container, ma, isCurrent }, m, veThan) {
         <div class="bc-view-banner"><div>
             <a class="bc-cn-ve" href="#${m.route}">← ${escapeHtml(m.ve)}</a>
             <div class="bc-view-banner-title" id="ct-ten">${m.man}</div>
-            <div class="bc-view-banner-sub" id="ct-phu">Đang tải…</div>
+            <div class="bc-view-banner-sub" id="ct-phu"></div>
         </div></div>
-        <div id="ct-than">${skeletonGrid(4, 104)}<div class="bc-mt-3">${skeleton(220)}</div></div></div>`;
-    const goc = container.firstElementChild, cho = choXem(goc);
+        <div id="ct-than"></div></div>`;
+    const goc = container.firstElementChild, cho = choXem(goc), tai = () => taiTrang({ ma, isCurrent }, m, veThan, cho);
     on(goc, 'click', '.bc-cn-ve', (e) => {
         if (bamThuong(e) && history.state?.bcCnVe) { e.preventDefault(); history.back(); }
     });
+    on(goc, 'click', '#ct-than > [data-loi] [data-thu-lai]', tai);
+    return tai();
+}
+
+async function taiTrang({ ma, isCurrent }, m, veThan, cho) {
+    fill('ct-phu', 'Đang tải…');
+    fill('ct-than', `${skeletonGrid(4, 104)}<div class="bc-mt-3">${skeleton(220)}</div>`);
     let d;
     try { d = await api.call(m.goi, { [m.thamSo]: ma }); } catch (err) {
         if (!isCurrent()) return;
+        const { cau, thuLai } = doiLoi(err);
         fill('ct-phu', '');
-        fill('ct-than', `<div class="bc-card">${emptyState({ icon: '⚠️', title: cauLoi(err),
-            action: `<a class="bc-btn bc-btn-primary bc-mt-2" href="#${m.route}">Về ${escapeHtml(m.ve)}</a>` })}</div>`);
+        fill('ct-than', `<div class="bc-card" data-loi>${emptyState({ icon: '⚠️', title: cau, action: (thuLai ? NUT_THU_LAI : '')
+            + `<a class="bc-btn bc-btn-primary bc-mt-2" href="#${m.route}">Về ${escapeHtml(m.ve)}</a>` })}</div>`);
         return;
     }
     if (!isCurrent()) return;
@@ -505,8 +524,7 @@ function soChiTiet(el, m, ma, homNay, cho) {
         try {
             html = veSo(await api.call(m.goiSo, { [m.thamSo]: ma, from_date: ky.from, to_date: ky.to }), m, trang, doiTrang);
         } catch (err) {
-            html = emptyState({ icon: '⚠️', title: 'Không tải được sổ chi tiết', message: cauLoi(err),
-                action: '<button type="button" class="bc-btn bc-mt-2" data-thu-lai>Thử lại</button>' });
+            html = emptyState({ icon: '⚠️', title: 'Không tải được sổ chi tiết', message: doiLoi(err).cau, action: NUT_THU_LAI });
         }
         if (l !== luot || !el.isConnected) return;
         than.classList.remove('bc-cn-cho');
@@ -522,6 +540,7 @@ function soChiTiet(el, m, ma, homNay, cho) {
     };
     bindTabs(el, 'ct-ky', (k) => doiKy({ key: k, from: tuNgay(k, homNay), to: '' }));
     on(el, 'change', '[data-ngay]', () => {
+        if (oTu.validity.badInput || oDen.validity.badInput) return;   // mới xoá một phần ngày để gõ lại: ô chưa có giá trị, không phải bỏ trống
         const from = oTu.value, to = oDen.value;
         const loi = [from, to].some((v) => v && v < '1900') ? 'Năm chưa đủ bốn chữ số.'   // đang gõ dở: trình duyệt báo năm 0002, 0020…
             : from && to && from > to ? 'Từ ngày phải trước đến ngày.' : '';
