@@ -300,7 +300,7 @@ const hep = () => window.matchMedia('(max-width: 1199px)').matches;
 function oHan(n) {
     if (n === null || n === undefined) return GACH;
     if (n > 0) return `<b class="bc-txt-danger">${fmtNum(n)} ngày</b>`;
-    return n ? `<span class="bc-muted">còn ${fmtNum(-n)} ngày</span>` : 'hôm nay';
+    return n ? `<span class="bc-muted">còn ${fmtNum(-n)} ngày</span>` : 'hạn hôm nay';
 }
 
 /**
