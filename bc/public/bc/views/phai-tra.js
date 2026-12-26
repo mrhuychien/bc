@@ -1,5 +1,6 @@
 // #/phai-tra — Phải trả nhà cung cấp (sổ cái TK phải trả, hạn theo Purchase Invoice) + số dư quỹ
 // tiền mặt / ngân hàng (như màn Quỹ của Kế toán). Một lượt gọi bc.api.cn.get_payables.
+// Từng nhà cung cấp (danh sách, trang ?ncc=<mã>) ở components/cong-no-ct.js.
 
 import * as api from '../lib/api.js';
 import { fill } from '../lib/dom.js';
@@ -9,6 +10,7 @@ import { kpiGrid } from '../components/kpi-grid.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { errorState } from '../components/empty-state.js';
+import { dsNcc, trangNcc } from '../components/cong-no-ct.js';
 
 const TYPE_LABEL = { Cash: 'Tiền mặt', Bank: 'Ngân hàng' };
 
@@ -34,16 +36,23 @@ function agingHtml(d) {
         cls: x.key !== 'current' && b[x.key] > 0 ? 'bc-txt-danger' : '' })), 5);
 }
 
-export async function render({ container, isCurrent }) {
+/** Người xem mở được mảng Phải thu không (quản trị thì luôn mở được, kể cả đang ẩn). */
+const moPhaiThu = () => { const c = window.BC_CONTEXT || {}; return !!c.isSysManager || !(c.hiddenSections || []).includes('cong-no'); };
+
+export async function render({ container, query, isCurrent }) {
+    if (query.ncc) return trangNcc({ container, ma: query.ncc, isCurrent });
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Phải trả & quỹ tiền</div>
-                <div class="bc-view-banner-sub" id="pt-sub">Theo sổ cái như Kế toán · tiền gồm VAT</div></div>
+                <div class="bc-view-banner-sub" id="pt-sub">Theo sổ cái như Kế toán · tiền gồm VAT</div>
+                <button type="button" class="bc-btn bc-btn-sm bc-mt-2" id="pt-toi">Xem từng nhà cung cấp ↓</button></div>
             <span class="bc-view-banner-badge">🏦 Tài chính</span>
         </div>
         <div id="pt-kpis">${skeletonGrid(4, 120)}</div>
         <div class="bc-section-title">Tuổi nợ phải trả</div>
         <div id="pt-aging">${skeleton(70)}</div>
+        <div class="bc-section-title">Công nợ từng nhà cung cấp</div>
+        <div id="pt-ncc">${skeleton(320)}</div>
         <div class="bc-grid bc-grid-split bc-mt-3">
             <div class="bc-card"><div class="bc-card-head"><div class="bc-card-title">Nhà cung cấp phải trả nhiều nhất</div></div><div id="pt-top">${skeleton(200)}</div></div>
             <div class="bc-card"><div class="bc-card-head"><div class="bc-card-title">Sắp đến hạn trả</div><div class="bc-card-sub" id="pt-due-sub"></div></div><div id="pt-due">${skeleton(200)}</div></div>
@@ -52,8 +61,10 @@ export async function render({ container, isCurrent }) {
         <div class="bc-card"><div id="pt-cash">${skeleton(160)}</div></div>
         <div class="bc-note bc-mt-3">ⓘ Phải trả = số dư sổ cái các tài khoản phải trả nhà cung cấp; tuổi nợ theo hạn trên hoá đơn mua.
             Số dư quỹ theo sổ cái các tài khoản tiền mặt / ngân hàng (số tài khoản ngân hàng được che bớt).</div>`;
+    document.getElementById('pt-toi').addEventListener('click', () =>
+        document.getElementById('pt-ncc').scrollIntoView({ behavior: 'smooth', block: 'start' }));
     try {
-        const d = await api.cn.payables();
+        const d = await api.call('bc.api.cn.get_payables', { detail: 1 });
         if (!isCurrent()) return;
         fill('pt-sub', `Đến ${escapeHtml(fmtDate(d.meta.as_of))} · tiền gồm VAT · ${escapeHtml(d.meta.company)}`);
         fill('pt-kpis', kpisHtml(d));
@@ -79,9 +90,11 @@ export async function render({ container, isCurrent }) {
                 { key: 'type', label: 'Loại', render: (r) => escapeHtml(TYPE_LABEL[r.type] || r.type || '') },
                 { key: 'balance', label: 'Số dư', render: (r) => `<span class="${r.balance < 0 ? 'bc-txt-danger' : ''}">${money(r.balance)}</span>` },
             ] }));
+        const ds = dsNcc(document.getElementById('pt-ncc'), d, query, moPhaiThu());
+        if (ds) ds.veCho();
     } catch (err) {
         if (!isCurrent()) return;
         fill('pt-kpis', errorState(err));
-        ['pt-aging', 'pt-top', 'pt-due', 'pt-cash'].forEach((id) => fill(id, ''));
+        ['pt-aging', 'pt-ncc', 'pt-top', 'pt-due', 'pt-cash'].forEach((id) => fill(id, ''));
     }
 }

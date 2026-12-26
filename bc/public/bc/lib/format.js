@@ -67,13 +67,16 @@ export function daysBetween(aIso, bIso) {
     return Math.round((parseISO(bIso) - parseISO(aIso)) / 86400000);
 }
 
+/** Đường dẫn bị cắt giữa một dấu % (dán từ tin nhắn) thì để nguyên chữ, không ném lỗi làm trắng cả trang. */
+const giaiMa = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
 export function parseQuery(qs) {
     const out = {};
     if (!qs) return out;
     for (const pair of qs.replace(/^\?/, '').split('&')) {
         if (!pair) continue;
         const [k, v = ''] = pair.split('=');
-        out[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, ' '));
+        out[giaiMa(k)] = giaiMa(v.replace(/\+/g, ' '));
     }
     return out;
 }

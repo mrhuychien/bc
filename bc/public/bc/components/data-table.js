@@ -21,6 +21,7 @@ let seq = 0;
  * @param {boolean}  [opts.scrollButtons=true]
  * @param {number}   [opts.page=0]    trang mở đầu (tính từ 0, sau khi sắp xếp) — quá số trang thì về trang cuối
  * @param {string}   [opts.cls]       lớp CSS thêm cho khung bảng
+ * @param {function} [opts.onChange]  ({page, sortKey, sortDir}) => void: người xem vừa đổi cột sắp xếp hay sang trang
  */
 export function dataTable(opts) {
     const { rows = [], emptyMessage = 'Không có dữ liệu' } = opts;
@@ -31,7 +32,7 @@ export function dataTable(opts) {
         columns: opts.columns, rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
         sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
         totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null,
-        scrollButtons: opts.scrollButtons !== false,
+        scrollButtons: opts.scrollButtons !== false, onChange: opts.onChange || null,
     });
     const st = REG.get(id);
     applySort(st);
@@ -111,6 +112,8 @@ function redraw(id, keepScroll = true) {
     if (keepScroll) { const sc = el.querySelector('.bc-table-scroll'); if (sc) sc.scrollLeft = left; }
 }
 
+const baoDoi = (st) => st.onChange?.({ page: st.page, sortKey: st.sortKey, sortDir: st.sortDir });
+
 document.addEventListener('click', (e) => {
     const sortTh = e.target.closest('[data-dt-sort]');
     if (sortTh) {
@@ -122,6 +125,7 @@ document.addEventListener('click', (e) => {
         st.page = 0;
         applySort(st);
         redraw(sortTh.dataset.dtSort);
+        baoDoi(st);
         return;
     }
     const pg = e.target.closest('[data-dt-page]');
@@ -131,6 +135,7 @@ document.addEventListener('click', (e) => {
         const pages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
         st.page = Math.min(Math.max(0, st.page + Number(pg.dataset.dir)), pages - 1);
         redraw(pg.dataset.dtPage, false);
+        baoDoi(st);
         return;
     }
     const sc = e.target.closest('[data-dt-scroll]');

@@ -103,11 +103,6 @@ export const sxHop = {
     compare:  (thang, refresh) => call('bc.api.sx_hop.get_compare', { thang, refresh: refresh ? 1 : undefined }),
 };
 
-export const cn = {
-    receivables: () => call('bc.api.cn.get_receivables'),
-    payables:    () => call('bc.api.cn.get_payables'),
-};
-
 export const attp = {
     overview: ()      => call('bc.api.attp.get_overview'),
     report:   (thang) => call('bc.api.attp.get_report', { thang }),

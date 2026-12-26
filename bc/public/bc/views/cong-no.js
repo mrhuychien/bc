@@ -1,5 +1,6 @@
 // #/cong-no — Phải thu khách hàng: số dư sổ cái như Kế toán (quá hạn phân bổ FIFO), MT theo
 // bảng kê chuỗi. Một lượt gọi bc.api.cn.get_receivables; tiền GỒM VAT (khác doanh số trước VAT).
+// Từng khách (danh sách, trang ?khach=<mã>) ở components/cong-no-ct.js.
 
 import * as api from '../lib/api.js';
 import { fill } from '../lib/dom.js';
@@ -9,6 +10,7 @@ import { statCard } from '../components/stat-card.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { batLien, dsKhach, tenKhach, topQuaHan, trangKhach } from '../components/cong-no-ct.js';
 
 const charts = chartRegistry();
 // Tuổi nợ: xanh (trong hạn) → vàng → cam → đỏ đậm; xám = chưa rõ hạn.
@@ -76,9 +78,9 @@ async function agingChart(d, isCurrent) {
 
 function topHtml(d) {
     return dataTable({
-        rows: d.top_overdue, sortKey: 'overdue', emptyMessage: 'Không có khách quá hạn',
+        rows: d.customers ? topQuaHan(d) : d.top_overdue, sortKey: 'overdue', emptyMessage: 'Không có khách quá hạn',
         columns: [
-            { key: 'customer', label: 'Khách hàng', align: 'left' },
+            { key: 'customer', label: 'Khách hàng', align: 'left', render: d.customers ? tenKhach : undefined },
             { key: 'channel', label: 'Kênh' },
             { key: 'receivable', label: 'Phải thu', render: (r) => money(r.receivable) },
             { key: 'overdue', label: 'Quá hạn', render: (r) => `<b class="bc-txt-danger">${money(r.overdue)}</b>` },
@@ -116,25 +118,31 @@ function mtHtml(d) {
         <div class="bc-note">${notes.join(' ')}</div>`;
 }
 
-export async function render({ container, isCurrent }) {
+export async function render({ container, query, isCurrent }) {
     charts.destroy();
+    if (query.khach) return trangKhach({ container, ma: query.khach, isCurrent });
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Phải thu khách hàng</div>
-                <div class="bc-view-banner-sub" id="cn-sub">Theo sổ cái như Kế toán · tiền gồm VAT</div></div>
+                <div class="bc-view-banner-sub" id="cn-sub">Theo sổ cái như Kế toán · tiền gồm VAT</div>
+                <button type="button" class="bc-btn bc-btn-sm bc-mt-2" id="cn-toi">Xem từng khách ↓</button></div>
             <span class="bc-view-banner-badge" id="cn-badge">💳 Công nợ</span>
         </div>
         <div id="cn-kpis">${skeletonGrid(4, 128)}</div>
         <div class="bc-section-title">Tuổi nợ theo kênh</div>
         <div class="bc-card"><div class="bc-chart-wrap" id="cn-chart-wrap"><canvas id="cn-chart"></canvas></div>
             <div id="cn-aging" class="bc-mt-3">${skeleton(160)}</div></div>
+        <div class="bc-section-title">Công nợ từng khách hàng</div>
+        <div id="cn-khach">${skeleton(320)}</div>
         <div class="bc-section-title">Khách quá hạn nhiều nhất</div>
         <div class="bc-card"><div id="cn-top">${skeleton(200)}</div></div>
         <div class="bc-section-title">Siêu thị (MT) theo chuỗi</div>
         <div class="bc-card"><div id="cn-mt">${skeleton(160)}</div></div>
         <div class="bc-note bc-mt-3" id="cn-basis"></div>`;
+    document.getElementById('cn-toi').addEventListener('click', () =>
+        document.getElementById('cn-khach').scrollIntoView({ behavior: 'smooth', block: 'start' }));
     try {
-        const d = await api.cn.receivables();
+        const d = await api.call('bc.api.cn.get_receivables', { detail: 1 });
         if (!isCurrent()) return;
         fill('cn-sub', `Đến ${escapeHtml(fmtDate(d.meta.as_of))} · tiền gồm VAT · ${escapeHtml(d.meta.company)}`);
         fill('cn-kpis', kpisHtml(d));
@@ -145,6 +153,11 @@ export async function render({ container, isCurrent }) {
             hoá đơn mới nhất trước; hạn = hạn trên hoá đơn, trống thì ngày hoá đơn + ${fmtNum(d.meta.due_days)} ngày. Phần nợ không
             gắn được hoá đơn (vd nợ đầu kỳ ghi bằng bút toán) để ở cột "Chưa rõ hạn". Kênh theo nhóm khách hiện tại.
             DSO tính như Kế toán: nợ sổ cái toàn công ty / doanh thu gồm VAT.`);
+        const ds = dsKhach(document.getElementById('cn-khach'), d, query);
+        if (ds) {
+            batLien(document.getElementById('cn-top'), ds.mo);
+            ds.veCho();
+        }
         // Biểu đồ lỗi (CDN Chart.js chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
         try { await agingChart(d, isCurrent); } catch (e) {
             if (isCurrent()) fill('cn-chart-wrap', emptyState({ title: 'Không tải được biểu đồ', message: e?.message || '' }));
@@ -152,6 +165,6 @@ export async function render({ container, isCurrent }) {
     } catch (err) {
         if (!isCurrent()) return;
         fill('cn-kpis', errorState(err));
-        ['cn-aging', 'cn-top', 'cn-mt'].forEach((id) => fill(id, ''));
+        ['cn-aging', 'cn-khach', 'cn-top', 'cn-mt'].forEach((id) => fill(id, ''));
     }
 }
