@@ -1241,8 +1241,14 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .bc-app .bc-cn-ve:hover { text-decoration: underline; }
 .bc-cn-trang .bc-view-banner-title { overflow-wrap: anywhere; }
 .bc-cn-the, .bc-cn-tuoi .bc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.bc-cn-the .bc-stat-value { font-size: .95rem; font-size: clamp(.75rem, calc(165cqi / var(--so, 17)), 1.6rem); }
-.bc-cn-tuoi .bc-kpi-value { font-size: .9rem; font-size: clamp(.75rem, calc(165cqi / var(--so, 17)), 1.25rem); }
+/* Trình duyệt chưa có đơn vị cqi (iPhone iOS 15 trở về trước): tính theo bề ngang màn hình. Khai báo có var() mà hỏng thì không lùi về dòng trước,
+   nên phải hỏi bằng @supports. */
+.bc-cn-the .bc-stat-value, .bc-cn-tuoi .bc-kpi-value { font-size: clamp(.75rem, calc(59vw / var(--so, 17)), 1.25rem); }
+@media (min-width: 1200px) { .bc-cn-tuoi .bc-kpi-value { font-size: clamp(.75rem, calc(17vw / var(--so, 17)), 1.25rem); } }
+@supports (width: 1cqi) {
+    .bc-cn-the .bc-stat-value { font-size: clamp(.75rem, calc(165cqi / var(--so, 17)), 1.6rem); }
+    .bc-cn-tuoi .bc-kpi-value { font-size: clamp(.75rem, calc(165cqi / var(--so, 17)), 1.25rem); }
+}
 @media (max-width: 1199px) { .bc-cn-the > :first-child:nth-last-child(3) { grid-column: 1 / -1; } }   /* ba thẻ: thẻ đầu trọn hàng, không hở ô */
 @media (max-width: 599px) { .bc-cn-tuoi .bc-grid > :first-child:nth-last-child(5) { grid-column: 1 / -1; } }
 @media (min-width: 600px) { .bc-cn-tuoi .bc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
