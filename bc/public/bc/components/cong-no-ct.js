@@ -481,6 +481,8 @@ function tuNgay(ky, homNay) {
 function veSo(r, m, trang, doiTrang) {
     const coAm = [r.opening, r.closing, ...r.rows.map((x) => x.balance)].some((v) => v < -0.5);
     const tien = (key, label, cls) => ({ key, label, cls, render: (x) => (co(x[key]) ? `<span>${du(x[key])}</span>` : GACH) });
+    // Cỡ chữ của ba số trên điện thoại hẹp (--dai trong shell.css). Hai cột tăng, giảm hẹp hơn cột số dư nên tính dài hơn một chút.
+    const dai = Math.max(9, ...r.rows.map((x) => Math.max(du(x.balance).length, 1.12 * du(Math.max(x.debit, x.credit)).length)));
     const bang = r.rows.length ? dataTable({
         rows: r.rows, pageSize: 20, page: trang, cls: 'bc-cn-so', scrollButtons: false, onChange: (st) => doiTrang(st.page),
         columns: [
@@ -496,7 +498,7 @@ function veSo(r, m, trang, doiTrang) {
             <span>− giảm <b>${du(r[m.giam])}</b></span>
             <span>= ${m.nhanCon.toLowerCase()}${r.to_date ? ` đến ${fmtDate(r.to_date)}` : ''} <b>${du(r.closing)}</b></span>
         </div>
-        ${bang}
+        <div style="--dai:${dai}">${bang}</div>
         ${r.more ? `<div class="bc-cn-ghi">Kỳ này có nhiều chứng từ: chỉ liệt kê ${fmtNum(r.rows.length)} chứng từ mới nhất, còn ${fmtNum(r.more.count)}
             chứng từ cũ hơn. Trước đó ${m.truoc(r.more.balance)}.</div>` : ''}
         ${coAm ? `<div class="bc-cn-ghi">${m.am}</div>` : ''}`;

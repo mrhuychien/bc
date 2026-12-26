@@ -1297,4 +1297,14 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .bc-cn-so .bc-table th:first-child { display: none; }
     .bc-cn-so-ngay { min-width: 5.4rem; }
 }
-@media (max-width: 400px) { .bc-cn-so .bc-table td:not(:first-child) { font-size: .78rem; letter-spacing: -.01em; } }   /* "12.345.678.901" vẫn đủ chỗ */
+@media (max-width: 400px) {
+    /* Ba số của một chứng từ cùng một hàng: chữ nhỏ lại theo --dai (số chữ của số dài nhất trong sổ). 90px: lề trang, lề thẻ, khe giữa các cột. */
+    .bc-cn-so .bc-table td:not(:first-child) { font-size: clamp(.6rem, calc((100vw - 90px) * .64 / var(--dai, 14)), .78rem); letter-spacing: -.01em; }
+    .bc-cn-hd .bc-table th, .bc-cn-hd .bc-table td { padding-left: .3rem; padding-right: .3rem; letter-spacing: -.01em; }
+}
+@media (max-width: 359px) {   /* máy rộng 320, 344: ba cột của bảng hoá đơn không bị khuất mép phải */
+    .bc-cn-hd .bc-table { font-size: .76rem; }
+    .bc-cn-hd .bc-table th, .bc-cn-hd .bc-table td { padding-left: .18rem; padding-right: .18rem; letter-spacing: -.02em; }
+    .bc-cn-hd .bc-table td:first-child { min-width: 4.2rem; }
+    .bc-cn-hd .bc-cn-phu { font-size: .64rem; }
+}
