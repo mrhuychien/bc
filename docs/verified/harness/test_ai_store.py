@@ -672,6 +672,8 @@ MAC_DINH = {("sx", "get_items"): {"from_date": None, "to_date": None},
 	("sx_hop", "get_overview"): {"thang": None}, ("sx_hop", "get_compare"): {"thang": None},
 	("kho_kk", "get_overview"): {"thang": None}, ("kho_nhap", "get_overview"): {"thang": None},
 	("vc", "get_overview"): {"thang": None}, ("attp", "get_report"): {"thang": None},
+	# detail = 0: pack không xin danh sách từng khách, từng nhà cung cấp
+	("cn", "get_receivables"): {"detail": 0}, ("cn", "get_payables"): {"detail": 0},
 	# hist = 0: pack không xin số hệ thống cũ, các báo cáo gửi mô hình vẫn chỉ là số trên ERPNext
 	("kd", "get_top_customers"): {"limit": 8, "hist": 0},
 	**{x: {"hist": 0} for x in (("kd", "get_summary"), ("kd", "get_channels"), ("kd", "get_monthly"), ("kd", "get_provinces"),

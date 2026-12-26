@@ -5,7 +5,8 @@ BC_TEST_DB=bc_test_cn_ui python3 -B seed_ui_cn.py [khong_mt]
 
 - NPP: 24 khách đang nợ (3 trang). KH-N01 có sổ dài (hơn 20 chứng từ trong 90 ngày, cả sáu loại chứng từ, hoá đơn trả tiền ngay hai bên, bút toán
   chuyển qua chuyển lại không đổi nợ); KH-N02 vượt hạn mức; KH-N03 chỉ có nợ đầu kỳ, không hoá đơn; KH-N04 và KH-N05 trùng tên; KH-N06 tên rất dài;
-  KH-N07 đã ngừng; KH-N08 đặt hạn mức chưa vượt; KH-N09 hoá đơn không ghi hạn; KH-N10 nợ đúng đến hôm nay, hôm qua, ngày mai.
+  KH-N07 đã ngừng; KH-N08 đặt hạn mức chưa vượt; KH-N09 hoá đơn không ghi hạn; KH-N10 nợ đúng đến hôm nay, hôm qua, ngày mai;
+  KH-N11 nợ hàng tỷ, lẻ đến từng đồng.
 - MT: ST-1, ST-2 của Chuỗi thử A theo bảng kê (đã trả, trả hàng); ST-3 của Chuỗi thử B chưa khai hạn; ST-4 đã trả hết theo bảng kê (sổ cái còn nợ);
   ST-5 thuộc nhóm con của MT nên theo sổ cái.
 - Du lịch 3 khách (một khách mã có dấu cách, &, %, +, #, /, '; một khách tên có HTML), Showroom 1, Khác 1.
@@ -65,6 +66,8 @@ def chi(so, ncc, posting, tien, tro=None):
 	"""Phiếu chi: trừ vào hoá đơn `tro`, không có thì là tiền trả trước."""
 	gl(posting, "331 - HGC", "Supplier", ncc, debit=max(tien, 0), credit=max(-tien, 0), loai="Payment Entry", so=so, tro=tro or so,
 		tro_loai="Purchase Invoice" if tro else "Payment Entry")
+	if tro:
+		frappe.db.sql("UPDATE `tabPurchase Invoice` SET outstanding_amount = outstanding_amount - %s WHERE name = %s", (tien * M, tro))
 
 
 def khach(ma, ten, nhom, chuoi=None, han=0, ngung=0, han_muc=0):
@@ -121,6 +124,9 @@ def seed(mt=True):
 	ban("HD-10-A", "KH-N10", "NPP", ngay(30), 9, han=ngay(0))
 	ban("HD-10-B", "KH-N10", "NPP", ngay(31), 8, han=ngay(1))
 	ban("HD-10-C", "KH-N10", "NPP", ngay(29), 7, han=ngay(-1))
+	ban("HD-11-LON", "KH-N11", "NPP", ngay(66), 9876.543219, han=ngay(36))   # số hàng tỷ, lẻ đến từng đồng
+	ban("HD-11-VUA", "KH-N11", "NPP", ngay(21), 2468.135797, han=ngay(-9))
+	thu("PT-11-LON", "KH-N11", ngay(16), 1234.567898)
 
 	# ── MT ──
 	for ma, t, nhom, chuoi, han in [("ST-1", "Siêu thị thử 01", "MT", "Chuỗi thử A", 30), ("ST-2", "Siêu thị thử 02", "MT", "Chuỗi thử A", 30),
@@ -182,6 +188,8 @@ def seed(mt=True):
 	gl(ngay(65), "331 - HGC", "Supplier", "NCC-06", credit=19, so="JV-NCC6")
 	mua("HM-0", "NCC-0", ngay(66), 10, han=ngay(36))
 	chi("PC-0", "NCC-0", ngay(30), 10, tro="HM-0")
+	for hoa_don, nguoi in (("Sales Invoice", "customer"), ("Purchase Invoice", "supplier")):   # tên trên hoá đơn là tên của khách, của nhà cung cấp
+		frappe.db.sql(f"UPDATE `tab{hoa_don}` h JOIN `tab{nguoi.title()}` n ON n.name = h.{nguoi} SET h.{nguoi}_name = n.{nguoi}_name")
 	# ── Quỹ ──
 	gl(ngay(26), "1111 - HGC", debit=100)
 	gl(ngay(24), "1121 - HGC", debit=500)

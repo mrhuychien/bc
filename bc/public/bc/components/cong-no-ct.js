@@ -448,9 +448,17 @@ async function taiTrang({ ma, isCurrent }, m, veThan, cho) {
         <div class="bc-card" id="ct-hd">${t.bang}${t.cach ? `<div class="bc-cn-ghi">${t.cach}</div>` : ''}</div>
         <div class="bc-section-title">Sổ chi tiết công nợ</div>
         <div class="bc-card" id="ct-so"></div>`);
+    coChu('ct-the');
+    coChu('ct-tuoi');
     cho.veCho();
     await soChiTiet(document.getElementById('ct-so'), m, m.ma(p), d.meta.as_of, cho);
     if (isCurrent()) cho.veCho();
+}
+
+/** Cỡ chữ của một hàng thẻ theo số dài nhất trong hàng (--so trong shell.css). */
+function coChu(id) {
+    const el = document.getElementById(id);
+    if (el) el.style.setProperty('--so', Math.max(9, ...[...el.querySelectorAll('.bc-stat-value, .bc-kpi-value')].map((x) => x.textContent.trim().length)));
 }
 
 export const trangKhach = (v) => trangMotNguoi(v, KHACH, thanKhach);

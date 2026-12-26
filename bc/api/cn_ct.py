@@ -199,8 +199,8 @@ def _ledger(party_type: str, party: str, from_date, to_date, refresh) -> dict:
 		debit, credit = sum(r["debit"] for r in found), sum(r["credit"] for r in found)
 		closing = balance = opening + sign * (debit - credit)
 		listed, rows = found[:MAX_ROWS], []
-		returns = set(frappe.get_all(invoice, pluck="name", filters={"is_return": 1,
-			"name": ["in", [r["voucher_no"] for r in listed if r["voucher_type"] == invoice]]}))
+		bills = [r["voucher_no"] for r in listed if r["voucher_type"] == invoice]
+		returns = set(frappe.get_all(invoice, pluck="name", filters={"is_return": 1, "name": ["in", bills]})) if bills else set()
 		for r in listed:
 			change = sign * (r["debit"] - r["credit"])
 			rows.append({"date": iso(r["posting_date"]), "kind": _kind(r, invoice, returns, change), "voucher": r["voucher_no"],

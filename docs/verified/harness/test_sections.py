@@ -32,6 +32,8 @@ EXPECTED = {
 	"sx_hop.get_overview": "san-xuat", "sx_hop.get_day": "san-xuat", "sx_hop.get_compare": "san-xuat",
 	"sx.get_items": "sx-tet", "sx.get_daily_summary": "sx-tet", "sx.get_daily_detail": "sx-tet",
 	"cn.get_receivables": "cong-no", "cn.get_payables": "phai-tra",
+	"cn_ct.get_customer": "cong-no", "cn_ct.get_customer_ledger": "cong-no",
+	"cn_ct.get_supplier": "phai-tra", "cn_ct.get_supplier_ledger": "phai-tra",
 	"attp.get_overview": "attp", "attp.get_report": "attp",
 	"vc.get_overview": "van-chuyen", "ns.get_overview": "nhan-su",
 	"kho_ton.get_overview": "ton-kho", "kho_ton.get_trend": "ton-kho", "kho_han.get_overview": "han-dung",
