@@ -142,8 +142,12 @@ document.addEventListener('click', (e) => {
         const st = REG.get(pg.dataset.dtPage);
         if (!st) return;
         const pages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
+        const nut = () => document.querySelector(`[data-dt="${pg.dataset.dtPage}"] .bc-pager`), truoc = nut().getBoundingClientRect().top;
         st.page = Math.min(Math.max(0, st.page + Number(pg.dataset.dir)), pages - 1);
         redraw(pg.dataset.dtPage, false);
+        // Bảng dài ra hay ngắn lại thì hai nút vẫn nằm dưới ngón tay (bấm liền lần nữa không trúng một dòng), và bàn phím bấm tiếp được.
+        window.scrollBy(0, nut().getBoundingClientRect().top - truoc);
+        (nut().querySelector(`[data-dir="${pg.dataset.dir}"]:enabled`) || nut().querySelector(':enabled')).focus({ preventScroll: true });
         baoDoi(st);
         return;
     }

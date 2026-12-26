@@ -5,8 +5,8 @@ Số kỳ vọng TÍNH TAY, ghi thẳng ở đây, đơn vị triệu đồng. H
 tuổi nợ 30 / 60 / 90. Mọi tên đều bịa. Dựng bảng một lần, cả bộ dùng chung một thế giới (the_gioi); phần nào đổi dữ liệu, cài đặt thì tự trả lại.
 
 A danh sách từng khách; B trang một khách; C nhà cung cấp: danh sách và trang, tiền chi trước rồi mới đối trừ, ngoại tệ, làm tròn; D hai sổ chi tiết; E mã và ngày gửi lên; F cài đặt khác của Kế
-toán; G bảng kê chuỗi hỏng hoặc không có; H quyền; I cache; K tiền lẻ; L thế giới thứ hai (seed_ui_cn.py): trang, sổ, danh sách khớp nhau ở mọi
-người; M không có detail thì trả đúng như bản cũ từng byte, hợp đồng của mọi bản trả về đã gọi trong cả bộ.
+toán; G bảng kê chuỗi hỏng hoặc không có; H quyền; I cache; K tiền lẻ; L bằng nhau thì xếp theo mã; M thế giới thứ hai (seed_ui_cn.py): trang, sổ,
+danh sách khớp nhau ở mọi người; N không có detail thì trả đúng như bản cũ từng byte, hợp đồng của mọi bản trả về đã gọi trong cả bộ.
 """
 import contextlib
 import functools
@@ -335,7 +335,7 @@ def nha_cung_cap():
 # Gọi method, soát mọi bản trả về
 # ═══════════════════════════════════════════════════════════════════════════
 TUOI = dict.fromkeys(O, float)
-META = {"as_of": str, "buckets": [{"key": str, "label": str}], "cached": bool, "generated_at": str}
+META = {"as_of": str, "buckets": [{"key": str, "label": str}]}
 HO_SO = {"customer_id": str, "customer": str, "channel_label": str, "chain": (str, None), "closed": bool}
 HOA_DON = {"name": str, "posting_date": str, "due_date": (str, None), "days": (int, None), "total": float, "owed": float}
 TRANG_KHACH = {"profile": HO_SO, "receivable": float, "advance": float, "overdue": float, "unknown": float, "unallocated": float, "gl_balance": float,
@@ -354,7 +354,7 @@ DANG = {  # hợp đồng (docstring của từng method): dict = đủ và ch�
 			"total": (float, None), "owed": float}]},
 	"so": {"from_date": (str, None), "to_date": (str, None), "opening": float, "debit": float, "credit": float, "closing": float,
 		"rows": [{"date": str, "kind": ("opening", "invoice", "return", "payment", "refund", "entry"), "voucher": str, "debit": float, "credit": float,
-			"balance": float}], "more": (None, {"count": int, "balance": float}), "meta": {"cached": bool, "generated_at": str}},
+			"balance": float}], "more": (None, {"count": int, "balance": float})},
 }
 DANG["get_customer_ledger"] = DANG["get_supplier_ledger"] = DANG.pop("so")
 XAU, LUOT = [], dict.fromkeys(DANG, 0)
@@ -523,8 +523,14 @@ def ban_cu():
 	raw = subprocess.run(["git", "-C", HERE, "cat-file", "blob", BLOB_CU], capture_output=True, check=False).stdout
 	if hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest() != BLOB_CU:
 		return None
+	# Hai dòng bằng nhau thì bản cũ để mặc MariaDB, mỗi lần một thứ tự, không so được: cho nó đúng các cột phá hoà của bản mới.
+	ma = raw.decode()
+	for xep, them in (("si.creation DESC", "si.name DESC"), ("SUM(gle.credit - gle.debit) DESC", "gle.party"), ("outstanding_amount DESC", "name"),
+			("SUM(gle.debit - gle.credit) DESC", "gle.account")):
+		assert ma.count(f"{xep}\n") == 1, xep
+		ma = ma.replace(f"{xep}\n", f"{xep}, {them}\n")
 	mod = types.ModuleType("cn_cu")
-	exec(compile(raw, "cn_cu.py", "exec"), mod.__dict__)  # noqa: S102
+	exec(compile(ma, "cn_cu.py", "exec"), mod.__dict__)  # noqa: S102
 	return mod
 
 
@@ -532,7 +538,7 @@ CU, SAI_CU, LUOT_CU = ban_cu(), [], []
 
 
 def nhu_cu(o_dau, *ham):
-	"""Gọi hai method cũ kiểu cũ (không detail) và so chữ JSON với bản cũ, kể cả thứ tự khoá; gom vào SAI_CU, xét ở phần M."""
+	"""Gọi hai method cũ kiểu cũ (không detail) và so chữ JSON với bản cũ, kể cả thứ tự khoá; gom vào SAI_CU, xét ở phần N."""
 	for ten in ham or ("get_receivables", "get_payables"):
 		moi = json.dumps(getattr(cn, ten)(refresh=1), ensure_ascii=False)
 		LUOT_CU.append(ten)
@@ -834,7 +840,9 @@ DOI_TRU = [  # mã, điều cần thấy, (còn nợ, quá hạn, số ngày xa 
 	("NCC-D7", "chỉ có ở Payment Ledger Entry, sổ cái không có: không nợ gì", (0, 0, 0), []),
 	("NCC-D8", "gộp theo sổ cái mà ô chứng từ được trả là chuỗi rỗng: chính chứng từ đó", (6, 6, 5), [("JV-D8", "entry", "2026-10-22", None, 5, None, 6)]),
 	("NCC-D9", "ba bút toán lẻ xu cộng lại bằng 0: ra 0, không ra −0.0", (0, 0, 26), [
-		(f"JV-D9-{i}", "entry", "2026-10-01", None, 26, None, xu / M) for i, xu in enumerate((0.3, -0.1, -0.2))])]
+		(f"JV-D9-{i}", "entry", "2026-10-01", None, 26, None, xu / M) for i, xu in enumerate((0.3, -0.1, -0.2))]),
+	("NCC-DA", "gộp theo sổ cái, phiếu tiền ghi chính số của nó ở ô chứng từ được trả mà trống loại: vẫn là trả trước, nhận lại tiền", (-4, -4, 0), [
+		("PC-DA", "advance", "2026-10-20", None, 7, None, -7), ("PT-DA", "refund", "2026-10-21", None, 6, None, 3)])]
 
 
 def doi_tru_sau(c):
@@ -868,7 +876,9 @@ def doi_tru_sau(c):
 		ghi_ncc("JV-D8", "2026-10-22", "NCC-D8", (0, 6, "", ""))
 		for i, xu in enumerate((0.3, -0.1, -0.2)):
 			ghi_ncc(f"JV-D9-{i}", "2026-10-01", "NCC-D9", (max(-xu, 0) / M, max(xu, 0) / M))
-		frappe.db.sql("DELETE FROM `tabPayment Ledger Entry` WHERE party IN ('NCC-D4', 'NCC-D8') OR voucher_no IN ('PC-D5', 'JV-D6')")
+		ghi_ncc("PC-DA", "2026-10-20", "NCC-DA", (7, 0, "PC-DA", ""), loai=PHIEU)
+		ghi_ncc("PT-DA", "2026-10-21", "NCC-DA", (0, 3, "PT-DA", None), loai=PHIEU)
+		frappe.db.sql("DELETE FROM `tabPayment Ledger Entry` WHERE party IN ('NCC-D4', 'NCC-D8', 'NCC-DA') OR voucher_no IN ('PC-D5', 'JV-D6')")
 		frappe.db.sql("DELETE FROM `tabGL Entry` WHERE party = 'NCC-D7'")
 		for ma, thay, so, ct in DOI_TRU:
 			t = trang_ncc(ma)
@@ -880,8 +890,8 @@ def doi_tru_sau(c):
 		frappe.db.sql("DELETE FROM `tabPayment Ledger Entry` WHERE party = 'NCC-D7'")
 		sai = khop_ncc(ds_ncc())
 		them = {k: round(p["ap"][k] - goc["ap"][k], 2) for k in ("total", "overdue")}
-		c("danh sách và số tổng cũng tính như vậy: thêm 78 triệu còn nợ, 78 triệu quá hạn; nơi không nợ gì không có dòng", not sai and them == {
-			"total": 78.0 * M, "overdue": 78.0 * M} and "NCC-D7" not in {r["supplier_id"] for r in p["suppliers"]}, sai[:3] or them)
+		c("danh sách và số tổng cũng tính như vậy: thêm 74 triệu còn nợ, 74 triệu quá hạn; nơi không nợ gì không có dòng", not sai and them == {
+			"total": 74.0 * M, "overdue": 74.0 * M} and "NCC-D7" not in {r["supplier_id"] for r in p["suppliers"]}, sai[:3] or them)
 	with tam():
 		ghi_ncc("JV-LAC", "2026-10-01", None, (0, 2))
 		p = ds_ncc()
@@ -1205,6 +1215,7 @@ MOI_HAM = {  # tên: (cách gọi, mảng báo cáo)
 	"danh sách nhà cung cấp": (functools.partial(cn.get_payables, detail=1), "phai-tra"),
 	"trang nhà cung cấp": (functools.partial(cn_ct.get_supplier, "NCC-1"), "phai-tra"),
 	"sổ nhà cung cấp": (functools.partial(cn_ct.get_supplier_ledger, "NCC-1"), "phai-tra")}
+NHO_TAM = {"danh sách khách", "danh sách nhà cung cấp"}   # chỉ hai method này nhớ tạm; trang và sổ của một người luôn tính mới
 
 
 def quyen(c):
@@ -1212,9 +1223,9 @@ def quyen(c):
 	single("BC Settings", cache_ttl=300)
 	frappe.cache().store.clear()
 	try:
-		for f, _m in MOI_HAM.values():   # bản của người xem nằm sẵn trong cache: người không có quyền cũng không được lấy
-			f()
-		nong = {t: f()["meta"]["cached"] for t, (f, _m) in MOI_HAM.items()}
+		for t in NHO_TAM:   # bản của người xem nằm sẵn trong cache: người không có quyền cũng không được lấy
+			MOI_HAM[t][0]()
+		nong = {t: MOI_HAM[t][0]()["meta"]["cached"] for t in NHO_TAM}
 		frappe.session.user = LA
 		chan = {t: loi_cua(f) for t, (f, _m) in MOI_HAM.items()}
 		c("người không có vai BC bị chặn ở mọi method, kể cả khi đã có bản trong cache",
@@ -1248,40 +1259,43 @@ def cache(c):
 		"trang nhà cung cấp": 103.0 * M, "sổ nhà cung cấp": 103.0 * M}
 	with tam():
 		moi, lai = {t: f() for t, (f, _m) in MOI_HAM.items()}, {t: f() for t, (f, _m) in MOI_HAM.items()}
-		c("lần đầu tính, lần sau lấy bản cache; bản cache như bản vừa tính", all(not moi[t]["meta"]["cached"] and lai[t]["meta"].pop("cached") for t in moi)
-			and all(moi[t]["meta"].pop("cached") is False for t in moi) and moi == lai, [t for t in moi if moi[t] != lai[t]])
+		co = [(moi[t]["meta"].pop("cached"), lai[t]["meta"].pop("cached")) for t in sorted(NHO_TAM)]
+		nho = [k for k in frappe.cache().store if k.startswith("bc:cn")]
+		c("danh sách: lần đầu tính, lần sau lấy bản cache, như bản vừa tính; trang và sổ của một người không nằm trong cache",
+			co == [(False, True)] * 2 and moi == lai and len(nho) == 2, (co, [t for t in moi if moi[t] != lai[t]], nho))
 		ghi("JV-THEM", "2026-10-26", "KH-N1", (1, 0))
 		ghi_ncc("JV-THEM", "2026-10-26", "NCC-1", (0, 1))
-		giu = {t: (f()["meta"]["cached"], so_cua[t](f())) for t, (f, _m) in MOI_HAM.items()}
-		tinh = {t: (d["meta"]["cached"], so_cua[t](d)) for t, (f, _m) in MOI_HAM.items() for d in (f(refresh="1"),)}
-		sau = {t: (d["meta"]["cached"], so_cua[t](d)) for t, (f, _m) in MOI_HAM.items() for d in (f(refresh=0),)}
-		c("sổ cái thêm 1 triệu: chưa làm mới thì còn số cũ, refresh=1 (chữ \"1\" như trình duyệt gửi) tính lại, lần sau thấy số mới",
-			(giu, tinh, sau) == tuple({t: (cu, v + them) for t, v in dung.items()} for cu, them in ((True, 0), (False, M), (True, M))), (giu, tinh, sau))
+		ngay = {t: so_cua[t](f()) for t, (f, _m) in MOI_HAM.items()}
+		c("sổ cái thêm 1 triệu: danh sách còn số cũ, trang và sổ của một người cùng thấy ngay, không có hai số nợ trên một trang",
+			ngay == {t: v + (0 if t in NHO_TAM else M) for t, v in dung.items()}, ngay)
+		tinh = {t: [(d["meta"]["cached"], so_cua[t](d)) for r in ("1", 0) for d in (MOI_HAM[t][0](refresh=r),)] for t in NHO_TAM}
+		c("refresh=1 (chữ \"1\" như trình duyệt gửi): danh sách tính lại, lần sau thấy số mới",
+			tinh == {t: [(False, dung[t] + M), (True, dung[t] + M)] for t in NHO_TAM}, tinh)
+	def con():
+		"""Bốn bản danh sách (phải thu, phải trả; không và có detail) còn nằm trong cache không."""
+		return [[f(**k)["meta"]["cached"] for k in ({}, {"detail": 1})] for f in (cn.get_receivables, cn.get_payables)]
+
+	with tam():
+		con()
+		nguyen = con()
+		for t in set(MOI_HAM) - NHO_TAM:
+			MOI_HAM[t][0]()
+		so_refresh = [MOI_HAM[t][0](refresh="1") and con() for t in ("sổ khách", "sổ nhà cung cấp", "trang khách", "trang nhà cung cấp")]
+		c("Làm mới ở trang một người: danh sách của bên đó (có và không có detail) tính lại, danh sách bên kia giữ nguyên; xem thường, xem sổ thì không bỏ gì",
+			nguyen == [[True] * 2] * 2 and so_refresh == [[[True] * 2] * 2] * 2 + [[[False] * 2, [True] * 2], [[True] * 2, [False] * 2]], (nguyen, so_refresh))
 	try:
 		co = [("customers" in d, d["meta"]["cached"]) for k in ({}, {"detail": 1}, {}, {"detail": 1}) for d in (cn.get_receivables(**k),)]
 		co += [("suppliers" in d, d["meta"]["cached"]) for k in ({"detail": 1}, {}, {"detail": 1}, {}) for d in (cn.get_payables(**k),)]
 		c("có detail và không có detail là hai bản cache riêng, gọi kiểu nào trước cũng vậy", co == [(False, False), (True, False), (False, True), (True, True),
 			(True, False), (False, False), (True, True), (False, True)], co)
-		co = ({ma: cn_ct.get_customer(ma)["gl_balance"] for ma in ("KH-N1", "KH-N2", "KH-2V")},
-			{ma: cn_ct.get_supplier(ma)["outstanding"] for ma in ("NCC-1", "NCC-2", "KH-2V")})
-		c("hai người khác nhau không dùng chung bản cache trang", co == ({"KH-N1": 100.0 * M, "KH-N2": 1023.0 * M, "KH-2V": 4.0 * M},
-			{"NCC-1": 103.0 * M, "NCC-2": -34.0 * M, "KH-2V": 9.0 * M}), co)
-		ky = ((None, None), ("2026-10-01", None), (None, "2026-10-01"), ("2026-10-01", "2026-10-01"), ("2026-10-02", "2026-10-27"))
-		co = [doc_so(cn_ct.get_customer_ledger("KH-N1", *k))[0] for k in ky] + [doc_so(cn_ct.get_customer_ledger(ma))[0][3] for ma in ("KH-N2", "KH-2V")] \
-			+ [doc_so(cn_ct.get_supplier_ledger("KH-2V"))[0][3]]
-		dung = [*(tuple(map(dong, x)) for x in ((0, 241, 141, 100), (55, 51, 6, 100), (0, 230, 135, 95), (55, 40, 0, 95), (95, 11, 0, 106))),
-			1023.0 * M, 4.0 * M, 9.0 * M]
-		c("năm kỳ khác nhau, ba người khác nhau, một mã vừa là khách vừa là nhà cung cấp: không dùng chung bản cache sổ", co == dung, lech(co, dung))
-		c("mã viết khác kiểu dùng chung bản cache với mã chuẩn",
-			cn_ct.get_customer("kh-n1 ")["meta"]["cached"] and cn_ct.get_supplier_ledger("kh-2v")["meta"]["cached"])
 		utils.FAKE_TODAY = date(2026, 10, 28)
-		co = [(d["meta"]["cached"], d["meta"]["as_of"])
+		co = [(d["meta"].get("cached", False), d["meta"]["as_of"])
 			for d in (cn.get_receivables(detail=1), cn.get_payables(detail=1), cn_ct.get_customer("KH-N1"), cn_ct.get_supplier("NCC-1"))]
 		c("sang ngày mới: không lấy bản của hôm qua, vì tuổi nợ đã khác", co == [(False, "2026-10-28")] * 4 and cn_ct.get_customer("KH-N1")["max_days"] == 100, co)
 		utils.FAKE_TODAY = HOM_NAY
 		cai_dat(default_company=C2)
-		co = [f()["meta"]["cached"] for f, _m in MOI_HAM.values()]
-		c("đổi công ty mặc định: không lấy bản của công ty trước", co == [False] * 6 and cn_ct.get_customer("KH-N1")["gl_balance"] == 888.0 * M
+		co = [MOI_HAM[t][0]()["meta"]["cached"] for t in NHO_TAM]
+		c("đổi công ty mặc định: không lấy bản của công ty trước", co == [False] * 2 and cn_ct.get_customer("KH-N1")["gl_balance"] == 888.0 * M
 			and cn_ct.get_supplier_ledger("NCC-1")["closing"] == 888.0 * M, co)
 	finally:
 		utils.FAKE_TODAY = HOM_NAY
@@ -1384,10 +1398,36 @@ def tien_le(c):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# L. Thế giới thứ hai, M. Như bản cũ + hợp đồng
+# L. Những dòng bằng nhau
+# ═══════════════════════════════════════════════════════════════════════════
+def bang_nhau(c):
+	"""Bằng nhau ở mọi cột đem xếp thì mã quyết định. Không thì mỗi lần tải một thứ tự khác, và ở chỗ chỉ lấy mười dòng thì ra người khác."""
+	print("L. Bằng nhau thì xếp theo mã")
+	with tam():
+		for i in range(12, 0, -1):   # ghi ngược thứ tự mã
+			ai = f"NCC-H{i:02}"
+			insert("Supplier", name=ai, supplier_name=ai)
+			mua(f"HM-H{i:02}", "2026-10-20", ai, 5000, "2026-10-30")
+			insert("Account", name=f"112{i:02} - HGC", account_name=f"Tiền gửi H{i:02}", account_type="Bank", company=C)
+			ghi("JV-QUY-H", "2026-10-02", None, (7000, 0), account=f"112{i:02} - HGC", party_type=None)
+		insert("Customer", name="KH-H", customer_name="KH-H", customer_group="NPP")
+		for i in (2, 3, 1):   # ba tờ cùng ngày, cùng hạn, ghi cùng lúc (nhập từ tệp); khách còn nợ một tờ rưỡi
+			ban(f"HD-H{i}", "2026-10-01", "KH-H", 10, "2026-10-31")
+		ghi("PT-H", "2026-10-20", "KH-H", (0, 15), loai=PHIEU)
+		p, muoi = cn.get_payables(refresh=1, detail=1), [f"NCC-H{i:02}" for i in range(1, 11)]
+		co = ([r["supplier"] for r in p["ap"]["top"]], [r["supplier_id"] for r in p["suppliers"]][:10],
+			[r["supplier"] for r in p["ap"]["due"]["rows"] if r["amount"] == 5000 * M],
+			[r["account"] for r in p["cash"]["rows"] if r["balance"] == 7000 * M][:10], [(b["name"], b["owed"]) for b in trang("KH-H")["bills"]])
+		dung = (muoi, muoi, co[2] and muoi[:len(co[2])], [f"Tiền gửi H{i:02}" for i in range(1, 11)], [("HD-H3", 10.0 * M), ("HD-H2", 5.0 * M)])
+		c("mười hai nhà cung cấp, mười hai tài khoản bằng nhau: theo mã; ba hoá đơn cùng ngày: số lớn hơn là tờ mới hơn", co == dung and len(co[2]) > 5,
+			lech(co, dung))
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# M. Thế giới thứ hai, N. Như bản cũ + hợp đồng
 # ═══════════════════════════════════════════════════════════════════════════
 def the_gioi_hai(c):
-	print("L. Thế giới thứ hai: dữ liệu của bộ kiểm giao diện (seed_ui_cn.py)")
+	print("M. Thế giới thứ hai: dữ liệu của bộ kiểm giao diện (seed_ui_cn.py)")
 	seed_ui_cn.reset = don_sach
 	with mot_lan():
 		seed_ui_cn.seed()
@@ -1413,7 +1453,7 @@ def the_gioi_hai(c):
 
 
 def nhu_ban_cu(c):
-	print("M. Không có detail thì như bản cũ; hợp đồng")
+	print("N. Không có detail thì như bản cũ; hợp đồng")
 	c(f"get_receivables, get_payables không có detail: chữ JSON trùng từng byte với bản cũ ở {len(LUOT_CU) // 2} trạng thái dữ liệu"
 		+ ("" if CU else " — KHÔNG đọc được bản cũ từ git, chỉ so được với mã ghi sẵn"), not SAI_CU and len(LUOT_CU) >= 16, SAI_CU[:3])
 	c(f"mọi bản trả về ({sum(LUOT.values())} lượt gọi): đủ và chỉ những khoá trong hợp đồng, đúng kiểu, tròn tới xu, ghi được thành JSON, không -0.0, "
@@ -1440,6 +1480,7 @@ if __name__ == "__main__":
 	quyen(c)
 	cache(c)
 	tien_le(c)
+	bang_nhau(c)
 	the_gioi_hai(c)
 	nhu_ban_cu(c)
 	c.done()

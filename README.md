@@ -272,6 +272,8 @@ nhận từ client; cache dùng chung theo ngày.
   số dư vẫn tính trên mọi chứng từ. Không trả diễn giải, số hoá đơn của bên bán, tên người lập.
 - API: `cn.get_receivables(detail=1)`, `cn.get_payables(detail=1)` thêm danh sách từng người (không có `detail` thì không có
   danh sách, Trợ lý AI đọc bản đó); `cn_ct.get_customer`, `get_customer_ledger`, `get_supplier`, `get_supplier_ledger`.
+- **Nhớ tạm**: chỉ hai danh sách (theo TTL cache). Trang và sổ của một người luôn tính mới, nên số ở đầu trang và số cuối của sổ
+  không lệch nhau; ↻ Làm mới ở trang một người bỏ luôn bản nhớ của danh sách bên đó.
 - **Khác tab Công nợ của app kd**: kd cộng mọi công ty, tính MT theo sổ cái, coi phần nợ không gắn được hoá đơn là quá hạn, lấy
   phần còn nợ ghi trên từng hoá đơn (kế toán đã đối trừ hoá đơn nào); ở đây một công ty, MT theo bảng kê, phần không gắn được để
   riêng ở "Chưa rõ hạn", số dư xếp vào các hoá đơn mới nhất như Kế toán (hoá đơn đã đối trừ xong vẫn có thể nằm trong danh sách
@@ -869,7 +871,8 @@ hình giả), chưa chạy tài khoản chỉ đọc trên MariaDB của bench t
 ## Kiểm thử
 
 Bộ thử chạy SQL thật trên MariaDB với schema sinh từ DocType JSON của ERPNext v16 + các app (không cần
-bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 30 (code ketoan thật cho MT), ATTP 15 (so vi sai với `tong_quan`
+bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 30 và từng khách / từng nhà cung cấp 166 (code ketoan thật
+cho MT) + giao diện 3.292 (+ 790 lượt site không có bảng kê chuỗi), ATTP 15 (so vi sai với `tong_quan`
 / `so_lieu` của sx thật), ngày Tết 6 + 58 (bảng ngày Tết mặc định 2023–2045 và bảng các năm trước đó dùng cho số cũ: liền một dãy, khớp âm lịch
 Việt Nam từng năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 23,
 vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
@@ -878,7 +881,7 @@ vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 113 (+ 117 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 16; **Báo cáo sản xuất** 163
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 107
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1040 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
-giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 11; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 288 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
+giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 19; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 288 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
 **Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 237 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 385 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.601, trang nạp 332, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 1.050 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 71, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
 kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật

@@ -1202,6 +1202,7 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 
 /* ═══ Công nợ từng khách, từng nhà cung cấp (components/cong-no-ct.js, trên #/cong-no và #/phai-tra) — mọi class bắt đầu bc-cn- ═══ */
 /* Hàng chọn: mọi nút đều thấy (xuống dòng, không cuộn ngang) và đủ cao cho ngón tay. Ô nhập 16px: nhỏ hơn thì iPhone tự phóng to trang. */
+#cn-khach, #pt-ncc { scroll-margin-top: calc(var(--bc-header-h) + 2.6rem); }   /* nút "Xem từng khách ↓": thấy cả tiêu đề khối, không nằm dưới thanh trên */
 .bc-cn-chon { margin-bottom: .75rem; }
 .bc-cn-chon .bc-tabs, .bc-cn-ky .bc-tabs { flex-wrap: wrap; overflow: visible; margin-bottom: .55rem; padding-bottom: 0; }
 .bc-cn-chon .bc-tab, .bc-cn-ky .bc-tab { min-height: 38px; }
@@ -1233,6 +1234,8 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .bc-cn-hd .bc-table td { vertical-align: top; }
 .bc-cn-phu { margin-top: 1px; font-size: .76rem; font-weight: 500; color: var(--bc-text-2); }
 .bc-cn-phu .bc-badge { padding: 1px 7px; font-size: .7rem; }
+.bc-cn-mo { color: var(--bc-text-2); }
+#cn-kpis .bc-stat-value .bc-text-sm { white-space: normal; }   /* "3 khách vượt hạn mức": thẻ hẹp thì xuống dòng, không mất chữ cuối */
 .bc-cn-trang .bc-view-banner .bc-cn-phu { margin-top: .35rem; }
 @media (min-width: 1200px) { .bc-cn-vuot { display: none; } }   /* đủ chỗ cho mọi cột */
 
@@ -1249,6 +1252,8 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .bc-cn-the .bc-stat-value { font-size: clamp(.75rem, calc(165cqi / var(--so, 17)), 1.6rem); }
     .bc-cn-tuoi .bc-kpi-value { font-size: clamp(.75rem, calc(165cqi / var(--so, 17)), 1.25rem); }
 }
+/* Máy để chữ lớn (nút Aa của iPhone, cỡ chữ của Android): số đã to hết bề ngang ô, phóng nữa là mất chữ số cuối, nên giữ cỡ; vẫn không vừa thì xuống dòng. */
+.bc-cn-the .bc-stat-value, .bc-cn-tuoi .bc-kpi-value { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 1199px) { .bc-cn-the > :first-child:nth-last-child(3) { grid-column: 1 / -1; } }   /* ba thẻ: thẻ đầu trọn hàng, không hở ô */
 @media (max-width: 599px) { .bc-cn-tuoi .bc-grid > :first-child:nth-last-child(5) { grid-column: 1 / -1; } }
 @media (min-width: 600px) { .bc-cn-tuoi .bc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -1261,14 +1266,14 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .bc-cn-ky { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; }
 .bc-cn-ngay { display: flex; gap: .5rem .75rem; margin-bottom: .55rem; min-width: 0; }
 .bc-cn-ngay label { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; font-size: .8rem; font-weight: 700; color: var(--bc-text-2); }
-.bc-cn-ngay .bc-input { min-height: 40px; min-width: 0; font-size: 16px; font-weight: 500; }
+.bc-cn-ngay .bc-input { min-height: 40px; min-width: 0; font-size: 16px; font-weight: 500; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .bc-cn-sai { margin-bottom: .55rem; font-size: .84rem; font-weight: 700; color: #dc2626; }
 .bc-cn-so-than { transition: opacity .15s ease; }
 .bc-cn-so-than.bc-cn-cho { opacity: .45; }
 .bc-cn-dai { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .6rem .75rem; margin-bottom: .6rem; border-radius: var(--bc-radius-sm);
     background: var(--bc-surface-2); font-size: .88rem; color: var(--bc-text-2); }
-.bc-cn-dai span, .bc-cn-dai b { white-space: nowrap; }
-.bc-cn-dai b { color: var(--bc-text); }
+.bc-cn-dai b { white-space: nowrap; color: var(--bc-text); }
+.bc-cn-so { scroll-margin-top: calc(var(--bc-header-h) + .5rem); }
 .bc-cn-so .bc-table td:first-child { white-space: normal; max-width: none; }
 .bc-cn-so-ngay { display: inline-block; min-width: 6rem; font-weight: 700; }
 .bc-cn-so-ma { font-size: .8rem; color: var(--bc-text-2); overflow-wrap: anywhere; }
@@ -1280,10 +1285,11 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .bc-cn-hd .bc-table td:first-child { min-width: 5rem; }
     .bc-cn-hd .bc-table th, .bc-cn-hd .bc-table td { padding-left: .35rem; padding-right: .35rem; }
     .bc-cn-hd .bc-cn-phu { font-size: .7rem; letter-spacing: -.01em; }
-    .bc-cn-ky .bc-tabs { display: grid; grid-template-columns: repeat(4, auto); width: 100%; }
-    .bc-cn-ky .bc-tab { padding: 7px 4px; }
-    .bc-cn-ngay { width: 100%; }
-    .bc-cn-ngay label { flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 2px; }
+    #cn-toi, #pt-toi { min-height: 40px; }
+    .bc-cn-ky .bc-tabs { width: 100%; }
+    .bc-cn-ky .bc-tab { flex: 1 1 auto; padding: 7px 4px; }
+    .bc-cn-ngay { flex-wrap: wrap; width: 100%; }
+    .bc-cn-ngay label { flex: 1 1 8.4rem; flex-direction: column; align-items: stretch; gap: 2px; }
     .bc-cn-ngay .bc-input { width: 100%; padding-left: 8px; padding-right: 6px; }
     /* Mỗi chứng từ hai hàng: ngày + loại + số, rồi tăng · giảm · số dư thẳng cột với tiêu đề. Đủ chữ số, không phải cuộn ngang. */
     .bc-cn-so .bc-table, .bc-cn-so .bc-table thead, .bc-cn-so .bc-table tbody { display: block; }
@@ -1292,14 +1298,17 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .bc-cn-so .bc-table thead tr { background: var(--bc-surface-2); }
     .bc-cn-so .bc-table tbody tr:last-child { border-bottom: 0; }
     .bc-cn-so .bc-table th, .bc-cn-so .bc-table td { display: block; position: static; padding: 0; border: 0; box-shadow: none; background: none; }
+    .bc-cn-so .bc-table th { white-space: normal; overflow-wrap: anywhere; }
     .bc-cn-so .bc-table td { font-size: .84rem; }
+    /* Ba số của một chứng từ cùng một hàng: chữ nhỏ lại theo --dai (số chữ của số dài nhất trong sổ). 90px: lề trang, lề thẻ, khe giữa các cột. */
+    .bc-cn-so .bc-table td:not(:first-child) { -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+        font-size: clamp(.6rem, calc((100vw - 90px) * .59 / var(--dai, 14)), .84rem); }
     .bc-cn-so .bc-table td:first-child { grid-column: 1 / -1; }
     .bc-cn-so .bc-table th:first-child { display: none; }
     .bc-cn-so-ngay { min-width: 5.4rem; }
 }
 @media (max-width: 400px) {
-    /* Ba số của một chứng từ cùng một hàng: chữ nhỏ lại theo --dai (số chữ của số dài nhất trong sổ). 90px: lề trang, lề thẻ, khe giữa các cột. */
-    .bc-cn-so .bc-table td:not(:first-child) { font-size: clamp(.6rem, calc((100vw - 90px) * .64 / var(--dai, 14)), .78rem); letter-spacing: -.01em; }
+    .bc-cn-so .bc-table td:not(:first-child) { font-size: clamp(.6rem, calc((100vw - 90px) * .61 / var(--dai, 14)), .78rem); letter-spacing: -.01em; }
     .bc-cn-hd .bc-table th, .bc-cn-hd .bc-table td { padding-left: .3rem; padding-right: .3rem; letter-spacing: -.01em; }
 }
 @media (max-width: 359px) {   /* máy rộng 320, 344: ba cột của bảng hoá đơn không bị khuất mép phải */

@@ -41,6 +41,7 @@ const moPhaiThu = () => { const c = window.BC_CONTEXT || {}; return !!c.isSysMan
 
 export async function render({ container, query, isCurrent }) {
     if (query.ncc) return trangNcc({ container, ma: query.ncc, isCurrent });
+    if (!history.state?.bcCn) window.scrollTo(0, 0);   // mở từ menu khi màn trước đang cuộn ở giữa; quay lại thì về chỗ cũ (ds.veCho)
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Phải trả & quỹ tiền</div>
@@ -63,7 +64,7 @@ export async function render({ container, query, isCurrent }) {
             khoản chi đã đối trừ vào hoá đơn nào thì trừ ở hoá đơn đó.
             Số dư quỹ theo sổ cái các tài khoản tiền mặt / ngân hàng (số tài khoản ngân hàng được che bớt).</div>`;
     document.getElementById('pt-toi').addEventListener('click', () =>
-        document.getElementById('pt-ncc').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        document.getElementById('pt-ncc').scrollIntoView());
     try {
         const d = await api.call('bc.api.cn.get_payables', { detail: 1 });
         if (!isCurrent()) return;
@@ -74,7 +75,7 @@ export async function render({ container, query, isCurrent }) {
             columns: [
                 { key: 'supplier', label: 'Nhà cung cấp', align: 'left', render: d.suppliers ? tenNcc : undefined },
                 { key: 'outstanding', label: 'Phải trả', render: (r) => money(r.outstanding) },
-                { key: 'days_overdue', label: 'Quá hạn', render: (r) => (r.days_overdue ? `<b class="bc-txt-danger">${fmtNum(r.days_overdue)} ngày</b>` : 'Trong hạn') },
+                { key: 'days_overdue', label: 'Quá hạn xa nhất', render: (r) => (r.days_overdue ? `<b class="bc-txt-danger">${fmtNum(r.days_overdue)} ngày</b>` : 'Trong hạn') },
             ] }));
         fill('pt-due-sub', `${fmtNum(d.meta.due_ahead)} ngày tới · ${fmtNum(d.ap.due.upcoming_count)} hoá đơn`);
         fill('pt-due', dataTable({ rows: d.ap.due.rows, sortKey: 'days_to_due', sortDir: 'asc', emptyMessage: 'Không có hoá đơn sắp đến hạn',

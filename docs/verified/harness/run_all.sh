@@ -16,6 +16,9 @@ done
 # Kinh doanh › Theo ngày: số tính tay + so vi sai với pkd.api.daily.get_daily_sales THẬT (180 kịch bản ngẫu nhiên có hạt giống)
 echo "═══ test_kd_ngay.py"; out=$(BC_TEST_DB=bc_test_kd_ngay python3 -B test_kd_ngay.py 2>&1); rc=$?
 echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+# Chi tiết công nợ từng khách, từng nhà cung cấp: bc.api.cn (detail=1) và bc.api.cn_ct trên MariaDB thật, DB riêng
+echo "═══ test_cn_ct.py"; out=$(BC_TEST_DB=bc_test_cn_ct python3 -B test_cn_ct.py 2>&1); rc=$?
+echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Lịch sử bán hàng: bộ giả tự soát (tệp tải lên, giao dịch thật), bộ đọc file cũ, quyền ba DocType, nạp số cũ, lõi đọc số, API,
 # che tên khách cũ với Trợ lý AI, số cũ làm kỳ so sánh trong báo cáo khác — mỗi bộ một DB riêng (kèm …_tx, …_big), file thử tự
 # sinh, không ra mạng
@@ -91,6 +94,19 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "═══ ui_ngay.mjs"; out=$(node ui_ngay.mjs http://127.0.0.1:8164 http://127.0.0.1:8165 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'server.py 816[45]' || true
+	# Chi tiết công nợ: danh sách từng khách (#/cong-no), từng nhà cung cấp (#/phai-tra) và trang của mỗi người, hai vai trên seed riêng
+	# (DB bc_test_cn_uit, cổng 8190 người xem / 8191 quản trị); lượt phụ "khong_mt": site không có bảng kê chuỗi, siêu thị theo sổ cái
+	pkill -f 'server.py 819[01]' || true; sleep 0.5
+	BC_TEST_DB=bc_test_cn_uit python3 -B seed_ui_cn.py >/dev/null || fail=1
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_cn_uit python3 -B server.py 8190 > /tmp/bc-ui-cn-v.log 2>&1 &)
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_cn_uit BC_UI_USER=Administrator python3 -B server.py 8191 > /tmp/bc-ui-cn-a.log 2>&1 &)
+	sleep 1.5
+	echo "═══ ui_cn.mjs"; out=$(node ui_cn.mjs http://127.0.0.1:8190 http://127.0.0.1:8191 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	BC_TEST_DB=bc_test_cn_uit python3 -B seed_ui_cn.py khong_mt >/dev/null || fail=1
+	echo "═══ ui_cn.mjs khong_mt"; out=$(node ui_cn.mjs http://127.0.0.1:8190 http://127.0.0.1:8191 khong_mt 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	pkill -f 'server.py 819[01]' || true
 	# Hoạt động nhân viên: #/hoat-dong + khối trên #/thoi-gian-thuc, hai vai × 1366 / 390 px trên seed riêng (DB bc_test_hd_ui,
 	# cổng 8187 người xem / 8186 quản trị) — mọi số = get_day / get_live thật; đổi ngày, tự làm mới (đồng hồ giả), lỗi, 3D, ẩn mảng
 	pkill -f 'server.py 818[67]' || true; sleep 0.5

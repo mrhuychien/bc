@@ -1,6 +1,7 @@
 // Tab mở TRƯỚC deploy: lib/format.js + lib/lunar.js là bản cũ (chưa có salesBasisNote / isTetDay), view là bản mới.
 // Server chạy với BC_OLD_PUBLIC=<public/bc của bản cũ>. View phải hiện bình thường (không SyntaxError lúc link).
 // #/ngay (viết lại ở bc-p11-r1): lib/api.js cũ chưa có kd.dailyReport — view vẫn phải tải được báo cáo.
+// #/cong-no, #/phai-tra: components/data-table.js cũ chưa biết các tham số mới — danh sách từng khách / nhà cung cấp và trang một người vẫn phải chạy.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -10,7 +11,7 @@ const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/san-pham', '/sx-tet', '/thoi-gian-thuc', '/hoat-dong']) {
+for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/san-pham', '/sx-tet', '/thoi-gian-thuc', '/hoat-dong', '/cong-no', '/phai-tra']) {
     errors.length = 0;
     await page.goto(`${base}/bc#${r}`);
     await page.waitForTimeout(2500);
@@ -39,6 +40,34 @@ for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/san-pham', '/sx-tet'
         n++; if (!full || errors.length) bad++;
         console.log(full && !errors.length ? '  ✓' : '  ✗', 'tab cũ mở /ngay: lib cũ chưa có kd.dailyReport → view tự gọi get_daily_report, vẽ đủ ô số + lịch tháng + bảng ngày + thẻ đơn hàng',
             full && !errors.length ? '' : (errors.join(' | ') || t.slice(0, 200)));
+    }
+    if (r === '/cong-no' || r === '/phai-tra') {
+        const ghi = (ten, dat, chiTiet) => {
+            const duoc = dat && !errors.length;
+            n++;
+            if (!duoc) bad++;
+            console.log(duoc ? '  ✓' : '  ✗', ten, duoc ? '' : (errors.join(' | ') || chiTiet));
+        };
+        // Đủ dòng như máy chủ trả (seed ít người: mỗi khối một trang), khối nào cũng có dòng cộng
+        const ds = await page.evaluate(async (route) => {
+            const [ham, khoa, ma] = route === '/cong-no' ? ['get_receivables', 'customers', 'customer_id'] : ['get_payables', 'suppliers', 'supplier_id'];
+            const j = await (await fetch(`/api/method/bc.api.cn.${ham}`, { method: 'POST', body: new URLSearchParams({ detail: 1 }) })).json();
+            const thay = [...document.querySelectorAll('.bc-cn-khoi tbody a[data-cn-ma]')].map((a) => a.dataset.cnMa);
+            const dem = (chon) => document.querySelectorAll(chon).length;
+            return { thay: thay.sort().join(), cho: j.message[khoa].map((x) => x[ma]).sort().join(),
+                cong: dem('.bc-cn-khoi .bc-row-total'), khoi: dem('.bc-cn-khoi') };
+        }, r);
+        ghi(`tab cũ mở ${r}: lib, bảng cũ → đủ danh sách từng ${r === '/cong-no' ? 'khách' : 'nhà cung cấp'}`,
+            ds.cho && ds.thay === ds.cho && ds.khoi > 0 && ds.cong === ds.khoi, JSON.stringify(ds));
+        await page.click('.bc-cn-khoi tbody a[data-cn-ma]');
+        const mo = await page.waitForFunction(() => /[?](khach|ncc)=/.test(location.hash) && document.querySelectorAll('#ct-the .bc-stat').length >= 3
+            && !!document.querySelector('#ct-hd .bc-table, #ct-hd .bc-empty') && !!document.querySelector('#ct-so .bc-cn-dai'), null, { timeout: 10000 })
+            .then(() => true, () => false);
+        ghi(`tab cũ mở ${r}: bấm một tên mở được trang của người đó, đủ ô số, hoá đơn, sổ`, mo, (await page.textContent('#bc-view')).slice(0, 200));
+        await page.click('.bc-cn-ve');
+        const ve = await page.waitForFunction((x) => location.hash === `#${x}` && !!document.querySelector('.bc-cn-khoi'), r, { timeout: 10000 })
+            .then(() => true, () => false);
+        ghi(`tab cũ mở ${r}: "←" về lại danh sách`, ve, await page.evaluate(() => location.hash));
     }
 }
 await browser.close();

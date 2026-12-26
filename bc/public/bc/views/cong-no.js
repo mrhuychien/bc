@@ -121,6 +121,7 @@ function mtHtml(d) {
 export async function render({ container, query, isCurrent }) {
     charts.destroy();
     if (query.khach) return trangKhach({ container, ma: query.khach, isCurrent });
+    if (!history.state?.bcCn) window.scrollTo(0, 0);   // mở từ menu khi màn trước đang cuộn ở giữa; quay lại thì về chỗ cũ (ds.veCho)
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Phải thu khách hàng</div>
@@ -134,13 +135,13 @@ export async function render({ container, query, isCurrent }) {
             <div id="cn-aging" class="bc-mt-3">${skeleton(160)}</div></div>
         <div class="bc-section-title">Công nợ từng khách hàng</div>
         <div id="cn-khach">${skeleton(320)}</div>
-        <div class="bc-section-title">Khách quá hạn nhiều nhất</div>
+        <div class="bc-section-title">Khách quá hạn nhiều nhất<span id="cn-top-sub"></span></div>
         <div class="bc-card"><div id="cn-top">${skeleton(200)}</div></div>
         <div class="bc-section-title">Siêu thị (MT) theo chuỗi</div>
         <div class="bc-card"><div id="cn-mt">${skeleton(160)}</div></div>
         <div class="bc-note bc-mt-3" id="cn-basis"></div>`;
     document.getElementById('cn-toi').addEventListener('click', () =>
-        document.getElementById('cn-khach').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        document.getElementById('cn-khach').scrollIntoView());
     try {
         const d = await api.call('bc.api.cn.get_receivables', { detail: 1 });
         if (!isCurrent()) return;
@@ -148,9 +149,10 @@ export async function render({ container, query, isCurrent }) {
         fill('cn-kpis', kpisHtml(d));
         fill('cn-aging', agingTable(d));
         fill('cn-top', topHtml(d));
+        fill('cn-top-sub', d.mt ? ', chưa kể siêu thị (MT)' : '');
         fill('cn-mt', mtHtml(d));
-        fill('cn-basis', `ⓘ Ngoài MT: số dư sổ cái từng khách (như danh sách công nợ của Kế toán). Quá hạn phân bổ theo
-            hoá đơn mới nhất trước; hạn = hạn trên hoá đơn, trống thì ngày hoá đơn + ${fmtNum(d.meta.due_days)} ngày. Phần nợ không
+        fill('cn-basis', `ⓘ Ngoài MT: số dư sổ cái từng khách (như danh sách công nợ của Kế toán). Tiền khách trả được trừ
+            vào hoá đơn cũ nhất trước; hạn = hạn trên hoá đơn, trống thì ngày hoá đơn + ${fmtNum(d.meta.due_days)} ngày. Phần nợ không
             gắn được hoá đơn (vd nợ đầu kỳ ghi bằng bút toán) để ở cột "Chưa rõ hạn". Kênh theo nhóm khách hiện tại.
             DSO tính như Kế toán: nợ sổ cái toàn công ty / doanh thu gồm VAT.`);
         const ds = dsKhach(document.getElementById('cn-khach'), d, query);

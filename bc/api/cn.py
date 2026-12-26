@@ -147,7 +147,7 @@ def _fifo_rows(comp: str, customers: list, due_days: int) -> dict:
 			  AND si.customer IN %(customers)s
 			  AND IFNULL(si.is_return, 0) = 0
 			  AND si.base_grand_total > 0
-			ORDER BY si.customer ASC, {due} DESC, si.posting_date DESC, si.creation DESC
+			ORDER BY si.customer ASC, {due} DESC, si.posting_date DESC, si.creation DESC, si.name DESC
 			""",
 			{"company": comp, "customers": tuple(customers[i:i + CHUNK]), "due_days": due_days},
 			as_dict=True,
@@ -517,8 +517,8 @@ def open_vouchers(comp: str, today, supplier: str | None = None) -> list:
 			SELECT y.*, pi.posting_date AS bill_date, pi.due_date AS due, {BOOKED.format("pi")} AS total,
 				DATEDIFF(%(today)s, COALESCE(pi.due_date, pi.posting_date, y.first_date)) AS age
 			FROM (
-				SELECT t.party AS supplier, {ref} AS ref, MAX(IF({own}, t.voucher_type, t.against_voucher_type)) AS ref_type,
-					SUM({amount}) AS owed, MIN(t.posting_date) AS first_date
+				SELECT t.party AS supplier, {ref} AS ref, SUM({amount}) AS owed, MIN(t.posting_date) AS first_date,
+					MAX(IF({own}, t.voucher_type, COALESCE(NULLIF(t.against_voucher_type, ''), t.voucher_type))) AS ref_type
 				{source}
 				GROUP BY supplier, ref
 				HAVING ROUND(SUM({amount}), 2) != 0
@@ -594,7 +594,7 @@ def get_payables(refresh=0, detail=0):
 			  AND gle.party_type = 'Supplier' AND acc.account_type = 'Payable'
 			GROUP BY gle.party
 			HAVING ROUND(SUM(gle.credit - gle.debit), 2) > 0
-			ORDER BY SUM(gle.credit - gle.debit) DESC
+			ORDER BY SUM(gle.credit - gle.debit) DESC, gle.party
 			LIMIT 10
 			""", p, as_dict=True)
 		due_tot = frappe.db.sql(
@@ -614,7 +614,7 @@ def get_payables(refresh=0, detail=0):
 			FROM `tabPurchase Invoice`
 			WHERE docstatus = 1 AND company = %(company)s AND outstanding_amount > 0
 			  AND COALESCE(due_date, posting_date) BETWEEN %(today)s AND DATE_ADD(%(today)s, INTERVAL %(ahead)s DAY)
-			ORDER BY COALESCE(due_date, posting_date) ASC, {UNPAID} DESC
+			ORDER BY COALESCE(due_date, posting_date) ASC, {UNPAID} DESC, name
 			LIMIT 10
 			""", p, as_dict=True)
 		cash_rows = frappe.db.sql(
@@ -626,7 +626,7 @@ def get_payables(refresh=0, detail=0):
 			  AND acc.account_type IN %(types)s AND acc.is_group = 0
 			GROUP BY gle.account, acc.account_name, acc.account_type
 			HAVING ROUND(SUM(gle.debit - gle.credit), 2) != 0
-			ORDER BY acc.account_type, SUM(gle.debit - gle.credit) DESC
+			ORDER BY acc.account_type, SUM(gle.debit - gle.credit) DESC, gle.account
 			""", {**p, "types": cash_types()}, as_dict=True)
 		out = {
 			"meta": {"company": comp, "as_of": iso(today), "buckets": bucket_labels(*limits)[:5], "due_ahead": ahead},
