@@ -5,7 +5,7 @@ BC_TEST_DB=bc_test_kd_ngay_ui python3 -B seed_ui_ngay.py
 
 - Tháng 10/2026 (tháng hiện tại, đã qua 27/31 ngày → bảng ngày 3 trang): đủ 5 kênh, hoá đơn trả, Chủ nhật có bán (04, 11),
   Chủ nhật không hoá đơn (18), Chủ nhật CHỈ có hoá đơn trả (25), ngày không hoá đơn (06, 13), hoá đơn ghi ngày sau hôm nay
-  (29, 30 — có trong tổng tháng, không có trong bảng ngày), 15 khách (bảng khách 2 trang), ngày 27/10 có 16 hoá đơn (thẻ
+  (29, 30 — chưa tính vào số nào), 15 khách (bảng khách 2 trang), ngày 27/10 có 16 hoá đơn (thẻ
   đơn hàng 2 trang, có hoá đơn 08:05 — máy chủ trả giờ "8:05:"), hoá đơn opening / nháp / đã huỷ (không được hiện); ngày
   26/10 có một hoá đơn ghi tên pháp nhân RẤT DÀI (thẻ đơn hàng phải xuống dòng tên, không đẩy cột Giá trị / Loại / Giờ ra
   ngoài thẻ).
@@ -88,7 +88,7 @@ def seed():
 	don("2026-10-27", 1, 999_000_000, mo="Yes", name="HD-OPENING")
 	don("2026-10-27", 2, 888_000_000, ds=0, name="HD-NHAP")
 	don("2026-10-27", 3, 777_000_000, ds=2, name="HD-HUY")
-	# Hoá đơn ghi ngày sau hôm nay: có trong tổng tháng và bảng khách cả tháng, không có trong bảng ngày
+	# Hoá đơn ghi ngày sau hôm nay: chưa tính vào số nào của màn
 	don("2026-10-29", 0, 40_000_000)
 	don("2026-10-30", 5, 5_000_000, tra=1)
 

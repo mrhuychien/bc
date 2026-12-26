@@ -242,7 +242,7 @@ def seed_a():
 	don("2026-10-20", NPP_N, "KH-R1", -900_000, tra=1)                                     # khách cả tháng chỉ trả
 	don("2026-10-20", None, "KH-C1", 250_000)                                              # nhóm NULL
 	don("2026-10-27", NPP_N, "KH-A2", 7 * M)                                               # hôm nay
-	don("2026-10-29", MT, "KH-B1", 50 * M)                                                 # ghi ngày SAU hôm nay
+	don("2026-10-29", MT, "KH-B1", 50 * M)                                                 # ghi ngày SAU hôm nay → chưa tính
 	don("2026-10-29", SR, "KH-D1", -1 * M, tra=1)
 	don("2026-10-10", NPP_B, "KH-A1", 99 * M, mo="Yes", name="HD-OPENING")                 # opening → loại
 	don("2026-10-10", NPP_B, "KH-A1", 88 * M, ds=0, name="HD-NHAP")                        # nháp → loại
@@ -267,11 +267,11 @@ def seed_a():
 # Tổng tháng 10 theo từng bộ lọc: sales, returns, tỷ lệ trả, orders, return_orders, buyers, selling_days,
 # prev_sales_aligned, prev_net_aligned, sales_growth_pct, net_growth_pct, best_day (ngày, weekday, sales)
 MONG_T10 = {
-	None: (98_150_000.5, 5_400_000.0, 5.5, 14, 4, 8, 6, 16 * M, 14.5 * M, 200.9, 201.7, ("2026-10-05", 0, 20.5 * M)),
+	None: (48_150_000.5, 4_400_000.0, 9.14, 13, 3, 8, 5, 16 * M, 14.5 * M, 200.9, 201.7, ("2026-10-05", 0, 20.5 * M)),
 	"npp": (29.5 * M, 2_400_000.0, 8.14, 5, 2, 2, 4, 9 * M, 9 * M, 227.8, 201.1, ("2026-10-05", 0, 12.5 * M)),
-	"mt": (59 * M, 2 * M, 3.39, 3, 1, 2, 3, 5 * M, 4 * M, 80.0, 75.0, ("2026-10-05", 0, 8 * M)),
+	"mt": (9 * M, 2 * M, 22.22, 2, 1, 2, 2, 5 * M, 4 * M, 80.0, 75.0, ("2026-10-05", 0, 8 * M)),
 	"dulich": (3 * M, 0.0, 0.0, 1, 0, 1, 1, 2 * M, 2 * M, 50.0, 50.0, ("2026-10-12", 0, 3 * M)),
-	"showroom": (5 * M, 1 * M, 20.0, 1, 1, 1, 1, 0.0, 0.0, None, None, ("2026-10-15", 3, 5 * M)),
+	"showroom": (5 * M, 0.0, 0.0, 1, 0, 1, 1, 0.0, 0.0, None, None, ("2026-10-15", 3, 5 * M)),
 	"khac": (1_650_000.5, 0.0, 0.0, 4, 0, 4, 2, 0.0, -0.5 * M, None, 430.0, ("2026-10-20", 1, 1.25 * M)),
 }
 # Ngày có phát sinh (không lọc): sales, returns, orders, return_orders, buyers, channels (bán ra từng kênh)
@@ -281,11 +281,10 @@ MONG_NGAY = {
 	15: (10 * M, 2 * M, 3, 1, 2, {"npp": 4 * M, "mt": 1 * M, "showroom": 5 * M}),
 	20: (1.25 * M, 900_000.0, 3, 1, 3, {"khac": 1.25 * M}),
 	27: (7 * M, 0.0, 1, 0, 1, {"npp": 7 * M}),
-	29: (50 * M, 1 * M, 1, 1, 1, {"mt": 50 * M}),
 }
 # Bảng kênh (KHÔNG theo bộ lọc): sales, returns, tỷ trọng
-MONG_KENH = {"npp": (29.5 * M, 2_400_000.0, 30.1), "mt": (59 * M, 2 * M, 60.1), "dulich": (3 * M, 0.0, 3.1),
-	"showroom": (5 * M, 1 * M, 5.1), "khac": (1_650_000.5, 0.0, 1.7)}
+MONG_KENH = {"npp": (29.5 * M, 2_400_000.0, 61.3), "mt": (9 * M, 2 * M, 18.7), "dulich": (3 * M, 0.0, 6.2),
+	"showroom": (5 * M, 0.0, 10.4), "khac": (1_650_000.5, 0.0, 3.4)}
 # Dòng (ngày, khách) không lọc: tên, kênh, sales, returns, orders, return_orders
 MONG_KHACH = {
 	("2026-10-05", "KH-A1"): ("Đại lý An Bình", "npp", 12.5 * M, 0.0, 2, 0),
@@ -301,8 +300,6 @@ MONG_KHACH = {
 	("2026-10-20", "KH-R1"): ("Đại lý Chỉ Trả", "npp", 0.0, 900_000.0, 0, 1),
 	("2026-10-20", "KH-C1"): ("Lữ hành Sông Hồng", "khac", 250_000.0, 0.0, 1, 0),
 	("2026-10-27", "KH-A2"): ("NPP Hoà Phát", "npp", 7 * M, 0.0, 1, 0),
-	("2026-10-29", "KH-B1"): ("Siêu thị Xanh", "mt", 50 * M, 0.0, 1, 0),
-	("2026-10-29", "KH-D1"): ("Showroom Hà Nội", "showroom", 0.0, 1 * M, 0, 1),
 }
 
 
@@ -353,14 +350,22 @@ def tinh_tay(c):
 	c("thực bán = bán ra − trả về; TB/ngày = bán ra / 27; ước cả tháng = bán ra / 27 × 31 (mọi bộ lọc)",
 		all(ra[k]["totals"]["net"] == MONG_T10[k][0] - MONG_T10[k][1]
 			and ra[k]["totals"]["avg_per_day"] == MONG_T10[k][0] / 27
-			and ra[k]["totals"]["run_rate"] == MONG_T10[k][0] / 27 * 31 for k in LOC) and t["net"] == 92_750_000.5,
+			and ra[k]["totals"]["run_rate"] == MONG_T10[k][0] / 27 * 31 for k in LOC) and t["net"] == 43_750_000.5,
 		(t["net"], t["avg_per_day"], t["run_rate"]))
-	c("opening / nháp / đã huỷ / opening trả không vào số nào (bán ra tháng = 98.150.000,5)",
-		t["sales"] == 98_150_000.5 and t["returns"] == 5_400_000.0 and a["days"][9]["orders"] == 0 and a["days"][9]["sales"] == 0)
-	c("hoá đơn ghi ngày sau hôm nay (29/10): CÓ trong tổng tháng và ngày có bán; KHÔNG là ngày cao nhất dù lớn nhất",
-		t["sales"] - 50 * M == 48_150_000.5 and t["selling_days"] == 6 and a["days"][28]["future"] is True
-		and a["days"][28]["sales"] == 50 * M and t["best_day"]["date"] == "2026-10-05"
-		and ra["mt"]["totals"]["best_day"] == {"date": "2026-10-05", "weekday": 0, "sales": 8 * M}, t["best_day"])
+	c("opening / nháp / đã huỷ / opening trả không vào số nào (bán ra tháng = 48.150.000,5)",
+		t["sales"] == 48_150_000.5 and t["returns"] == 4_400_000.0 and a["days"][9]["orders"] == 0 and a["days"][9]["sales"] == 0)
+	c("hoá đơn ghi ngày sau hôm nay (29/10: bán 50 triệu, trả 1 triệu) chưa vào số nào: tổng, ngày có bán, bảng ngày, bảng kênh, khách",
+		ngay(a["days"][28]) == (0.0, 0.0, 0, 0, 0, {}) and a["days"][28]["future"] is True and t["selling_days"] == 5
+		and all(v[28] == 0 for v in a["channel_days"]["sales"].values()) and all(x["date"] <= "2026-10-27" for x in a["customers"])
+		and t["best_day"]["date"] == "2026-10-05"
+		and ra["mt"]["totals"]["best_day"] == {"date": "2026-10-05", "weekday": 0, "sales": 8 * M}, (a["days"][28], t["best_day"]))
+	hom_nay(2026, 10, 29)
+	toi = bao_cao()
+	c("tới ngày 29/10 thì hai hoá đơn đó vào: bán 98.150.000,5, trả 5.400.000, 15 dòng khách, 29/10 là ngày bán cao nhất, luỹ kế cộng thêm",
+		(toi["totals"]["sales"], toi["totals"]["returns"], len(toi["customers"]), toi["totals"]["best_day"]["date"], toi["cum"]["cur"][28],
+			ngay(toi["days"][28])) == (98_150_000.5, 5_400_000.0, 15, "2026-10-29", 92_750_000.5, (50 * M, 1 * M, 1, 1, 1, {"mt": 50 * M})),
+		(toi["totals"], ngay(toi["days"][28])))
+	hom_nay(2026, 10, 27)
 	co = {d["day"]: ngay(d) for d in a["days"] if d["orders"] or d["return_orders"]}
 	c("từng ngày có phát sinh (không lọc): bán ra, trả về, HĐ bán / trả, khách mua, bán ra từng kênh", co == MONG_NGAY, co)
 	c("đủ 31 ngày tăng dần; weekday = date.weekday() (01/10/2026 là thứ Năm = 3, 04/10 Chủ nhật = 6); future = ngày > 27",
@@ -401,7 +406,7 @@ def tinh_tay(c):
 		and [ra["npp"]["cum"]["prev"][i] for i in (1, 2, 26, 27, 29)] == [0.0, 9 * M, 9 * M, 49 * M, 49 * M],
 		ra["npp"]["cum"])
 	kh = khach(a["customers"])
-	c("customers: một dòng / (ngày, khách) — 15 dòng đúng tên, kênh, bán, trả, HĐ", kh == MONG_KHACH and len(a["customers"]) == 15,
+	c("customers: một dòng / (ngày, khách) — 13 dòng đúng tên, kênh, bán, trả, HĐ", kh == MONG_KHACH and len(a["customers"]) == 13,
 		{k: v for k, v in kh.items() if MONG_KHACH.get(k) != v})
 	c("tên khách lấy từ hồ sơ khách (khác tên ghi trên hoá đơn); hồ sơ không tên / không còn hồ sơ → mã khách; không trả route",
 		kh[("2026-10-05", "KH-A1")][0] == "Đại lý An Bình" and kh[("2026-10-20", "KH-X9")][0] == "KH-X9"
@@ -411,8 +416,8 @@ def tinh_tay(c):
 		kh[("2026-10-15", "KH-A1")] == ("Đại lý An Bình", "mt", 5 * M, 0.0, 2, 0)
 		and khach(ra["npp"]["customers"])[("2026-10-15", "KH-A1")] == ("Đại lý An Bình", "npp", 4 * M, 0.0, 1, 0)
 		and khach(ra["mt"]["customers"])[("2026-10-15", "KH-A1")] == ("Đại lý An Bình", "mt", 1 * M, 0.0, 1, 0))
-	c("customers theo bộ lọc: chỉ dòng của kênh đó (NPP 5, MT 4, Du lịch 1, Showroom 2, Khác 4); cộng lại = tổng tháng",
-		[len(ra[k]["customers"]) for k in KENH] == [5, 4, 1, 2, 4]
+	c("customers theo bộ lọc: chỉ dòng của kênh đó (NPP 5, MT 3, Du lịch 1, Showroom 1, Khác 4); cộng lại = tổng tháng",
+		[len(ra[k]["customers"]) for k in KENH] == [5, 3, 1, 1, 4]
 		and all({x["channel"] for x in ra[k]["customers"]} == {k} for k in KENH)
 		and all(sum(x["sales"] for x in ra[k]["customers"]) == ra[k]["totals"]["sales"]
 			and sum(x["returns"] for x in ra[k]["customers"]) == ra[k]["totals"]["returns"] for k in LOC),
@@ -425,8 +430,8 @@ def tinh_tay(c):
 		(ra["showroom"]["totals"]["sales_growth_pct"], ra["showroom"]["totals"]["net_growth_pct"]) == (None, None))
 	c("so cùng số ngày: hoá đơn 28/09 (40 triệu) và 30/09 KHÔNG vào kỳ trước — bán ra kỳ trước 16 triệu, không phải 57 triệu",
 		t["prev_sales_aligned"] == 16 * M and ra["npp"]["totals"]["prev_sales_aligned"] == 9 * M)
-	c("tỷ lệ trả 2 số lẻ: 5.400.000 / 98.150.000,5 = 5,5 %; NPP 8,14 %; không trả → 0.0; số tiền là float không làm tròn",
-		t["return_rate_pct"] == 5.5 and ra["npp"]["totals"]["return_rate_pct"] == 8.14
+	c("tỷ lệ trả 2 số lẻ: 4.400.000 / 48.150.000,5 = 9,14 %; NPP 8,14 %; không trả → 0.0; số tiền là float không làm tròn",
+		t["return_rate_pct"] == 9.14 and ra["npp"]["totals"]["return_rate_pct"] == 8.14
 		and ra["dulich"]["totals"]["return_rate_pct"] == 0.0 and isinstance(t["sales"], float)
 		and a["days"][11]["sales"] == 9_400_000.5)
 	c("bc.get_daily_report = pkd.get_daily_sales THẬT qua bảng đổi tên — tháng 10, cả 6 bộ lọc + chuỗi rỗng",
@@ -453,11 +458,11 @@ def tinh_tay(c):
 	c("tháng 11 (chưa bắt đầu): đã qua 0 ngày, không phải tháng hiện tại, mọi ngày future, cmp_days 0",
 		(f["meta"]["days_passed"], f["meta"]["is_current"], f["meta"]["cmp_days"], f["meta"]["days_total"],
 			f["meta"]["prev_label"]) == (0, False, 0, 30, "T10/2026") and all(d["future"] for d in f["days"]), f["meta"])
-	c("tháng tương lai: hoá đơn 01/11 vẫn vào tổng (66 triệu, 1 khách, 1 ngày có bán); TB/ngày, ước tháng, tăng trưởng, ngày cao "
-		"nhất đều None; luỹ kế tháng này toàn None, tháng trước = cả tháng 10",
+	c("tháng tương lai: hoá đơn 01/11 chưa tính (mọi tổng 0, không dòng khách); TB/ngày, ước tháng, tăng trưởng, ngày cao nhất đều None; "
+		"luỹ kế tháng này toàn None, tháng trước = tháng 10 tới hôm nay",
 		(ft["sales"], ft["orders"], ft["buyers"], ft["selling_days"], ft["avg_per_day"], ft["run_rate"],
-			ft["sales_growth_pct"], ft["net_growth_pct"], ft["best_day"]) == (66 * M, 1, 1, 1, None, None, None, None, None)
-		and f["cum"]["cur"] == [None] * 30 and len(f["cum"]["prev"]) == 31 and f["cum"]["prev"][-1] == 92_750_000.5,
+			ft["sales_growth_pct"], ft["net_growth_pct"], ft["best_day"]) == (0.0, 0, 0, 0, None, None, None, None, None)
+		and f["customers"] == [] and f["cum"]["cur"] == [None] * 30 and len(f["cum"]["prev"]) == 31 and f["cum"]["prev"][-1] == 43_750_000.5,
 		(ft, f["cum"]["prev"][-1]))
 	e = bao_cao(2026, 1)
 	et = e["totals"]
@@ -492,10 +497,10 @@ def tinh_tay(c):
 		(r["meta"], r["totals"]))
 	hom_nay(2026, 3, 30)
 	r = bao_cao()
-	c("đang ở 30/03 (đã qua 30 ngày > 28 ngày của tháng 2): cmp_days vẫn 28 → 0,0 %; 31/03 là ngày future; ước tháng = 20/30×31",
+	c("đang ở 30/03 (đã qua 30 ngày > 28 ngày của tháng 2): cmp_days vẫn 28 → 0,0 %; 31/03 là ngày future, hoá đơn ngày đó chưa tính; ước tháng = 17/30×31",
 		(r["meta"]["is_current"], r["meta"]["days_passed"], r["meta"]["cmp_days"], r["totals"]["sales_growth_pct"],
 			r["days"][30]["future"], r["totals"]["run_rate"], r["cum"]["cur"][29:])
-		== (True, 30, 28, 0.0, True, 20 * M / 30 * 31, [17 * M, None]), (r["meta"], r["totals"]))
+		== (True, 30, 28, 0.0, True, 17 * M / 30 * 31, [17 * M, None]), (r["meta"], r["totals"]))
 	hom_nay(2026, 3, 5)
 	r = bao_cao(2026, 2)
 	c("tháng 2 (28 ngày) so tháng 1 (31 ngày): cmp_days = 28 — hoá đơn 30/01 (6 triệu) ngoài kỳ → 10 so 4 triệu = +150,0 %",
@@ -654,11 +659,11 @@ def tham_so_quyen_cache(c):
 	c("ẩn mảng `ngay` cũng chặn get_daily / get_orders (cùng mảng)",
 		(nem(kd.get_daily), nem(kd.get_orders)) == ("PermissionError", "PermissionError"))
 	frappe.session.user = ADMIN
-	c("mảng ẩn: quản trị vẫn xem được", kd.get_daily_report(refresh=1)["totals"]["sales"] == 98_150_000.5)
+	c("mảng ẩn: quản trị vẫn xem được", kd.get_daily_report(refresh=1)["totals"]["sales"] == 48_150_000.5)
 	sections.set_hidden("ngay", 0)
 	sections.set_hidden("thang", 1)
 	frappe.session.user = VIEWER
-	c("ẩn mảng khác (thang) không chặn màn Theo ngày", kd.get_daily_report(refresh=1)["totals"]["sales"] == 98_150_000.5)
+	c("ẩn mảng khác (thang) không chặn màn Theo ngày", kd.get_daily_report(refresh=1)["totals"]["sales"] == 48_150_000.5)
 	frappe.session.user = ADMIN
 	sections.set_hidden("thang", 0)
 	frappe.session.user = VIEWER
@@ -678,27 +683,27 @@ def tham_so_quyen_cache(c):
 		n1 = bao_cao(channel="npp", refresh=0)
 		c("có hoá đơn mới: bản cache 'mọi kênh' còn số cũ; kênh NPP (khoá khác) tính mới — đúng payload của NPP",
 			(a3["meta"]["cached"], a3["totals"]["sales"], n1["meta"]["cached"], n1["meta"]["channel"], n1["totals"]["sales"])
-			== (True, 98_150_000.5, False, "npp", 30.5 * M), (a3["totals"]["sales"], n1["meta"], n1["totals"]["sales"]))
+			== (True, 48_150_000.5, False, "npp", 30.5 * M), (a3["totals"]["sales"], n1["meta"], n1["totals"]["sales"]))
 		m1 = bao_cao(channel="mt", refresh=0)
 		c("mỗi kênh một khoá: MT không nhận nhầm bản của NPP / mọi kênh", (m1["meta"]["cached"], m1["meta"]["channel"],
-			m1["totals"]["sales"]) == (False, "mt", 59 * M) and bao_cao(channel="npp", refresh=0)["meta"]["cached"] is True
+			m1["totals"]["sales"]) == (False, "mt", 9 * M) and bao_cao(channel="npp", refresh=0)["meta"]["cached"] is True
 			and bao_cao(channel="npp", refresh=0)["totals"]["sales"] == 30.5 * M, m1["meta"])
 		c("chuỗi rỗng và None dùng chung một khoá (cùng là 'mọi kênh')", bao_cao(channel="", refresh=0)["meta"]["cached"] is True)
 		a4 = bao_cao(refresh=1)
 		a5 = bao_cao(refresh=0)
 		c("refresh=1 tính lại và ghi đè cache", (a4["meta"]["cached"], a4["totals"]["sales"], a5["meta"]["cached"],
-			a5["totals"]["sales"]) == (False, 99_150_000.5, True, 99_150_000.5), (a4["totals"]["sales"], a5["meta"]))
+			a5["totals"]["sales"]) == (False, 49_150_000.5, True, 49_150_000.5), (a4["totals"]["sales"], a5["meta"]))
 		for k in LOC:
 			bao_cao(channel=k, refresh=0)              # cả 6 bộ lọc kênh đang có bản cache
 		don("2026-10-26", MT, "KH-B1", 2 * M)
 		r1 = bao_cao(channel="npp", refresh=1)         # bấm ↻ khi đang lọc NPP
 		kia = {k: bao_cao(channel=k, refresh=0) for k in LOC}
 		c("↻ ở MỘT bộ lọc kênh (refresh=1 khi lọc NPP) bỏ luôn bản cache của 5 bộ lọc kia cùng tháng: đổi bộ lọc ngay sau đó là "
-			"số mới (MT 61 triệu, mọi kênh 101.150.000,5), bảng kênh giống nhau ở cả 6 bộ lọc; bản NPP vừa tính được giữ",
+			"số mới (MT 11 triệu, mọi kênh 51.150.000,5), bảng kênh giống nhau ở cả 6 bộ lọc; bản NPP vừa tính được giữ",
 			[kia[k]["meta"]["cached"] for k in LOC] == [k == "npp" for k in LOC]
-			and (kia["mt"]["totals"]["sales"], kia[None]["totals"]["sales"]) == (61 * M, 101_150_000.5)
+			and (kia["mt"]["totals"]["sales"], kia[None]["totals"]["sales"]) == (11 * M, 51_150_000.5)
 			and all(kia[k]["channel_totals"] == r1["channel_totals"] for k in LOC)
-			and {x["key"]: x["sales"] for x in r1["channel_totals"]}["mt"] == 61 * M,
+			and {x["key"]: x["sales"] for x in r1["channel_totals"]}["mt"] == 11 * M,
 			({str(k): (kia[k]["meta"]["cached"], kia[k]["totals"]["sales"]) for k in LOC},
 				{x["key"]: x["sales"] for x in kia["mt"]["channel_totals"]}))
 		s1 = bao_cao(2026, 9, refresh=0)
@@ -711,7 +716,7 @@ def tham_so_quyen_cache(c):
 		c("NĂM khác là khoá khác: 10/2025 không nhận bản cache của 10/2026 (cùng tháng, cùng kênh, cùng hôm nay) — số của chính nó",
 			(y1["meta"]["cached"], y1["meta"]["start"], y1["meta"]["year"], y1["totals"]["sales"]) == (False, "2025-10-01", 2025, 3 * M)
 			and bao_cao(2025, 10, refresh=0)["meta"]["cached"] is True
-			and (bao_cao(refresh=0)["meta"]["start"], bao_cao(refresh=0)["totals"]["sales"]) == ("2026-10-01", 101_150_000.5),
+			and (bao_cao(refresh=0)["meta"]["start"], bao_cao(refresh=0)["totals"]["sales"]) == ("2026-10-01", 51_150_000.5),
 			(y1["meta"], y1["totals"]["sales"]))
 		hom_nay(2026, 10, 28)
 		b1 = bao_cao(refresh=0)
@@ -776,9 +781,9 @@ def khong_doi_va_tinh(c):
 	c("cùng payload với bản e9b01f3 trên cùng dữ liệu: get_daily 6 tháng, get_orders 10 ngày", not sai, sai)
 	a = bao_cao()
 	theo_ngay = {r["date"]: r for r in d["rows"]}
-	c("bảng ngày của get_daily_report (không lọc) khớp get_daily (số Trợ lý AI đọc) ở MỌI ngày của tháng",
+	c("bảng ngày của get_daily_report (không lọc) khớp get_daily (số Trợ lý AI đọc) ở mọi ngày tới hôm nay",
 		all({k: x[k] for k in ("sales", "returns", "orders", "return_orders")} == {k: theo_ngay.get(x["date"], {}).get(k, 0)
-			for k in ("sales", "returns", "orders", "return_orders")} for x in a["days"]))
+			for k in ("sales", "returns", "orders", "return_orders")} for x in a["days"][:27]))
 	don_ngay = kd.get_orders("2026-10-15", refresh=1)["rows"]
 	c("thẻ Chi tiết đơn hàng (get_orders) khớp dòng ngày 15/10: tổng bán, tổng trả, số HĐ",
 		(sum(r["amount"] for r in don_ngay if not r["is_return"]), sum(r["amount"] for r in don_ngay if r["is_return"]),
@@ -988,18 +993,19 @@ def ngau_nhien(c, goc):
 		if gd != goc.get_daily(y, m, refresh=1) or kd.get_orders(ngay_thu, refresh=1) != goc.get_orders(ngay_thu, refresh=1):
 			sai_cu.append((i, y, m, ngay_thu))
 		theo_ngay = {r["date"]: r for r in gd["rows"]}
-		for d in a["days"]:
-			r = theo_ngay.get(d["date"], {"sales": 0.0, "returns": 0.0, "orders": 0, "return_orders": 0})
+		khong = {"sales": 0.0, "returns": 0.0, "orders": 0, "return_orders": 0}
+		for d in a["days"]:   # get_daily liệt kê cả hoá đơn ghi ngày sau hôm nay; báo cáo thì chưa tính
+			r = khong if d["future"] else theo_ngay.get(d["date"], khong)
 			if not (gan(d["sales"], r["sales"]) and gan(d["returns"], r["returns"]) and d["orders"] == r["orders"]
 					and d["return_orders"] == r["return_orders"]):
-				sai_cu.append((i, d["date"], "bảng ngày ≠ get_daily"))
+				sai_cu.append((i, d["date"], "bảng ngày ≠ get_daily, hoặc ngày chưa tới mà có số"))
 		# Độ phủ của dữ liệu ngẫu nhiên
 		mt = a["meta"]
 		phu["hien_tai" if mt["is_current"] else "da_qua" if mt["days_passed"] else "tuong_lai"] += 1
 		phu["co_tra"] += t["returns"] > 0
 		phu["truoc_am"] += any(ra[k]["totals"]["prev_net_aligned"] < 0 and ra[k]["totals"]["net_growth_pct"] is not None for k in LOC)
 		phu["truoc_0"] += any(ra[k]["totals"]["prev_sales_aligned"] == 0 and ra[k]["totals"]["sales"] > 0 for k in LOC)
-		phu["hd_tuong_lai"] += mt["is_current"] and any(d["future"] and (d["orders"] or d["return_orders"]) for d in a["days"])
+		phu["hd_tuong_lai"] += mt["is_current"] and any(r["date"] > mt["today"] for r in gd["rows"])
 		dong = [(x["date"], x["customer"]) for k in KENH for x in ra[k]["customers"]]
 		phu["hai_kenh"] += len(dong) > len(set(dong))   # một (ngày, khách) có hoá đơn ở hai KÊNH → kênh theo dòng đọc sau
 		phu["chi_tra"] += any(x["orders"] == 0 and x["return_orders"] > 0 for x in a["customers"])
@@ -1016,7 +1022,8 @@ def ngau_nhien(c, goc):
 	c("không payload nào có -0.0 / NaN (trả về là số dương sạch)", not sai_json, sai_json[:5])
 	c("bất biến nội tại ở mọi kịch bản: cộng ngày = cộng khách = tổng; 5 bộ lọc cộng lại = không lọc; bảng kênh = tổng từng bộ lọc",
 		not sai_bat_bien, sai_bat_bien[:5])
-	c("get_daily / get_orders: bản hiện tại = bản e9b01f3 ở mọi kịch bản; bảng ngày (không lọc) khớp get_daily từng ngày",
+	c("get_daily / get_orders: bản hiện tại = bản e9b01f3 ở mọi kịch bản; bảng ngày (không lọc) khớp get_daily từng ngày tới hôm nay, "
+		"ngày chưa tới toàn số 0",
 		not sai_cu, sai_cu[:5])
 	nguong = dict(hien_tai=50, da_qua=40, tuong_lai=12, co_tra=80, truoc_am=20, truoc_0=50, hd_tuong_lai=15, hai_kenh=20,
 		chi_tra=60, cmp_cat=20, mat_ho_so=80, khac=60, bi_loai=80, trong=15, moi_kenh=15, so_le=60)

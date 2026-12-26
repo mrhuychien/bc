@@ -66,6 +66,10 @@ async function rep(page, base, ym, k) {
     return (await post(page, base, REPORT, a)).j.message;
 }
 async function ord(page, base, date) { return (await post(page, base, ORDERS, { date })).j.message; }
+/** Ngày sau hôm nay (27/10/2026) có hoá đơn trong tháng — đọc bằng get_daily, nơi còn liệt kê chúng; báo cáo thì chưa tính. */
+async function chuaToi(page, base, month) {
+    return (await post(page, base, 'bc.api.kd.get_daily', { year: 2026, month })).j.message.rows.map((r) => r.date).filter((x) => x > '2026-10-27');
+}
 
 /** Ghi các lượt màn gọi bc.api.* (tên method + tham số). */
 function record(page) {
@@ -495,13 +499,16 @@ async function scenario(page, base, mobile, role) {
     // ── Tháng hiện tại, mọi kênh ──
     const d = await rep(page, base);
     const byCode = (c) => d.customers.find((r) => r.customer === c);
-    check(`${tag} seed phủ: tháng 10/2026 đang chạy 27/31 ngày, đủ 5 kênh có bán + có trả, Chủ nhật có bán / chỉ có trả / không hoá đơn, hoá đơn ghi ngày chưa tới, `
+    const sau = await chuaToi(page, base, 10);
+    check(`${tag} hoá đơn ghi ngày sau hôm nay (29, 30/10) có trong hệ thống mà chưa vào số nào: bảng ngày, khách, thực bán = điểm cuối luỹ kế`,
+        J(sau) === J(['2026-10-29', '2026-10-30']) && d.days.every((r) => !r.future || !(r.sales || r.returns || r.orders || r.return_orders))
+        && d.customers.every((r) => r.date <= '2026-10-27') && Math.abs(d.totals.net - d.cum.cur[26]) < 0.01, `${J(sau)} ${d.totals.net} ${d.cum.cur[26]}`);
+    check(`${tag} seed phủ: tháng 10/2026 đang chạy 27/31 ngày, đủ 5 kênh có bán + có trả, Chủ nhật có bán / chỉ có trả / không hoá đơn, `
         + '> 10 khách, tên có HTML, tên hồ sơ khác tên hoá đơn, khách không còn hồ sơ, khách chỉ có hoá đơn trả',
         d.meta.month === 10 && d.meta.year === 2026 && d.meta.is_current && d.meta.days_passed === 27 && d.meta.days_total === 31 && d.meta.cmp_days === 27
         && d.channel_totals.length === 5 && d.channel_totals.every((c) => c.sales > 0 && c.returns > 0)
         && d.days.some((r) => r.weekday === 6 && r.sales > 0) && d.days.some((r) => r.weekday === 6 && !r.sales && r.returns > 0)
         && d.days.some((r) => r.weekday === 6 && !r.future && !r.orders && !r.return_orders)
-        && d.days.some((r) => r.future && (r.sales > 0 || r.returns > 0)) && d.totals.net !== d.cum.cur[26]
         && new Set(d.customers.map((r) => r.customer)).size === 15 && byCode('KH-N05')?.customer_name === XSS && byCode('KH-M02')?.customer_name === TEN_MOI
         && (byCode('KH-L02')?.customer_name || 'KH-L02') === 'KH-L02' && d.customers.filter((r) => r.customer === 'KH-L03').every((r) => !r.orders && r.return_orders > 0)
         && d.totals.buyers === 14 && d.totals.sales_growth_pct > 0, J(d.totals));
@@ -1121,7 +1128,8 @@ for (const mobile of [false, true]) {
         await settle(P);
         const dz = await rep(P, viewer, '2026-11', 'npp');
         const body = await txt(P, '#ng-body');
-        check(`${tag} API tháng 11/2026: days_passed 0 (dù có hoá đơn ghi trước ngày)`, dz.meta.days_passed === 0 && dz.days.every((r) => r.future), J(dz.meta));
+        check(`${tag} API tháng 11/2026: days_passed 0, mọi số 0 (dù có hoá đơn ghi trước ngày 03/11)`, dz.meta.days_passed === 0 && dz.days.every((r) => r.future)
+            && dz.totals.sales === 0 && !dz.customers.length && J(await chuaToi(P, viewer, 11)) === J(['2026-11-03']), J(dz.meta));
         check(`${tag} màn chỉ báo "Tháng 11/2026 chưa bắt đầu": không ô số / lịch / biểu đồ / bảng / thẻ đơn hàng`, body === '🗓️ Tháng 11/2026 chưa bắt đầu'
             && !(await P.$('#ng-kpi, #ng-best, #ng-cal, #ng-days, #ng-cust, #ng-orders, #ng-body canvas, #ng-body table')), body);
         const opts = await P.$$eval('#ng-thang option', (o) => o.map((x) => [x.value, x.selected]));

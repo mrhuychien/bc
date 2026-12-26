@@ -94,8 +94,8 @@ Quy ước cần biết khi đọc số:
 - **So cùng kỳ** là so *cùng số ngày đầu tháng*: ngày 1..N của tháng này với ngày 1..N của tháng trước, N = số ngày đã qua
   và không vượt số ngày của tháng trước (27/10 so 1–27/9; tháng 3 đủ 31 ngày so cả tháng 2). Nhãn trên ô số ghi rõ N. Tăng
   trưởng chia cho trị tuyệt đối của kỳ trước; kỳ trước bằng 0 thì hiện "—".
-- **Tổng tháng** cộng mọi hoá đơn của tháng, kể cả hoá đơn ghi ngày sau hôm nay; ngày bán cao nhất, luỹ kế và bảng ngày chỉ
-  xét ngày đã qua — vì vậy tổng tháng có thể lớn hơn điểm cuối của đường luỹ kế.
+- **Hoá đơn ghi ngày sau hôm nay** chưa tính vào số nào của màn này, tới ngày đó mới vào — như các màn doanh số khác và như
+  app kd.
 - **Ô Kênh** lọc ô số, dòng ngày cao nhất, lịch, luỹ kế, bảng ngày, bảng khách và thẻ đơn hàng; riêng khối phân tách kênh (mục 5)
   và cột "Theo kênh" thì không (cột này ẩn khi đang lọc). Kênh của hoá đơn theo nhóm khách ghi trên hoá đơn (mục Kênh ở trên).
 - Tháng chưa bắt đầu chỉ hiện "Tháng m/yyyy chưa bắt đầu" (không có lịch; đổi tháng bằng ô Tháng).
@@ -857,8 +857,8 @@ vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
 (so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 41 + 30 giao diện (vai quản trị + người xem), **Kho**: tồn kho
 121, hạn dùng 88, kiểm kê 73, nhập TP 152, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 113 / 70 (+ 72 / 66 / 52
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 113 (+ 117 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 16; **Báo cáo sản xuất** 163
-(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 106
-(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1036 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
+(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 774 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 107
+(số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1040 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
 giao diện Playwright chung 158 (desktop + điện thoại), tab mở trước deploy 11; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 288 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
 **Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 237 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 385 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.601, trang nạp 332, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 1.050 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / NCC 71, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,

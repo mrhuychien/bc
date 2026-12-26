@@ -245,8 +245,7 @@ def get_daily_report(year=None, month=None, channel=None, refresh=0):
 	channel: "" (tất cả) | npp | mt | dulich | showroom | khac — lọc totals / days / cum / customers; khối phân tách
 	kênh (days[].channels, channel_days, channel_totals) LUÔN đủ mọi kênh để so tỷ trọng.
 	So cùng kỳ: ngày 1..cmp_days của tháng này với ngày 1..cmp_days của tháng trước (cmp_days = số ngày đã qua,
-	không vượt số ngày của tháng trước). Tổng tháng cộng mọi ngày có hoá đơn (kể cả hoá đơn ghi ngày sau hôm nay);
-	best_day và cum.cur chỉ xét ngày đã qua.
+	không vượt số ngày của tháng trước). Hoá đơn ghi ngày sau hôm nay chưa tính vào số nào, như các màn doanh số khác.
 
 	{meta, totals, days: [mọi ngày của tháng], channel_days, channel_totals, cum: {cur, prev},
 	 customers: [một dòng / (ngày, khách)]}
@@ -296,7 +295,7 @@ def get_daily_report(year=None, month=None, channel=None, refresh=0):
 			  AND si.posting_date BETWEEN %(start)s AND %(end)s
 			GROUP BY si.posting_date, si.customer_group, si.customer
 			""",
-			{"start": start, "end": end},
+			{"start": start, "end": min(end, today)},
 			as_dict=True,
 		)
 		day_nums = range(1, days_total + 1)
@@ -347,7 +346,7 @@ def get_daily_report(year=None, month=None, channel=None, refresh=0):
 			  AND si.posting_date BETWEEN %(start)s AND %(end)s
 			GROUP BY si.posting_date, si.customer_group
 			""",
-			{"start": prev_start, "end": prev_end},
+			{"start": prev_start, "end": min(prev_end, today)},
 			as_dict=True,
 		)
 		prev_days = prev_end.day
@@ -371,7 +370,7 @@ def get_daily_report(year=None, month=None, channel=None, refresh=0):
 				"future": d > days_passed,
 			})
 
-		sales = sum(d_sales.values())  # cả tháng, kể cả hoá đơn ghi ngày sau hôm nay
+		sales = sum(d_sales.values())
 		returns = sum(d_ret.values())
 		cmp_days = min(days_passed, prev_days)  # so cùng số ngày, không vượt độ dài tháng trước
 		prev_sales_aligned = sum(p_sales[:cmp_days])
