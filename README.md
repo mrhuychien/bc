@@ -257,6 +257,20 @@ nhận từ client; cache dùng chung theo ngày.
 - **Phải trả & quỹ**: GL TK loại Payable (tuổi nợ theo hạn Purchase Invoice, lịch trả 14 ngày); số dư TK
   Cash/Bank (`cash_bank_account_filter`), số tài khoản ngân hàng trong tên TK được che (`•••1234`, kể cả số
   viết theo nhóm "1903 5678 9012").
+- **Từng khách** (ở Phải thu, dưới bảng tuổi nợ): mọi khách đang nợ, chia theo kênh, lọc Đang nợ / Quá hạn / Trả trước /
+  Vượt hạn mức, tìm theo tên (không cần dấu), mã, chuỗi. Bấm vào một khách → `#/cong-no?khach=<mã>`: còn phải thu, quá hạn,
+  hạn mức, tuổi nợ, từng hoá đơn còn nợ, sổ chi tiết công nợ theo kỳ.
+- **Từng nhà cung cấp** (ở Phải trả & quỹ, trang `#/phai-tra?ncc=<mã>`): như trên, theo từng chứng từ chưa tất toán (hoá đơn
+  mua, trả trước, bút toán).
+- Số của từng người tính bằng chính các hàm làm nên số tổng nên cộng lại đúng số tổng. Khách MT theo bảng kê của chuỗi, trang
+  của khách ghi thêm số dư sổ cái và phần chênh. "Vượt hạn mức" so số dư sổ cái với hạn mức, như cảnh báo của Kế toán.
+- **Sổ chi tiết** luôn là sổ cái. Hoá đơn ghi đủ hai bên (hoá đơn trả tiền ngay vừa tăng vừa giảm), chứng từ khác chỉ lấy phần
+  chênh, chênh 0 thì bỏ — như "Show Net Values in Party Account" của ERPNext. Một kỳ liệt kê tối đa 1.000 chứng từ mới nhất,
+  số dư vẫn tính trên mọi chứng từ. Không trả diễn giải, số hoá đơn của bên bán, tên người lập.
+- API: `cn.get_receivables(detail=1)`, `cn.get_payables(detail=1)` thêm danh sách từng người (không có `detail` thì trả đúng như
+  trước, Trợ lý AI đọc bản đó); `cn_ct.get_customer`, `get_customer_ledger`, `get_supplier`, `get_supplier_ledger`.
+- **Khác tab Công nợ của app kd**: kd cộng mọi công ty, tính MT theo sổ cái, và coi phần nợ không gắn được hoá đơn là quá hạn;
+  ở đây một công ty, MT theo bảng kê, phần đó để riêng ở "Chưa rõ hạn". Cùng một khách mà hai app ra hai số là do vậy.
 
 ## ATTP (`#/attp`)
 
@@ -1069,6 +1083,7 @@ grand_total), `_KEYWORDS` (map kênh), `PLAN_COLUMNS` (cột kế hoạch trên 
 ```
 bc/api/        _common.py (guard, settings, fy_range, tet_season, cache, kênh),
                common.py, kd.py, tet.py, sx.py, sx_hop.py (Báo cáo sản xuất — Ghi hộp), live.py, cn.py (công nợ),
+               cn_ct.py (công nợ của một khách, một nhà cung cấp),
                attp.py, vc.py (vận chuyển), ns.py (nhân sự), kho.py (nền nhóm Kho) + kho_ton.py, kho_han.py, kho_kk.py, kho_nhap.py,
                sections.py (ẩn / hiện mảng), hidden.py, share.py, _provinces.py,
                ls.py (Lịch sử bán hàng), ls_nap.py (nạp số cũ), _ls.py (lõi đọc số cũ), _ls_doc.py (đọc file cũ),

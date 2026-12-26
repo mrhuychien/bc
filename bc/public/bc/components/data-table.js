@@ -29,7 +29,7 @@ export function dataTable(opts) {
     const id = 'dt' + (++seq);
     if (REG.size > 100) REG.delete(oldestGone() ?? REG.keys().next().value);
     REG.set(id, {
-        columns: opts.columns, goc: rows.slice(), rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
+        columns: opts.columns, goc: opts.onChange ? rows.slice() : null, rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
         sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
         totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null,
         scrollButtons: opts.scrollButtons !== false, onChange: opts.onChange || null,
@@ -60,8 +60,9 @@ function applySort(st) {
     const col = st.columns.find((c) => c.key === st.sortKey);
     if (!col) return;
     const dir = st.sortDir === 'asc' ? 1 : -1;
-    // Từ thứ tự gốc, không từ thứ tự đang hiện: các dòng bằng nhau luôn đứng như nhau, dù trước đó đã sắp theo cột nào.
-    st.rows = st.goc.slice().sort((a, b) => {
+    // Các dòng bằng nhau giữ thứ tự đang hiện, tức theo cột vừa sắp trước đó. Màn nghe onChange thì dựng lại bảng từ {page, sortKey, sortDir}:
+    // sắp từ thứ tự gốc để bảng dựng lại giống hệt bảng người xem vừa rời.
+    st.rows = (st.goc || st.rows).slice().sort((a, b) => {
         const x = sortVal(col, a), y = sortVal(col, b);
         if (col.trongCuoi && (x === -Infinity) !== (y === -Infinity)) return x === -Infinity ? 1 : -1;
         if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y), 'vi') * dir;
