@@ -8,6 +8,7 @@ BC_TEST_DB=bc_test_cn_ui python3 -B seed_ui_cn.py [khong_mt]
   KH-N07 đã ngừng; KH-N08 đặt hạn mức chưa vượt; KH-N09 hoá đơn không ghi hạn; KH-N10 nợ đúng đến hôm nay, hôm qua, ngày mai;
   KH-N11 nợ hàng tỷ, lẻ đến từng đồng.
 - MT: ST-1, ST-2 của Chuỗi thử A theo bảng kê (đã trả, trả hàng); ST-3 của Chuỗi thử B chưa khai hạn; ST-4 đã trả hết theo bảng kê (sổ cái còn nợ);
+  hạn mức của ST-1 và ST-4 chỉ vượt theo sổ cái;
   ST-5 thuộc nhóm con của MT nên theo sổ cái.
 - Du lịch 3 khách (một khách mã có dấu cách, &, %, +, #, /, '; một khách tên có HTML), Showroom 1, Khác 1.
 - Trả trước: ba khách (một đã ngừng, một khoản dưới 1 đồng không được hiện). Khách không nợ: KH-0.
@@ -140,7 +141,7 @@ def seed(mt=True):
 	# ── MT ──
 	for ma, t, nhom, chuoi, han in [("ST-1", "Siêu thị thử 01", "MT", "Chuỗi thử A", 30), ("ST-2", "Siêu thị thử 02", "MT", "Chuỗi thử A", 30),
 			("ST-3", "Siêu thị thử 03", "MT", "Chuỗi thử B", 0), ("ST-4", "Siêu thị thử 04", "MT", "Chuỗi thử A", 30), ("ST-5", "Siêu thị thử 05", "MT con", None, 0)]:
-		khach(ma, t, nhom, chuoi, han)
+		khach(ma, t, nhom, chuoi, han, han_muc={"ST-1": 205, "ST-4": 5}.get(ma, 0))
 	for k in range(12):
 		ban(f"HD-S1-{k:02d}", "ST-1", "MT", ngay(9 * k + 2), 15 + k * 1.1)
 	ban("HD-S1-TRA", "ST-1", "MT", ngay(20), -3, tra=1, goc="HD-S1-03")

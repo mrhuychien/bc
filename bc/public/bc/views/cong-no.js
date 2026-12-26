@@ -20,6 +20,8 @@ function money(v) { return `<span title="${fmtMoneyFull(v)}">${fmtMoney(v)}</spa
 
 function kpisHtml(d) {
     const k = d.kpis, dso = k.dso || {};
+    // Hạn mức so với sổ cái: siêu thị đã hết nợ theo bảng kê vẫn được đếm, mà không có tên trong danh sách bên dưới.
+    const hetNo = d.customers ? k.over_limit - d.customers.filter((r) => r.over_limit).length : 0;
     return `<div class="bc-grid bc-grid-4">
         ${statCard({ label: 'Phải thu', icon: '💳', value: money(k.receivable),
             rows: [['Khách trả trước', money(k.advances)], ['Còn phải thu ròng', money(k.net)]] })}
@@ -31,7 +33,7 @@ function kpisHtml(d) {
             rows: [['Nợ trên sổ cái', money(dso.debt)], ['Doanh thu gồm VAT', money(dso.revenue)]] })}
         ${statCard({ label: 'Cần lưu ý', icon: '⚠️',
             value: `${fmtNum(k.over_limit)} <span class="bc-text-sm">khách vượt hạn mức</span>`,
-            rows: [['Tiền trả chưa gắn HĐ', money(k.unallocated)]] })}
+            rows: [...(hetNo > 0 ? [['Gồm siêu thị hết nợ theo bảng kê', fmtNum(hetNo)]] : []), ['Tiền trả chưa gắn HĐ', money(k.unallocated)]] })}
     </div>`;
 }
 
@@ -149,7 +151,7 @@ export async function render({ container, query, isCurrent }) {
         fill('cn-kpis', kpisHtml(d));
         fill('cn-aging', agingTable(d));
         fill('cn-top', topHtml(d));
-        fill('cn-top-sub', d.mt ? ', chưa kể siêu thị (MT)' : '');
+        fill('cn-top-sub', d.mt ? ', chưa kể siêu thị tính theo bảng kê' : '');
         fill('cn-mt', mtHtml(d));
         fill('cn-basis', `ⓘ Ngoài MT: số dư sổ cái từng khách (như danh sách công nợ của Kế toán). Tiền khách trả được trừ
             vào hoá đơn cũ nhất trước; hạn = hạn trên hoá đơn, trống thì ngày hoá đơn + ${fmtNum(d.meta.due_days)} ngày. Phần nợ không

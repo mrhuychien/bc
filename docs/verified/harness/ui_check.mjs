@@ -41,6 +41,23 @@ const SCEN = {
             && card.includes(`không tính ${fmt(api.nhap_lai)} hộp nhập lại`) && card.includes('sau kiểm kê 12/10/2026'), card.slice(0, 400));
         const note = await page.textContent('#sx-nhaplai').catch(() => '');
         check('SX Tết: ghi chú chung liệt kê mã có phần nhập lại không tính', note.includes('DTL') && note.includes('nhập lại'), note);
+        // Bảng nhiều trang trong hộp thoại (bấm một ngày trên lịch): sang trang thì trang phía sau đứng yên.
+        const ngay = '**/api/method/bc.api.sx.get_daily_detail';
+        await page.route(ngay, (r) => r.fulfill({ json: { message: { rows: Array.from({ length: 23 }, (_, i) => ({ item_code: `MA-${i + 1}`,
+            item_name: `Hàng thử ${i + 1}`, boxes: 1000 - i, cartons: 100 - i, amount: 1e6, voucher: `PNK-${i + 1}` })), meta: {} } } }));
+        await page.evaluate(() => { document.querySelector('#sx-cal').scrollIntoView(); window.scrollBy(0, -120);
+            document.querySelector('#sx-cal [data-cal-date]').click(); });
+        await page.waitForSelector('#bc-modal-mount .bc-pager');
+        const truoc = await page.evaluate(() => window.scrollY), thay = [];
+        for (let i = 0; i < 2; i++) {
+            await page.click('#bc-modal-mount .bc-pager-btn[data-dir="1"]');
+            thay.push(await page.evaluate(() => [window.scrollY, document.querySelector('#bc-modal-mount .bc-pager-info').textContent.split(' · ')[0],
+                document.querySelector('#bc-modal-mount tbody td').textContent]));
+        }
+        check(`SX Tết: bảng ba trang trong hộp thoại, "Sau ›" hai lần: đúng trang, trang phía sau vẫn ở ${truoc}px`,
+            truoc > 0 && JSON.stringify(thay) === JSON.stringify([[truoc, 'Trang 2/3', 'MA-11'], [truoc, 'Trang 3/3', 'MA-21']]), JSON.stringify(thay));
+        await page.click('.bc-modal-close');
+        await page.unroute(ngay);
     },
     '/thoi-gian-thuc': async (page) => {
         await page.waitForSelector('#lv-kpis .bc-lv-kpis', { timeout: 15000 });

@@ -785,6 +785,25 @@ them('Bảng khách', async (d, tag, errors) => {
     await page.click('#ls-table th[data-key="delta"]');
     const de = (r) => soVoi(r.net[3], r.net[2]) ?? -Infinity;
     same(`${tag} bấm tiêu đề Δ % → xếp theo tăng trưởng`, (await theo()).map((x) => de(w.list.find((r) => ten(r) === x))), w.list.map(de).sort((a, b) => b - a));
+    // Kéo chuột bôi đen một con số để chép: thả chuột không mở hộp, nhưng bấm hay Enter ở tên khách của chính dòng đó thì vẫn mở
+    const hop = () => page.isVisible('#bc-modal-mount .bc-modal-title');
+    const [x1, x2, y] = await page.evaluate(() => { const r = document.createRange();
+        r.selectNodeContents([...document.querySelector('#ls-table tbody tr').cells].slice(1).find((c) => /\d/.test(c.textContent)));
+        const o = r.getBoundingClientRect();
+        return [o.left - 1, o.right + 1, o.top + o.height / 2]; });
+    await page.mouse.move(x1, y);
+    await page.mouse.down();
+    await page.mouse.move(x2, y, { steps: 5 });
+    await page.mouse.up();
+    const thay = [/\d/.test(await page.evaluate(() => getSelection().toString())), await hop()];
+    await page.click('#ls-table .ls-name');
+    thay.push(await hop());
+    await page.keyboard.press('Escape');
+    await page.focus('#ls-table .ls-name');
+    await page.keyboard.press('Enter');
+    thay.push(await hop());
+    await page.keyboard.press('Escape');
+    same(`${tag} bôi đen một số: thả chuột không mở hộp; bấm tên khách, Enter ở tên khách thì mở`, thay, [true, false, true, true]);
     return page;
 });
 

@@ -117,7 +117,7 @@ function redraw(id, keepScroll = true) {
 
 const baoDoi = (st) => st.onChange?.({ page: st.page, sortKey: st.sortKey, sortDir: st.sortDir });
 
-/** Vừa kéo chuột bôi đen chữ trong dòng này (để chép một con số): không phải bấm mở dòng. */
+/** Vừa kéo chuột bôi đen chữ trong dòng này (để chép một con số): không phải bấm mở dòng. Bấm hay Enter ở nút trong dòng thì vẫn là mở. */
 function dangBoiDen(tr) {
     const s = window.getSelection();
     return !!s && !s.isCollapsed && tr.contains(s.anchorNode);
@@ -142,12 +142,17 @@ document.addEventListener('click', (e) => {
         const st = REG.get(pg.dataset.dtPage);
         if (!st) return;
         const pages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
-        const nut = () => document.querySelector(`[data-dt="${pg.dataset.dtPage}"] .bc-pager`), truoc = nut().getBoundingClientRect().top;
+        const truoc = pg.parentElement.getBoundingClientRect().top;
         st.page = Math.min(Math.max(0, st.page + Number(pg.dataset.dir)), pages - 1);
         redraw(pg.dataset.dtPage, false);
+        const nut = document.querySelector(`[data-dt="${pg.dataset.dtPage}"] .bc-pager`);
         // Bảng dài ra hay ngắn lại thì hai nút vẫn nằm dưới ngón tay (bấm liền lần nữa không trúng một dòng), và bàn phím bấm tiếp được.
-        window.scrollBy(0, nut().getBoundingClientRect().top - truoc);
-        (nut().querySelector(`[data-dir="${pg.dataset.dir}"]:enabled`) || nut().querySelector(':enabled')).focus({ preventScroll: true });
+        // Bảng trong hộp thoại: cuộn hộp, trang phía sau đứng yên. Màn tự lật trang bằng click() (Theo ngày: bấm một ngày trên lịch): chỉ đổi
+        // trang, người xem không đứng ở nút này.
+        if (nut && e.isTrusted) {
+            (nut.closest('.bc-modal-content') || window).scrollBy(0, nut.getBoundingClientRect().top - truoc);
+            (nut.querySelector(`[data-dir="${pg.dataset.dir}"]:enabled`) || nut.querySelector(':enabled')).focus({ preventScroll: true });
+        }
         baoDoi(st);
         return;
     }
@@ -158,7 +163,7 @@ document.addEventListener('click', (e) => {
         return;
     }
     const tr = e.target.closest('[data-dt-row]');
-    if (tr && !e.target.closest('a') && !dangBoiDen(tr)) {
+    if (tr && !e.target.closest('a') && (e.target.closest('button') || !dangBoiDen(tr))) {
         const st = REG.get(tr.dataset.dtRow);
         if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)], e);
     }

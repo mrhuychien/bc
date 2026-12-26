@@ -639,8 +639,15 @@ async function scenario(page, base, mobile, role) {
     check(`${tag} lịch: … "× Xem cả tháng" → không ô nào còn tô`, !(await onCal(page)).length && (await hashOf(page)) === '#/ngay?m=2026-10&k=npp', J(await onCal(page)));
     await page.selectOption('#ng-kenh', '');
     await waitMonth(page, '2026-10');
-    await page.click('#ng-cal [data-cal-date="2026-10-03"]');
+    // Bảng tự lật trang (trang 3 ngắn hơn trang 1): lịch vẫn nằm nguyên dưới ngón tay, con trỏ bàn phím vẫn ở ô ngày vừa bấm
+    const yen = await page.evaluate(() => { const o = document.querySelector('#ng-cal [data-cal-date="2026-10-03"]');
+        o.scrollIntoView({ block: 'center' });
+        o.focus({ preventScroll: true });
+        const y = window.scrollY, top = o.getBoundingClientRect().top;
+        o.click();
+        return [Math.round(window.scrollY - y), Math.round(o.getBoundingClientRect().top - top), document.activeElement === o]; });
     await ordersIdle(page);
+    check(`${tag} lịch: bấm ô 03/10 mà bảng ngày phải lật trang: trang không giật, con trỏ vẫn ở ô vừa bấm`, J(yen) === J([0, 0, true]), J(yen));
     check(`${tag} lịch: bấm ô 03/10 khi bảng ngày đang ở trang 1 → bảng ngày lật tới trang 3/3 có 03/10 đang bật`, (await pager(page, '#ng-days-table')) === 'Trang 3/3 · 27 dòng'
         && J(await onDays(page)) === J(['2026-10-03:true']) && J(await onCal(page)) === J(['2026-10-03:true']), `${await pager(page, '#ng-days-table')} ${J(await onDays(page))}`);
     await page.click('#ng-cust [data-ng-clear]');

@@ -19,7 +19,7 @@ const CHUA_CAP_NHAT = 'Máy chủ chưa cập nhật xong phần này. Thử l�
 const KENH = { npp: 'NPP', mt: 'MT', dulich: 'Du lịch', showroom: 'Showroom', khac: 'Khác' };
 const GACH = '<span class="bc-muted">–</span>';
 
-const tron = (v) => Math.round(Number(v) || 0) || 0;   // || 0: -0,3 đồng không thành "-0"
+const tron = (v) => Math.sign(v) * Math.round(Math.abs(v)) || 0;   // -501,5 và 501,5 tròn như nhau; || 0: -0,3 đồng không thành "-0"
 const du = (v) => fmtNum(tron(v));
 const dong = (v) => fmtMoneyFull(tron(v));
 const gon = (v) => `<span title="${dong(v)}">${fmtMoney(tron(v))}</span>`;
@@ -57,7 +57,7 @@ function choXem(goc) {
     const cu = history.state?.bcCn || {};
     const cho = { ...cu };
     let hash = location.hash, daCuon = null, theoDoi = false;
-    /** Lùi, tiến giữa hai mục lịch sử cùng một đường dẫn, hay bấm lại đúng mục menu đang mở: không có hashchange nên phải tự vẽ lại. */
+    /** Lùi, tiến giữa hai mục lịch sử cùng một đường dẫn: không có hashchange nên phải tự vẽ lại. */
     const ngheLui = () => {
         if (!goc.isConnected) window.removeEventListener('popstate', ngheLui);
         else if (location.hash === hash && JSON.stringify(history.state?.bcCn || {}) !== JSON.stringify(cho)) reload();
@@ -345,10 +345,11 @@ function oHan(n) {
 /**
  * Bảng hoá đơn / chứng từ còn lại. Màn hẹp chỉ có ba cột, thấy đủ mà không phải cuộn ngang: ngày nằm dưới số chứng từ, hạn dưới số ngày quá hạn, tổng
  * (cùng đã trả, trả hàng) dưới số còn lại. them: [khoá, nhãn] các cột tiền nữa; tong: { so: chữ đầu dòng cộng, con, tong, …them } — số.
+ * khong: có khoản không phải hoá đơn, số còn lại không so được với tổng hoá đơn.
  */
 function bangChungTu(rows, { ten, nhanTen, nhanCon, nhanTong, them = [], tong, cho }) {
     const nho = hep(), st = cho.cu.hd || {}, chuaKhai = '<span class="bc-cn-mo">chưa khai hạn</span>';
-    const tienPhu = (r) => [...(co(r.con - r.tong) ? [['tong', 'tổng']] : []), ...them].filter(([k]) => co(r[k] || 0))
+    const tienPhu = (r) => [...(!r.khong && co(r.con - r.tong) ? [['tong', 'tổng']] : []), ...them].filter(([k]) => co(r[k] || 0))
         .map(([k, nhanCot]) => phu(`${nhanCot.toLowerCase()} ${du(r[k])}`)).join('');
     const con = (r) => `<b>${du(r.con)}</b>${nho ? tienPhu(r) : ''}`;
     const tien = ([key, label]) => ({ key, label, trongCuoi: true, render: (r) => (co(r[key] || 0) ? du(r[key]) : GACH) });
@@ -383,7 +384,7 @@ function thanKhach(d, cho) {
     if (theoKe) {
         const lech = d.gl_balance - d.receivable;
         ghi.push(`Nợ của khách này tính theo bảng kê thanh toán của chuỗi, như màn Công nợ MT của Kế toán. Số dư trên sổ cái:
-            <b>${dong(d.gl_balance)}</b>${co(lech) ? ` (${lech > 0 ? 'cao' : 'thấp'} hơn ${dong(Math.abs(lech))})` : ''}. Sổ chi tiết ở cuối trang là sổ cái.`);
+            <b>${dong(d.gl_balance)}</b>${co(lech) ? ` (${lech > 0 ? 'cao' : 'thấp'} hơn ${dong(Math.abs(lech))})` : ''}. Sổ chi tiết ở cuối trang${han ? ' và hạn mức tính theo' : ' là'} sổ cái.`);
     }
     if (quaHan(d.unallocated)) {
         ghi.push(`Tiền khách đã trả mà chưa gắn vào hoá đơn nào: <b>${dong(d.unallocated)}</b>${theoKe ? ''
@@ -395,7 +396,7 @@ function thanKhach(d, cho) {
     const bang = rows.length ? bangChungTu(rows, {
         cho, nhanTen: 'Hoá đơn', nhanTong: 'Tổng hoá đơn', nhanCon: 'Còn nợ', them: theoKe ? [['tra', 'Đã trả'], ['lai', 'Trả hàng']] : [],
         ten: (r, nho) => (r.khong ? 'Nợ không gắn được hoá đơn' : escapeHtml(r.so) + phu(nho && fmtDate(r.ngay))),
-        tong: { so: khong ? 'Cộng' : `Cộng ${fmtNum(d.bills.length)} hoá đơn`, tong: cong(d.bills, (b) => b.total), con: d.receivable,
+        tong: { so: khong ? 'Cộng' : `Cộng ${fmtNum(d.bills.length)} hoá đơn`, khong, tong: cong(d.bills, (b) => b.total), con: d.receivable,
             ...(theoKe ? { tra: cong(d.bills, (b) => b.paid), lai: cong(d.bills, (b) => b.returned) } : {}) },
     }) : '';
     return {

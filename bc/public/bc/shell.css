@@ -1284,7 +1284,8 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .bc-cn-bang .bc-table td:first-child { min-width: 7.6rem; }
     .bc-cn-hd .bc-table td:first-child { min-width: 5rem; }
     .bc-cn-hd .bc-table th, .bc-cn-hd .bc-table td { padding-left: .35rem; padding-right: .35rem; }
-    .bc-cn-hd .bc-cn-phu { font-size: .7rem; letter-spacing: -.01em; }
+    .bc-cn-hd .bc-cn-phu { font-size: .7rem; letter-spacing: -.01em; overflow-wrap: normal; }   /* chỉ số chứng từ được ngắt giữa chừng, ngày thì không */
+    .bc-cn-hd .bc-table td { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* máy để chữ lớn: phóng nữa là khuất cột Quá hạn */
     #cn-toi, #pt-toi { min-height: 40px; }
     .bc-cn-ky .bc-tabs { width: 100%; }
     .bc-cn-ky .bc-tab { flex: 1 1 auto; padding: 7px 4px; }
