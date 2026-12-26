@@ -11,8 +11,9 @@ BC_TEST_DB=bc_test_cn_ui python3 -B seed_ui_cn.py [khong_mt]
   ST-5 thuộc nhóm con của MT nên theo sổ cái.
 - Du lịch 3 khách (một khách mã có dấu cách, &, %, +, #, /, '; một khách tên có HTML), Showroom 1, Khác 1.
 - Trả trước: ba khách (một đã ngừng, một khoản dưới 1 đồng không được hiện). Khách không nợ: KH-0.
-- Nhà cung cấp: 12 nơi đang nợ (2 trang), NCC-01 có tiền trả trước và hàng trả lại chưa trừ (ô tuổi nợ âm), NCC-02 mình chỉ trả trước, NCC-03 bản ghi
-  đã xoá, NCC-04 đã ngừng, NCC-05 tên rất dài, NCC-06 nợ bằng bút toán, NCC-0 không còn nợ.
+- Nhà cung cấp: 12 nơi đang nợ (hơn một trang), NCC-01 có tiền trả trước và hàng trả lại chưa trừ (ô tuổi nợ âm), NCC-02 mình chỉ trả trước, NCC-03 bản ghi
+  đã xoá, NCC-04 đã ngừng, NCC-05 tên rất dài, NCC-06 nợ bằng bút toán, NCC-13 chi trước rồi mới đối trừ vào hoá đơn (chỉ còn HM-13-2),
+  NCC-14 trả trước theo đơn mua hàng và nhận lại tiền thừa, NCC-0 không còn nợ.
 khong_mt: bỏ bảng kê chuỗi, siêu thị tính theo sổ cái.
 """
 import sys
@@ -33,11 +34,18 @@ def ngay(lui: int) -> str:
 	return str(HOM_NAY - timedelta(days=lui))
 
 
-def gl(posting, account, party_type=None, party=None, debit=0, credit=0, loai="Journal Entry", so=None, tro=None, tro_loai=None, mo="No", huy=0):
+def gl(posting, account, party_type=None, party=None, debit=0, credit=0, loai="Journal Entry", so=None, tro=None, tro_loai=None, mo="No", huy=0, gan=None):
+	"""Một dòng sổ cái, kèm dòng Payment Ledger Entry như ERPNext ghi. gan: hoá đơn được đối trừ SAU khi ghi sổ (chỉ bảng sau trỏ sang)."""
 	_n["i"] += 1
+	so = so or f"JV-{_n['i']:05d}"
 	insert("GL Entry", posting_date=posting, account=account, party_type=party_type, party=party, debit=debit * M, credit=credit * M, voucher_type=loai,
-		voucher_no=so or f"JV-{_n['i']:05d}", against_voucher=tro, against_voucher_type=tro_loai, is_opening=mo, is_cancelled=huy, company=C,
+		voucher_no=so, against_voucher=tro, against_voucher_type=tro_loai, is_opening=mo, is_cancelled=huy, company=C,
 		creation=f"{posting} 08:{_n['i'] // 60 % 60:02d}:{_n['i'] % 60:02d}")
+	if party:
+		cua_khach = party_type == "Customer"
+		insert("Payment Ledger Entry", posting_date=posting, account=account, account_type="Receivable" if cua_khach else "Payable", party_type=party_type,
+			party=party, voucher_type=loai, voucher_no=so, against_voucher_type="Purchase Invoice" if gan else tro_loai or loai, delinked=huy,
+			against_voucher_no=gan or tro or so, amount=(debit - credit) * M * (1 if cua_khach else -1), company=C)
 
 
 def ban(so, khach, nhom, posting, tien, han=None, tra=0, goc=None, thu_ngay=0):
@@ -62,12 +70,13 @@ def mua(so, ncc, posting, tien, han=None, tra=0):
 	gl(posting, "331 - HGC", "Supplier", ncc, credit=max(tien, 0), debit=max(-tien, 0), loai="Purchase Invoice", so=so, tro=so, tro_loai="Purchase Invoice")
 
 
-def chi(so, ncc, posting, tien, tro=None):
-	"""Phiếu chi: trừ vào hoá đơn `tro`, không có thì là tiền trả trước."""
-	gl(posting, "331 - HGC", "Supplier", ncc, debit=max(tien, 0), credit=max(-tien, 0), loai="Payment Entry", so=so, tro=tro or so,
-		tro_loai="Purchase Invoice" if tro else "Payment Entry")
-	if tro:
-		frappe.db.sql("UPDATE `tabPurchase Invoice` SET outstanding_amount = outstanding_amount - %s WHERE name = %s", (tien * M, tro))
+def chi(so, ncc, posting, tien, tro=None, sau=None, don=None):
+	"""Phiếu chi (tien âm: họ trả lại tiền): trừ vào hoá đơn `tro` ngay, vào hoá đơn `sau` khi đối trừ về sau, theo đơn mua hàng `don`; không có
+	cả ba thì là tiền trả trước."""
+	gl(posting, "331 - HGC", "Supplier", ncc, debit=max(tien, 0), credit=max(-tien, 0), loai="Payment Entry", so=so, tro=tro or don or so,
+		tro_loai="Purchase Invoice" if tro else "Purchase Order" if don else "Payment Entry", gan=sau)
+	if tro or sau:
+		frappe.db.sql("UPDATE `tabPurchase Invoice` SET outstanding_amount = outstanding_amount - %s WHERE name = %s", (tien * M, tro or sau))
 
 
 def khach(ma, ten, nhom, chuoi=None, han=0, ngung=0, han_muc=0):
@@ -186,6 +195,14 @@ def seed(mt=True):
 	mua("HM-01-3", "NCC-01", ngay(2), 77)
 	chi("PC-02-TRUOC", "NCC-02", ngay(22), 34)
 	gl(ngay(65), "331 - HGC", "Supplier", "NCC-06", credit=19, so="JV-NCC6")
+	for ma in ("NCC-13", "NCC-14"):
+		insert("Supplier", name=ma, supplier_name=f"Nhà cung cấp thử {ma[-2:]}")
+	mua("HM-13-1", "NCC-13", ngay(40), 60, han=ngay(10))
+	chi("PC-13-TRUOC", "NCC-13", ngay(75), 60, sau="HM-13-1")
+	mua("HM-13-2", "NCC-13", ngay(37), 25, han=ngay(7))
+	chi("PC-14-DON", "NCC-14", ngay(12), 15, don="DM-14")
+	mua("HM-14", "NCC-14", ngay(9), 32, han=ngay(-21))
+	chi("PT-14-HOAN", "NCC-14", ngay(3), -8)
 	mua("HM-0", "NCC-0", ngay(66), 10, han=ngay(36))
 	chi("PC-0", "NCC-0", ngay(30), 10, tro="HM-0")
 	for hoa_don, nguoi in (("Sales Invoice", "customer"), ("Purchase Invoice", "supplier")):   # tên trên hoá đơn là tên của khách, của nhà cung cấp

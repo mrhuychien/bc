@@ -55,16 +55,23 @@ function choXem(goc) {
         try { history.replaceState({ ...history.state, bcCn: cho }, '', url || hash); } catch { /* Safari: quá 100 lần trong 30 giây */ }
         hash = location.hash;
     };
-    const luuCuon = debounce(() => luu({ y: Math.round(window.scrollY) }), 200);
+    /** Cất chỗ đang cuộn tới; chưa cuộn đi đâu thì thôi, khỏi ghi lại lịch sử trình duyệt ở mỗi cái bấm. */
+    const luuCho = () => { const y = Math.round(window.scrollY); if (y !== (cho.y || 0)) luu({ y }); };
+    const luuCuon = debounce(luuCho, 200);
     const nghe = () => { if (goc.isConnected) luuCuon(); else window.removeEventListener('scroll', nghe); };
+    /** Bấm gì (Làm mới, một mục menu) ngay khi vừa cuộn: cất chỗ luôn, không đợi. */
+    const ngheBam = () => { if (goc.isConnected) luuCho(); else document.removeEventListener('click', ngheBam, true); };
     /** Gọi khi đã vẽ xong: cuộn về chỗ cũ. Gọi lại khi trang dài thêm (sổ tải xong): người xem chưa tự cuộn thì cuộn nốt. */
     const veCho = () => {
         if (cu.y && (daCuon === null || Math.abs(window.scrollY - daCuon) < 2)) { window.scrollTo(0, cu.y); daCuon = window.scrollY; }
-        if (!theoDoi) { theoDoi = true; window.addEventListener('scroll', nghe, { passive: true }); }
+        if (theoDoi) return;
+        theoDoi = true;
+        window.addEventListener('scroll', nghe, { passive: true });
+        document.addEventListener('click', ngheBam, true);
     };
-    /** Sang trang của một người. Đánh dấu mục lịch sử mới để nút "←" ở đó quay về đúng danh sách này. */
-    const mo = (href) => {
-        luu({ y: Math.round(window.scrollY) });
+    /** Sang trang của một người (them: thứ cần nhớ thêm). Đánh dấu mục lịch sử mới để nút "←" ở đó quay về đúng danh sách này. */
+    const mo = (href, them) => {
+        luu({ y: Math.round(window.scrollY), ...them });
         location.hash = href;
         try { history.replaceState({ bcCnVe: true }, ''); } catch { /* như trên */ }
     };
@@ -88,7 +95,17 @@ function danhSach(el, m, query) {
         loc: m.loc.find((l) => l.key === query.loc) || macDinh,
         q: cho.cu.q || '', bang: { ...cho.cu.bang },
     };
-    const mo = (ma) => cho.mo(lien(m, ma));
+    const mo = (ma) => cho.mo(lien(m, ma), { vua: ma });
+    /** Quay lại từ trang của một người: con trỏ bàn phím đứng lại ở tên người đó, nếu đang thấy trên màn. */
+    const veCho = () => {
+        cho.veCho();
+        if (!cho.cu.vua) return;
+        [...document.querySelectorAll('a[data-cn-ma]')].find((a) => {
+            const o = a.getBoundingClientRect();
+            return a.dataset.cnMa === cho.cu.vua && o.bottom > 0 && o.top < window.innerHeight;
+        })?.focus({ preventScroll: true });
+        cho.luu({ vua: undefined });
+    };
     const cua = (loc, kenh) => (kenh ? loc.rows.filter((r) => r.channel === kenh) : loc.rows);
     const chuTim = new Map();
     const khop = (r, q) => {
@@ -148,7 +165,7 @@ function danhSach(el, m, query) {
     oTim.addEventListener('input', tim);
     batLien(el, mo);
     ve();
-    return { mo, veCho: cho.veCho };
+    return { mo, veCho };
 }
 
 /** Bấm vào tên: mở trong tab này và nhớ chỗ đang xem. Ctrl, nút giữa… thì để trình duyệt mở tab mới. */
@@ -200,7 +217,7 @@ export function dsKhach(el, d, query) {
 
     const cotNo = (rows) => {
         const cot = [
-            { key: 'customer', label: 'Khách hàng', align: 'left', render: (r) => lienTen(KHACH, r.customer_id, r.customer)
+            { key: 'customer', label: 'Khách hàng', align: 'left', chieuDau: 'asc', render: (r) => lienTen(KHACH, r.customer_id, r.customer)
                 + phu(maTrung(r), escapeHtml(r.chain), daNgung(r), r.over_limit && nhan('vượt hạn mức', 'danger'),
                     d.mt && r.channel === 'mt' && r.basis === 'gl' && nhan('theo sổ cái', 'muted')) },
             { key: 'receivable', label: 'Phải thu', render: (r) => gon(r.receivable) },
@@ -227,7 +244,7 @@ export function dsKhach(el, d, query) {
         no('qua-han', 'Quá hạn', 'Không có khách quá hạn', (r) => quaHan(r.overdue)),
         { key: 'tra-truoc', label: 'Trả trước', trong: 'Không có khách trả trước', rows: d.advances, sap: 'amount', bang: ':tt',
             cot: () => [
-                { key: 'customer', label: 'Khách hàng', align: 'left',
+                { key: 'customer', label: 'Khách hàng', align: 'left', chieuDau: 'asc',
                     render: (r) => lienTen(KHACH, r.customer_id, r.customer) + phu(maTrung(r), daNgung(r)) },
                 { key: 'amount', label: 'Khách trả trước', render: (r) => gon(r.amount) },
             ],
@@ -270,7 +287,7 @@ export function dsNcc(el, d, query, moPhaiThu) {
     const loc = (key, label, trong, chon) => ({
         key, label, trong, rows: d.suppliers.filter(chon), sap: 'outstanding',
         cot: () => [
-            { key: 'supplier', label: 'Nhà cung cấp', align: 'left', render: (r) => lienTen(NCC, r.supplier_id, r.supplier)
+            { key: 'supplier', label: 'Nhà cung cấp', align: 'left', chieuDau: 'asc', render: (r) => lienTen(NCC, r.supplier_id, r.supplier)
                 + phu(maTrung(r), r.closed && nhan('đã ngừng', 'muted')) },
             { key: 'outstanding', label: 'Phải trả', render: (r) => gon(r.outstanding) },
             ...cotQuaHan, ...cotTuoi(d),
@@ -378,11 +395,13 @@ function thanNcc(d, cho) {
             rows: d.max_days > 0 ? [['Xa nhất', `${fmtNum(d.max_days)} ngày`]] : [] }),
         statCard({ label: 'Trả trước chưa trừ', icon: '💸', value: dong(tru), rows: quaHan(tru) ? [['Kể cả hàng trả lại', '']] : [] }),
     ];
-    const loai = (c) => (c.kind !== 'invoice' ? { advance: 'Trả trước', entry: 'Bút toán' }[c.kind] : c.total < 0 ? 'Trả hàng' : 'Hoá đơn mua');
-    // Khoản âm không có hạn phải trả: hai cột hạn, quá hạn để trống.
-    const rows = d.docs.map((c) => ({ so: c.voucher, loai: loai(c), ngay: c.date, han: c.due_date, khong: c.owed < 0,
-        qua: c.owed < 0 ? null : c.days, tong: c.total, con: c.owed }));
-    const khongHan = rows.some((r) => !r.han && !r.khong);
+    const loai = (c) => (c.kind !== 'invoice' ? { advance: 'Trả trước', refund: 'Nhận lại tiền' }[c.kind] || 'Bút toán' : c.total < 0 ? 'Trả hàng' : 'Hoá đơn mua');
+    // Khoản âm và tiền họ trả lại không phải khoản mình trả trễ: hai cột hạn, quá hạn để trống.
+    const rows = d.docs.map((c) => {
+        const khong = c.owed < 0 || c.kind === 'refund';
+        return { so: c.voucher, loai: loai(c), ngay: c.date, han: c.due_date, khong, qua: khong ? null : c.days, tong: c.total, con: c.owed };
+    });
+    const khongHan = rows.some((r) => !r.han && !r.khong), hoan = d.docs.some((c) => c.kind === 'refund');
     return {
         the, ghi: [], tuoi: rows.length > 0, tieuDe: 'Chứng từ chưa tất toán',
         bang: rows.length ? bangChungTu(rows, {
@@ -392,6 +411,7 @@ function thanNcc(d, cho) {
         }) : emptyState({ icon: '✅', title: 'Không còn chứng từ nào chưa tất toán' }),
         cach: [quaHan(tru) && `Số âm là tiền đã trả trước hoặc hàng trả lại chưa trừ vào hoá đơn nào. Khoản đó xếp vào ô tuổi nợ theo ngày chứng từ,
             nên một ô có thể âm và số quá hạn có thể đã trừ khoản đó.`,
+        hoan && 'Tiền nhà cung cấp trả lại xếp vào ô tuổi nợ theo ngày chứng từ.',
         khongHan && 'Chứng từ không ghi hạn thì đếm số ngày từ ngày chứng từ.'].filter(Boolean).join(' '),
     };
 }
@@ -549,14 +569,26 @@ function soChiTiet(el, m, ma, homNay, cho) {
         return tai();
     };
     bindTabs(el, 'ct-ky', (k) => doiKy({ key: k, from: tuNgay(k, homNay), to: '' }));
-    on(el, 'change', '[data-ngay]', () => {
-        if (oTu.validity.badInput || oDen.validity.badInput) return;   // mới xoá một phần ngày để gõ lại: ô chưa có giá trị, không phải bỏ trống
+    // Gõ bằng bàn phím thì mỗi phím đã ra một ngày khác (31/11: ngày 3 rồi ngày 31, năm 0002, 0020…): ngừng tay nửa giây mới xem. Chọn trên lịch: xem ngay.
+    let luc = 0, doi = 0;
+    const chut = () => { clearTimeout(doi); doi = setTimeout(xetNgay, 500); };
+    function xetNgay() {
+        clearTimeout(doi);
+        doi = 0;
+        if (!el.isConnected) return;
         const from = oTu.value, to = oDen.value;
-        const loi = [from, to].some((v) => v && v < '1900') ? 'Năm chưa đủ bốn chữ số.'   // đang gõ dở: trình duyệt báo năm 0002, 0020…
+        // badInput: ngày mới gõ một phần, hay không có thật (31/11). Ô khi đó không có giá trị, không phải là bỏ trống.
+        const loi = [oTu, oDen].some((x) => x.validity.badInput) ? 'Ngày chưa đủ hoặc không có thật. Sổ bên dưới vẫn là kỳ xem trước đó.'
+            : [from, to].some((v) => v && (v < '1900' || v.length > 10)) ? 'Năm phải đủ bốn chữ số.'
             : from && to && from > to ? 'Từ ngày phải trước đến ngày.' : '';
         sai.textContent = loi;
         sai.hidden = !loi;
-        if (!loi) doiKy({ key: from || to ? '' : 'het', from, to });
+        if (!loi && (from !== ky.from || to !== ky.to)) doiKy({ key: from || to ? '' : 'het', from, to });
+    }
+    [oTu, oDen].forEach((x) => {
+        x.addEventListener('keydown', () => { luc = Date.now(); if (doi) chut(); });
+        x.addEventListener('change', () => (Date.now() - luc < 1000 ? chut() : xetNgay()));
+        x.addEventListener('blur', xetNgay);
     });
     on(el, 'click', '[data-thu-lai]', tai);
     hienKy();

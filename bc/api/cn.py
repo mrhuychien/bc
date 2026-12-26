@@ -14,9 +14,10 @@ Phải thu (get_receivables):
 - Kênh: theo nhóm khách HIỆN TẠI (công nợ không có snapshot trên hoá đơn) qua channel_of() của bc.
 - DSO: công thức ketoan.get_dso — nợ GL toàn công ty / doanh thu gồm VAT (base_grand_total) cửa sổ
   dso_window_days ngày × số ngày.
-Phải trả + quỹ (get_payables): GL TK loại Payable (credit − debit), tuổi nợ theo chứng từ như
-ketoan.api.payables; số dư TK Cash/Bank như ketoan.api.cash.get_balances.
-Hai method trên nhận detail=1: thêm danh sách TỪNG khách / từng nhà cung cấp; không có detail thì trả đúng như trước
+Phải trả + quỹ (get_payables): GL TK loại Payable (credit − debit), tuổi nợ theo chứng từ như báo cáo Accounts Payable
+của ERPNext (open_vouchers; Kế toán còn gộp theo sổ cái nên khác khi tiền chi trước rồi mới đối trừ vào hoá đơn);
+số dư TK Cash/Bank như ketoan.api.cash.get_balances.
+Hai method trên nhận detail=1: thêm danh sách TỪNG khách / từng nhà cung cấp; không có detail thì không có danh sách
 (Trợ lý AI đọc bản đó). Trang của một người và sổ chi tiết: bc.api.cn_ct.
 
 Mọi số tiền ở đây GỒM VAT (khác doanh số trước VAT ở nhóm Kinh doanh). Công ty do server chọn
@@ -37,6 +38,10 @@ from bc.api._common import CHANNEL_LABELS, _guard, channel_of, iso, pct, run_cac
 KT = "Ketoan Portal Settings"
 CHUNK = 300  # số khách mỗi lượt quét hoá đơn FIFO
 BUCKET_KEYS = ("current", "b1", "b2", "b3", "over", "unknown")
+# Số tiền một hoá đơn như ERPNext ghi sổ cái: tổng đã làm tròn, không làm tròn thì tổng hoá đơn. {0}: alias của bảng hoá đơn.
+BOOKED = "IF({0}.base_rounding_adjustment != 0 AND {0}.base_rounded_total != 0, {0}.base_rounded_total, {0}.base_grand_total)"
+# Phần còn nợ của một hoá đơn mua, bằng đồng: outstanding_amount ghi theo loại tiền của tài khoản phải trả.
+UNPAID = "outstanding_amount * IF(party_account_currency = currency, COALESCE(NULLIF(conversion_rate, 0), 1), 1)"
 MT_BASIS = ("Số còn nợ MT tính từ dòng thanh toán trên bảng kê chuỗi đã nạp (như màn Công nợ MT của Kế toán), "
 	"không phải số dư TK 131 trên sổ cái.")
 
@@ -124,7 +129,7 @@ def _empty_buckets() -> dict:
 
 
 def _round(d: dict) -> dict:
-	return {k: round(flt(v), 2) for k, v in d.items()}
+	return {k: round(flt(v), 2) + 0.0 for k, v in d.items()}  # + 0.0: không trả về -0.0
 
 
 # ─── FIFO như ketoan.receivables (_fifo_invoice_rows + _allocate_open) ──────────
@@ -136,7 +141,7 @@ def _fifo_rows(comp: str, customers: list, due_days: int) -> dict:
 	for i in range(0, len(customers), CHUNK):
 		for r in frappe.db.sql(
 			f"""
-			SELECT si.customer, si.name, si.posting_date, si.base_grand_total AS grand_total, {due} AS due
+			SELECT si.customer, si.name, si.posting_date, {BOOKED.format("si")} AS grand_total, {due} AS due
 			FROM `tabSales Invoice` si
 			WHERE si.docstatus = 1 AND si.company = %(company)s
 			  AND si.customer IN %(customers)s
@@ -187,14 +192,14 @@ def _gl_balances(comp: str, exclude_mt: bool, customer: str | None = None) -> li
 	p = {"company": comp, "mt_group": mt_group(), "customer": customer}
 	racc = _racc(p)
 	nomt = "AND COALESCE(c.customer_group, '') != %(mt_group)s" if exclude_mt else ""
-	who = "AND gle.party = %(customer)s" if customer else ""
+	join, who = ("STRAIGHT_JOIN", "AND gle.party = %(customer)s") if customer else ("JOIN", "")  # một khách: đọc sổ của khách đó trước
 	return frappe.db.sql(
 		f"""
-		SELECT gle.party AS customer, MAX(COALESCE(c.customer_name, gle.party)) AS customer_name,
+		SELECT MAX(c.name) AS customer, MAX(COALESCE(c.customer_name, gle.party)) AS customer_name,
 			MAX(c.customer_group) AS customer_group, SUM(gle.debit - gle.credit) AS bal
 		FROM `tabGL Entry` gle
-		JOIN `tabAccount` acc ON acc.name = gle.account
-		JOIN `tabCustomer` c ON c.name = gle.party
+		{join} `tabAccount` acc ON acc.name = gle.account
+		{join} `tabCustomer` c ON c.name = gle.party
 		WHERE gle.is_cancelled = 0 AND gle.company = %(company)s
 		  AND gle.party_type = 'Customer' AND {racc} {nomt} {who}
 		GROUP BY gle.party
@@ -235,9 +240,10 @@ def _dso(comp: str, today) -> dict:
 
 
 def _unallocated(comp: str, customer: str | None = None) -> float:
-	who = "AND party = %(customer)s" if customer else ""
+	"""Tiền trên phiếu thu, phiếu chi với khách chưa gắn vào chứng từ nào, như Kế toán. Hỏi một khách: trừ đi phần mình trả lại khách đó."""
+	amount, who = ("IF(payment_type = 'Pay', -unallocated_amount, unallocated_amount)", "AND party = %(customer)s") if customer else ("unallocated_amount", "")
 	return flt(frappe.db.sql(
-		f"""SELECT SUM(unallocated_amount) FROM `tabPayment Entry`
+		f"""SELECT SUM({amount}) FROM `tabPayment Entry`
 		   WHERE docstatus = 1 AND party_type = 'Customer' AND company = %(company)s AND unallocated_amount > 0 {who}""",
 		{"company": comp, "customer": customer})[0][0])
 
@@ -258,13 +264,13 @@ def _over_limit(comp: str, customer: str | None = None) -> list:
 		return []
 	p = {"company": comp, "customer": customer}
 	racc = _racc(p)
-	who = "AND gle.party = %(customer)s" if customer else ""
+	join, who = ("STRAIGHT_JOIN", "AND gle.party = %(customer)s") if customer else ("JOIN", "")
 	return [r[0] for r in frappe.db.sql(
 		f"""
-		SELECT gle.party
+		SELECT MAX(ccl.parent)
 		FROM `tabGL Entry` gle
-		JOIN `tabAccount` acc ON acc.name = gle.account
-		JOIN `tabCustomer Credit Limit` ccl ON ccl.parent = gle.party AND ccl.parenttype = 'Customer'
+		{join} `tabAccount` acc ON acc.name = gle.account
+		{join} `tabCustomer Credit Limit` ccl ON ccl.parent = gle.party AND ccl.parenttype = 'Customer'
 			AND ccl.company = %(company)s
 		WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Customer' AND {racc}
 		  AND ccl.credit_limit > 0 {who}
@@ -292,7 +298,7 @@ def mt_spread(rows: list, limits) -> dict:
 	bk = _empty_buckets()
 	for r in rows:
 		bk[bucket_of(r.get("days_overdue"), *limits)] += flt(r.get("remaining"))
-	return {"buckets": bk, "overdue": _overdue(bk), "max_days": max((r.get("days_overdue") or 0 for r in rows), default=0)}
+	return {"buckets": bk, "overdue": _overdue(bk), "max_days": max((r["days_overdue"] for r in rows if (r.get("days_overdue") or 0) > 0), default=0)}
 
 
 def _mt_block(md, comp: str, today, rows: list, b1, b2, b3) -> dict:
@@ -488,42 +494,62 @@ def cash_types() -> tuple:
 
 
 def open_vouchers(comp: str, today, supplier: str | None = None) -> list:
-	"""Chứng từ phải trả chưa tất toán, từng nhà cung cấp: cùng cách gộp và cùng tuổi nợ với get_payables.
+	"""Chứng từ phải trả chưa tất toán của từng nhà cung cấp; cộng lại đúng bằng số dư sổ cái của người đó.
 
-	[{supplier, ref, owed (âm = mình trả trước, hàng trả lại chưa trừ), date, due, total, age}]. ref: hoá đơn mua được trả, không có thì chính
-	chứng từ đó. due, total: chỉ hoá đơn mua có. age: số ngày quá hạn, chứng từ không có hạn thì đếm từ ngày chứng từ."""
-	who = "AND gle.party = %(supplier)s" if supplier else ""
-	return frappe.db.sql(
-		f"""
-		SELECT y.*, pi.posting_date AS bill_date, pi.due_date AS due, pi.base_grand_total AS total,
-			DATEDIFF(%(today)s, COALESCE(pi.due_date, pi.posting_date, y.first_date)) AS age
-		FROM (
-			SELECT gle.party AS supplier, COALESCE(gle.against_voucher, gle.voucher_no) AS ref, SUM(gle.credit - gle.debit) AS owed,
-				MIN(gle.posting_date) AS first_date, MAX(COALESCE(gle.against_voucher_type, gle.voucher_type)) AS ref_type
-			FROM `tabGL Entry` gle
-			STRAIGHT_JOIN `tabAccount` acc ON acc.name = gle.account
-			WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Supplier' AND acc.account_type = 'Payable' {who}
-			GROUP BY gle.party, COALESCE(gle.against_voucher, gle.voucher_no)
-			HAVING ROUND(SUM(gle.credit - gle.debit), 2) != 0
-		) y
-		LEFT JOIN `tabPurchase Invoice` pi ON pi.name = y.ref
-		ORDER BY y.supplier, age DESC, y.ref
-		""", {"company": comp, "today": today, "supplier": supplier}, as_dict=True)
+	[{supplier, ref, ref_type, owed (âm = mình trả trước, hàng trả lại chưa trừ), first_date, bill_date, due, total, age}]. ref: hoá đơn mua được
+	trả, không có thì chính chứng từ đó (trả trước theo đơn mua hàng: phiếu chi, không phải đơn). bill_date, due, total: chỉ hoá đơn mua có.
+	age: số ngày quá hạn, chứng từ không có hạn thì đếm từ ngày chứng từ.
+
+	Đọc Payment Ledger Entry như báo cáo Accounts Payable của ERPNext: tiền chi trước rồi mới đối trừ vào hoá đơn thì ERPNext chỉ ghi lại bảng
+	này, dòng sổ cái giữ nguyên. Nhà cung cấp nào bảng này cộng lại khác số dư sổ cái thì lấy cách gộp theo sổ cái.
+	"""
+	p = {"company": comp, "today": today, "supplier": supplier}
+	mine = "t.company = %(company)s AND t.party_type = 'Supplier'" + (" AND t.party = %(supplier)s" if supplier else "")
+	ledger = f"""FROM `tabGL Entry` t STRAIGHT_JOIN `tabAccount` acc ON acc.name = t.account
+		WHERE t.is_cancelled = 0 AND acc.account_type = 'Payable' AND {mine}"""
+	payments = f"FROM `tabPayment Ledger Entry` t WHERE t.delinked = 0 AND t.account_type = 'Payable' AND {mine}"
+
+	def grouped(source, amount, against):
+		own = f"(IFNULL({against}, '') = '' OR t.against_voucher_type = 'Purchase Order')"
+		ref = f"IF({own}, t.voucher_no, {against})"
+		return frappe.db.sql(
+			f"""
+			SELECT y.*, pi.posting_date AS bill_date, pi.due_date AS due, {BOOKED.format("pi")} AS total,
+				DATEDIFF(%(today)s, COALESCE(pi.due_date, pi.posting_date, y.first_date)) AS age
+			FROM (
+				SELECT t.party AS supplier, {ref} AS ref, MAX(IF({own}, t.voucher_type, t.against_voucher_type)) AS ref_type,
+					SUM({amount}) AS owed, MIN(t.posting_date) AS first_date
+				{source}
+				GROUP BY supplier, ref
+				HAVING ROUND(SUM({amount}), 2) != 0
+			) y
+			LEFT JOIN `tabPurchase Invoice` pi ON pi.name = y.ref
+			ORDER BY y.supplier, age DESC, y.ref
+			""", p, as_dict=True)
+
+	off = {r[0]: flt(r[1]) for r in frappe.db.sql(f"SELECT t.party, SUM(t.credit - t.debit) {ledger} GROUP BY t.party", p)}
+	rows = grouped(payments, "t.amount", "t.against_voucher_no")
+	for r in rows:
+		off[r.supplier] = off.get(r.supplier, 0.0) - flt(r.owed)
+	off = {s for s, gap in off.items() if abs(gap) >= 1}
+	if off:
+		rows = [r for r in rows if r.supplier not in off] + [r for r in grouped(ledger, "t.credit - t.debit", "t.against_voucher") if r.supplier in off]
+	return rows
 
 
 def supplier_debt(rows: list, limits) -> dict:
-	"""Công nợ của một nhà cung cấp từ các dòng của open_vouchers()."""
+	"""Công nợ của một nhà cung cấp từ các dòng của open_vouchers(). max_days không kể tiền họ trả lại: đó không phải khoản mình trả trễ."""
 	bk = _empty_buckets()
 	for r in rows:
 		bk[bucket_of(cint(r.age), *limits)] += flt(r.owed)
-	return {"outstanding": round(sum(flt(r.owed) for r in rows), 2), "overdue": round(_overdue(bk), 2), "buckets": _round(bk),
-		"max_days": max((cint(r.age) for r in rows if flt(r.owed) > 0 and cint(r.age) > 0), default=0)}
+	return {**_round({"outstanding": sum(flt(r.owed) for r in rows), "overdue": _overdue(bk)}), "buckets": _round(bk),
+		"max_days": max([0, *(cint(r.age) for r in rows if flt(r.owed) > 0 and r.ref_type != "Payment Entry")])}
 
 
-def _suppliers(comp: str, today, limits) -> list:
+def _suppliers(vouchers: list, limits) -> list:
 	by: dict = {}
-	for r in open_vouchers(comp, today):
-		by.setdefault(r.supplier, []).append(r)
+	for r in vouchers:
+		by.setdefault(r.supplier or "", []).append(r)
 	info = {s.name: s for s in frappe.get_all("Supplier", filters={"name": ["in", list(by)]}, fields=["name", "supplier_name", "disabled"])} if by else {}
 	out = []
 	for s, rows in by.items():
@@ -550,31 +576,10 @@ def get_payables(refresh=0, detail=0):
 	ahead = 14
 
 	def build():
-		b1, b2, b3 = buckets()
+		limits = buckets()
 		p = {"company": comp, "today": today, "ahead": ahead}
-		total = flt(frappe.db.sql(
-			"""SELECT SUM(gle.credit - gle.debit) FROM `tabGL Entry` gle JOIN `tabAccount` acc ON acc.name = gle.account
-			   WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Supplier'
-			     AND acc.account_type = 'Payable'""", p)[0][0])
-		# Tuổi nợ phải trả: như ketoan.payables.get_aging — theo chứng từ, hạn của Purchase Invoice.
-		bk = _empty_buckets()
-		for r in frappe.db.sql(
-			"""
-			SELECT y.o, DATEDIFF(%(today)s, COALESCE(pi.due_date, pi.posting_date, y.first_date)) AS age
-			FROM (
-				SELECT COALESCE(gle.against_voucher, gle.voucher_no) AS ref, SUM(gle.credit - gle.debit) AS o,
-					MIN(gle.posting_date) AS first_date
-				FROM `tabGL Entry` gle
-				JOIN `tabAccount` acc ON acc.name = gle.account
-				WHERE gle.is_cancelled = 0 AND gle.company = %(company)s
-				  AND gle.party_type = 'Supplier' AND acc.account_type = 'Payable'
-				GROUP BY COALESCE(gle.against_voucher, gle.voucher_no)
-				HAVING ROUND(SUM(gle.credit - gle.debit), 2) != 0
-			) y
-			LEFT JOIN `tabPurchase Invoice` pi ON pi.name = y.ref
-			""", p, as_dict=True):
-			age = cint(r.age) if r.age is not None else None
-			bk[bucket_of(age, b1, b2, b3) if age is not None else "current"] += flt(r.o)
+		vouchers = open_vouchers(comp, today)
+		debt = supplier_debt(vouchers, limits)
 		top = frappe.db.sql(
 			"""
 			SELECT MAX(COALESCE(s.supplier_name, gle.party)) AS supplier, SUM(gle.credit - gle.debit) AS outstanding,
@@ -593,23 +598,23 @@ def get_payables(refresh=0, detail=0):
 			LIMIT 10
 			""", p, as_dict=True)
 		due_tot = frappe.db.sql(
-			"""
-			SELECT SUM(CASE WHEN COALESCE(due_date, posting_date) < %(today)s THEN outstanding_amount ELSE 0 END) AS od,
+			f"""
+			SELECT SUM(CASE WHEN COALESCE(due_date, posting_date) < %(today)s THEN {UNPAID} ELSE 0 END) AS od,
 				SUM(CASE WHEN COALESCE(due_date, posting_date) < %(today)s THEN 1 ELSE 0 END) AS od_n,
-				SUM(CASE WHEN COALESCE(due_date, posting_date) >= %(today)s THEN outstanding_amount ELSE 0 END) AS up,
+				SUM(CASE WHEN COALESCE(due_date, posting_date) >= %(today)s THEN {UNPAID} ELSE 0 END) AS up,
 				SUM(CASE WHEN COALESCE(due_date, posting_date) >= %(today)s THEN 1 ELSE 0 END) AS up_n
 			FROM `tabPurchase Invoice`
 			WHERE docstatus = 1 AND company = %(company)s AND outstanding_amount > 0
 			  AND COALESCE(due_date, posting_date) <= DATE_ADD(%(today)s, INTERVAL %(ahead)s DAY)
 			""", p, as_dict=True)[0]
 		upcoming = frappe.db.sql(
-			"""
+			f"""
 			SELECT supplier_name AS supplier, COALESCE(due_date, posting_date) AS due_date,
-				DATEDIFF(COALESCE(due_date, posting_date), %(today)s) AS days_to_due, outstanding_amount AS amount
+				DATEDIFF(COALESCE(due_date, posting_date), %(today)s) AS days_to_due, {UNPAID} AS amount
 			FROM `tabPurchase Invoice`
 			WHERE docstatus = 1 AND company = %(company)s AND outstanding_amount > 0
 			  AND COALESCE(due_date, posting_date) BETWEEN %(today)s AND DATE_ADD(%(today)s, INTERVAL %(ahead)s DAY)
-			ORDER BY COALESCE(due_date, posting_date) ASC, outstanding_amount DESC
+			ORDER BY COALESCE(due_date, posting_date) ASC, {UNPAID} DESC
 			LIMIT 10
 			""", p, as_dict=True)
 		cash_rows = frappe.db.sql(
@@ -623,13 +628,12 @@ def get_payables(refresh=0, detail=0):
 			HAVING ROUND(SUM(gle.debit - gle.credit), 2) != 0
 			ORDER BY acc.account_type, SUM(gle.debit - gle.credit) DESC
 			""", {**p, "types": cash_types()}, as_dict=True)
-		ap_overdue = _overdue(bk)
 		out = {
-			"meta": {"company": comp, "as_of": iso(today), "buckets": bucket_labels(b1, b2, b3)[:5], "due_ahead": ahead},
+			"meta": {"company": comp, "as_of": iso(today), "buckets": bucket_labels(*limits)[:5], "due_ahead": ahead},
 			"ap": {
-				"total": round(total, 2),
-				"overdue": round(ap_overdue, 2),
-				"buckets": _round(bk),
+				"total": debt["outstanding"],
+				"overdue": debt["overdue"],
+				"buckets": debt["buckets"],
 				"top": [{"supplier": r.supplier, "outstanding": round(flt(r.outstanding), 2),
 					"days_overdue": max((today - getdate(r.earliest_due)).days, 0) if r.earliest_due else 0} for r in top],
 				"due": {
@@ -648,7 +652,7 @@ def get_payables(refresh=0, detail=0):
 			},
 		}
 		if detail:
-			out["suppliers"] = _suppliers(comp, today, (b1, b2, b3))
+			out["suppliers"] = _suppliers(vouchers, limits)
 		return out
 
 	return run_cached("cn.get_payables", {"c": comp, "d": iso(today), **({"detail": 1} if detail else {})}, build, refresh)

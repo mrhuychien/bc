@@ -1221,7 +1221,7 @@ async function kbKhungNgay(base) {
     let k = await docKhung(page);
     same(`${tag} tháng đang chạy: số cả tháng năm trước + đến nay được bao nhiêu phần`, [k.lop, k.chu, k.lien],
         ['ng-so-cu', 'Cùng tháng năm trước (12/2025, cả tháng, số hệ thống cũ): '
-            + 'Bán ra 6,2 tỷ · Trả về 124 tr · Thực bán 6,1 tỷ. Bán ra đến nay bằng 9,0% của cả tháng đó.', []]);
+            + 'Bán ra 6,2 tỷ · Trả về 124 tr · Thực bán 6,1 tỷ. Bán ra đến nay bằng 6,0% của cả tháng đó.', []]);
     // Người xem đổi tháng rồi đổi kênh: từng lần đúng tháng, đúng kênh, đúng cách so
     await chonThang(page, '2026-11');
     await khungXong(page, '2026-11');

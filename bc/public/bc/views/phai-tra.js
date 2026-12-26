@@ -59,7 +59,8 @@ export async function render({ container, query, isCurrent }) {
         </div>
         <div class="bc-section-title">Số dư quỹ</div>
         <div class="bc-card"><div id="pt-cash">${skeleton(160)}</div></div>
-        <div class="bc-note bc-mt-3">ⓘ Phải trả = số dư sổ cái các tài khoản phải trả nhà cung cấp; tuổi nợ theo hạn trên hoá đơn mua.
+        <div class="bc-note bc-mt-3">ⓘ Phải trả = số dư sổ cái các tài khoản phải trả nhà cung cấp; tuổi nợ theo hạn trên hoá đơn mua,
+            khoản chi đã đối trừ vào hoá đơn nào thì trừ ở hoá đơn đó.
             Số dư quỹ theo sổ cái các tài khoản tiền mặt / ngân hàng (số tài khoản ngân hàng được che bớt).</div>`;
     document.getElementById('pt-toi').addEventListener('click', () =>
         document.getElementById('pt-ncc').scrollIntoView({ behavior: 'smooth', block: 'start' }));

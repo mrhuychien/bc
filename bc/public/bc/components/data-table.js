@@ -3,15 +3,16 @@
 // trạng thái giữ trong registry, sự kiện qua delegation cấp document (bind 1 lần).
 // Lọc/tìm làm TRƯỚC khi đưa rows vào; đổi lọc → gọi dataTable() mới (về trang 1).
 
-import { escapeHtml } from '../lib/format.js';
+import { escapeHtml, fmtNum } from '../lib/format.js';
 import { emptyState } from './empty-state.js';
 
 const REG = new Map();
 let seq = 0;
 
 /**
- * @param {Array<{key,label,render?,sortable?,sortValue?,align?,cls?,trongCuoi?}>} opts.columns  cls: lớp CSS thêm cho mọi ô của cột;
- *        trongCuoi: ô không có giá trị xếp cuối ở cả hai chiều (mặc định: coi như nhỏ nhất)
+ * @param {Array<{key,label,render?,sortable?,sortValue?,align?,cls?,trongCuoi?,chieuDau?}>} opts.columns  cls: lớp CSS thêm cho mọi ô của cột;
+ *        trongCuoi: ô không có giá trị xếp cuối ở cả hai chiều (mặc định: coi như nhỏ nhất); chieuDau: chiều của lần bấm tiêu đề đầu tiên,
+ *        mặc định 'desc'
  * @param {Array<object>} opts.rows
  * @param {number}   [opts.pageSize=10]
  * @param {string}   [opts.sortKey]   sort ban đầu
@@ -98,10 +99,10 @@ function inner(id) {
         <button type="button" class="bc-btn bc-btn-sm" data-dt-scroll="${id}" data-dir="1" aria-label="Cuộn phải">▶</button></div>` : '';
     const pager = pages > 1 ? `<div class="bc-pager">
         <button type="button" class="bc-pager-btn" data-dt-page="${id}" data-dir="-1" ${st.page <= 0 ? 'disabled' : ''}>‹ Trước</button>
-        <span class="bc-pager-info">Trang ${st.page + 1}/${pages} · ${total} dòng</span>
+        <span class="bc-pager-info">Trang ${fmtNum(st.page + 1)}/${fmtNum(pages)} · ${fmtNum(total)} dòng</span>
         <button type="button" class="bc-pager-btn" data-dt-page="${id}" data-dir="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Sau ›</button></div>` : '';
     return `${scroll ? `<div class="bc-flex bc-justify-between bc-items-center" style="margin-bottom:6px">
-            <span class="bc-muted bc-text-sm">${total} dòng</span>${scroll}</div>` : ''}
+            <span class="bc-muted bc-text-sm">${fmtNum(total)} dòng</span>${scroll}</div>` : ''}
         <div class="bc-table-scroll"><table class="bc-table"><thead><tr>${head}</tr></thead>
         <tbody>${body}${totalRow}</tbody></table></div>${pager}`;
 }
@@ -116,13 +117,19 @@ function redraw(id, keepScroll = true) {
 
 const baoDoi = (st) => st.onChange?.({ page: st.page, sortKey: st.sortKey, sortDir: st.sortDir });
 
+/** Vừa kéo chuột bôi đen chữ trong dòng này (để chép một con số): không phải bấm mở dòng. */
+function dangBoiDen(tr) {
+    const s = window.getSelection();
+    return !!s && !s.isCollapsed && tr.contains(s.anchorNode);
+}
+
 document.addEventListener('click', (e) => {
     const sortTh = e.target.closest('[data-dt-sort]');
     if (sortTh) {
         const st = REG.get(sortTh.dataset.dtSort);
         if (!st) return;
         const key = sortTh.dataset.key;
-        st.sortDir = st.sortKey === key && st.sortDir === 'desc' ? 'asc' : 'desc';
+        st.sortDir = st.sortKey === key ? (st.sortDir === 'desc' ? 'asc' : 'desc') : st.columns.find((c) => c.key === key).chieuDau || 'desc';
         st.sortKey = key;
         st.page = 0;
         applySort(st);
@@ -147,7 +154,7 @@ document.addEventListener('click', (e) => {
         return;
     }
     const tr = e.target.closest('[data-dt-row]');
-    if (tr && !e.target.closest('a')) {
+    if (tr && !e.target.closest('a') && !dangBoiDen(tr)) {
         const st = REG.get(tr.dataset.dtRow);
         if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)], e);
     }

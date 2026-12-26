@@ -254,23 +254,28 @@ nhận từ client; cache dùng chung theo ngày.
 - **MT**: gọi thẳng helper của ketoan (`mt_debt._fetch/_enrich/_rollup/_orphan_returns` — không guard,
   không phụ thuộc phiên); khách MT (nhóm = Ketoan Portal Settings.mt_customer_group) bị loại khỏi phần GL.
   Không có bảng kê / helper lỗi → MT tính theo GL, trang ghi rõ.
-- **Phải trả & quỹ**: GL TK loại Payable (tuổi nợ theo hạn Purchase Invoice, lịch trả 14 ngày); số dư TK
+- **Phải trả & quỹ**: GL TK loại Payable, lịch trả 14 ngày; tuổi nợ và từng chứng từ còn nợ đọc Payment Ledger Entry như báo
+  cáo Accounts Payable của ERPNext (tiền chi trước rồi mới đối trừ vào hoá đơn thì sổ cái không ghi lại; nhà cung cấp nào bảng
+  đó lệch sổ cái thì gộp theo sổ cái), hạn theo Purchase Invoice. Kế toán còn gộp theo sổ cái nên có thể ra số quá hạn khác; số dư TK
   Cash/Bank (`cash_bank_account_filter`), số tài khoản ngân hàng trong tên TK được che (`•••1234`, kể cả số
   viết theo nhóm "1903 5678 9012").
 - **Từng khách** (ở Phải thu, dưới bảng tuổi nợ): mọi khách đang nợ, chia theo kênh, lọc Đang nợ / Quá hạn / Trả trước /
   Vượt hạn mức, tìm theo tên (không cần dấu), mã, chuỗi. Bấm vào một khách → `#/cong-no?khach=<mã>`: còn phải thu, quá hạn,
   hạn mức, tuổi nợ, từng hoá đơn còn nợ, sổ chi tiết công nợ theo kỳ.
 - **Từng nhà cung cấp** (ở Phải trả & quỹ, trang `#/phai-tra?ncc=<mã>`): như trên, theo từng chứng từ chưa tất toán (hoá đơn
-  mua, trả trước, bút toán).
+  mua, trả trước, tiền họ trả lại, bút toán). Tiền họ trả lại không phải khoản mình trả trễ: không ghi quá hạn, vẫn xếp ô tuổi nợ
+  theo ngày chứng từ.
 - Số của từng người tính bằng chính các hàm làm nên số tổng nên cộng lại đúng số tổng. Khách MT theo bảng kê của chuỗi, trang
   của khách ghi thêm số dư sổ cái và phần chênh. "Vượt hạn mức" so số dư sổ cái với hạn mức, như cảnh báo của Kế toán.
 - **Sổ chi tiết** luôn là sổ cái. Hoá đơn ghi đủ hai bên (hoá đơn trả tiền ngay vừa tăng vừa giảm), chứng từ khác chỉ lấy phần
   chênh, chênh 0 thì bỏ — như "Show Net Values in Party Account" của ERPNext. Một kỳ liệt kê tối đa 1.000 chứng từ mới nhất,
   số dư vẫn tính trên mọi chứng từ. Không trả diễn giải, số hoá đơn của bên bán, tên người lập.
-- API: `cn.get_receivables(detail=1)`, `cn.get_payables(detail=1)` thêm danh sách từng người (không có `detail` thì trả đúng như
-  trước, Trợ lý AI đọc bản đó); `cn_ct.get_customer`, `get_customer_ledger`, `get_supplier`, `get_supplier_ledger`.
-- **Khác tab Công nợ của app kd**: kd cộng mọi công ty, tính MT theo sổ cái, và coi phần nợ không gắn được hoá đơn là quá hạn;
-  ở đây một công ty, MT theo bảng kê, phần đó để riêng ở "Chưa rõ hạn". Cùng một khách mà hai app ra hai số là do vậy.
+- API: `cn.get_receivables(detail=1)`, `cn.get_payables(detail=1)` thêm danh sách từng người (không có `detail` thì không có
+  danh sách, Trợ lý AI đọc bản đó); `cn_ct.get_customer`, `get_customer_ledger`, `get_supplier`, `get_supplier_ledger`.
+- **Khác tab Công nợ của app kd**: kd cộng mọi công ty, tính MT theo sổ cái, coi phần nợ không gắn được hoá đơn là quá hạn, lấy
+  phần còn nợ ghi trên từng hoá đơn (kế toán đã đối trừ hoá đơn nào); ở đây một công ty, MT theo bảng kê, phần không gắn được để
+  riêng ở "Chưa rõ hạn", số dư xếp vào các hoá đơn mới nhất như Kế toán (hoá đơn đã đối trừ xong vẫn có thể nằm trong danh sách
+  còn nợ). Cùng một khách mà hai app ra hai số là do vậy.
 
 ## ATTP (`#/attp`)
 

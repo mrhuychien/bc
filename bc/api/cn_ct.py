@@ -40,7 +40,9 @@ def _statement(comp: str, today, customer: str):
 	if not md or not frappe.db.exists("Customer", {"name": customer, "customer_group": cn.mt_group()}):
 		return None
 	try:
-		return cn.mt_rows(md, comp, today, customer)
+		rows = cn.mt_rows(md, comp, today, customer)
+		cn._mt_block(md, comp, today, rows, *cn.buckets())  # danh sách cần cả bước này: hỏng thì trang cũng về sổ cái như danh sách
+		return rows
 	except Exception:
 		frappe.log_error(frappe.get_traceback(), "bc.cn_ct MT theo bảng kê")
 		return None
@@ -119,8 +121,9 @@ def get_supplier(supplier, refresh=0):
 	"""Công nợ của một nhà cung cấp: những chứng từ chưa tất toán.
 
 	{meta: {as_of, buckets[{key,label}]}, profile: {supplier_id, supplier, closed}, outstanding (âm = mình trả trước), overdue, max_days, buckets{...},
-	 docs: [{voucher, kind: invoice | advance | entry, date, due_date | null, days: số ngày quá hạn, không có hạn thì đếm từ ngày chứng từ,
-	   total: tổng hoá đơn (âm = trả hàng) | null, owed (âm = trả trước, hàng trả lại chưa trừ)}]}; outstanding = Σ docs.owed.
+	 docs: [{voucher, kind: invoice | advance (tiền mình trả trước) | refund (tiền họ trả lại) | entry, date, due_date | null, days: số ngày quá
+	   hạn, không có hạn thì đếm từ ngày chứng từ, total: tổng hoá đơn (âm = trả hàng) | null, owed (âm = trả trước, hàng trả lại chưa trừ)}]};
+	outstanding = Σ docs.owed. Mỗi dòng là một chứng từ của cn.open_vouchers.
 	"""
 	_guard("phai-tra")
 	comp, today, who = cn.company(), getdate(nowdate()), _supplier(supplier)
@@ -128,16 +131,21 @@ def get_supplier(supplier, refresh=0):
 	def build():
 		limits = cn.buckets()
 		rows = cn.open_vouchers(comp, today, who["name"])
-		kind = {"Purchase Invoice": "invoice", "Payment Entry": "advance"}
 		return {
 			"meta": {"as_of": iso(today), "buckets": cn.bucket_labels(*limits)[:5]},
 			"profile": {"supplier_id": who["name"], "supplier": who["supplier_name"] or who["name"], "closed": bool(cint(who["disabled"]))},
 			**cn.supplier_debt(rows, limits),
-			"docs": [{"voucher": r.ref, "kind": kind.get(r.ref_type, "entry"), "date": iso(r.bill_date or r.first_date), "due_date": iso(r.due),
+			"docs": [{"voucher": r.ref, "kind": _open_kind(r), "date": iso(r.bill_date or r.first_date), "due_date": iso(r.due),
 				"days": cint(r.age), "total": None if r.total is None else _money(r.total), "owed": _money(r.owed)} for r in rows],
 		}
 
 	return run_cached("cn_ct.get_supplier", {"c": comp, "d": iso(today), "k": who["name"]}, build, refresh)
+
+
+def _open_kind(r) -> str:
+	if r.ref_type == "Payment Entry":
+		return "advance" if r.owed < 0 else "refund"
+	return "invoice" if r.ref_type == "Purchase Invoice" else "entry"
 
 
 @frappe.whitelist()
