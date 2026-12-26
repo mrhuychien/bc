@@ -871,17 +871,22 @@ def phan_a():
 	c(f"đọc được bản {GOC} bằng git show (KHÔNG đọc được thì phần C, I, K không so được với bản trước khi có số cũ)",
 		all(cu.values()), f"git -C {BC_ROOT} show {GOC}:… lỗi — cần bản sao có lịch sử git (không phải bản nông)")
 	if all(cu.values()):
-		ba_ham, ba_cu = {x[1] for x in BA.values()}, ("get_daily", "get_orders", "get_daily_report")
+		ba_ham, hai_cu = {x[1] for x in BA.values()}, ("get_daily", "get_orders")
 		a, b = cac_khoi(cu["bc/api/kd.py"]), cac_khoi(doc("bc/api/kd.py"))
-		c("kd: " + ", ".join(ba_cu) + " — chữ y nguyên", all(a[h] == b.get(h) for h in ba_cu),
-			[h for h in ba_cu if a[h] != b.get(h)])
+		c("kd: " + ", ".join(hai_cu) + " — chữ y nguyên", all(a[h] == b.get(h) for h in hai_cu),
+			[h for h in hai_cu if a[h] != b.get(h)])
+		f, g = (ast.parse(x["get_daily_report"]).body[0] for x in (a, b))
+		del f.body[0], g.body[0]  # docstring
+		chan = ast.unparse(f).replace("'end': end}", "'end': min(end, today)}").replace("'end': prev_end}", "'end': min(prev_end, today)}")
+		c("kd.get_daily_report: chỉ thêm việc chưa đọc hoá đơn ghi ngày sau hôm nay (kỳ này, tháng trước), còn lại y nguyên mã cũ",
+			chan == ast.unparse(g) != ast.unparse(f))
 		for h in sorted(ba_ham):
 			f = ast.parse(a[h]).body[0]
 			f.body = f.body[1:]  # docstring được đổi
 			moi, dung = bo_hist(b[h])
 			c(f"kd.{h}: bỏ tham số hist và một khối `if cint(hist)` đứng ngay trước câu cuối thì còn y nguyên mã cũ", dung
 				and moi == ast.dump(f), dung)
-		for tep, ham, them in (("bc/api/kd.py", {"get_summary", "get_channels", "get_monthly", "get_top_products", *ba_ham}, set()),
+		for tep, ham, them in (("bc/api/kd.py", {"get_summary", "get_channels", "get_monthly", "get_top_products", "get_daily_report", *ba_ham}, set()),
 				("bc/api/tet.py", {"get_npp_growth", "get_npp_detail", "get_mt_detail", "get_items"}, {"_co_so_cu"}),
 				("bc/api/live.py", {"_fy_sales", "get_snapshot"}, set())):
 			a, b = cac_khoi(cu[tep]), cac_khoi(doc(tep))
