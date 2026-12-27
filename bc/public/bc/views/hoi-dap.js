@@ -13,6 +13,7 @@ import { escapeHtml, fmtNum } from '../lib/format.js';
 import { showToast } from '../components/toast.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { doiLoi, nutLoi } from '../lib/loi.js';
 
 const POLL_MS = 2000;
 const POLL_MAX_MS = (150 + 30) * 1000;   // = qa.TOTAL_SECONDS + 30
@@ -23,9 +24,20 @@ const UNV_NOTE = 'Số gạch chấm: máy chưa đối chiếu được với s
 const WAIT = 'Đang tra số liệu…';
 const TIMEOUT = 'Quá 3 phút chưa có câu trả lời. Câu hỏi có thể vẫn đang chạy — thử hỏi lại sau ít phút.';
 
+// Hết phiên thì nút Tải lại trang làm mất câu đang gõ dở. Bấm nút đó thì câu nằm chờ trong thẻ trình duyệt này: màn mở lại là đọc rồi xoá ngay,
+// và chỉ trả cho đúng tài khoản đã gõ.
+const NHAP = 'bc_hd_nhap';
+function docNhap() {
+    try {
+        const [ai, cau] = JSON.parse(sessionStorage.getItem(NHAP) || '[]');
+        sessionStorage.removeItem(NHAP);
+        return ai === window.BC_CONTEXT?.user && cau ? cau : '';
+    } catch { return ''; }
+}
+
 // Trạng thái của PHIÊN TRÌNH DUYỆT (sống cùng module, mất khi tải lại trang). items: cũ → mới.
 // item = {key, q, id, status: 'cho' | 'xong' | 'loi' | 'het-gio', t0, segments, unverified, sources, steps, message}
-const S = { qa: null, items: [], busy: false, draft: '' };
+const S = { qa: null, items: [], busy: false, draft: docNhap() };
 let keySeq = 0;
 const isAdmin = () => !!window.BC_CONTEXT?.isSysManager;
 const maxLen = () => Math.max(1, Number(S.qa?.max_question) || 500);
@@ -74,7 +86,7 @@ function itemHtml(x) {
     } else if (x.status === 'xong') {
         main = answerHtml(x);
     } else {
-        main = `<div class="bc-alert bc-ai-qa-err" role="alert">${escapeHtml(x.message || 'Trợ lý không trả lời được câu này.')}</div>`;
+        main = `<div class="bc-alert bc-ai-qa-err" role="alert">${escapeHtml(x.message || 'Trợ lý không trả lời được câu này.')}${x.hetPhien ? `<br>${nutLoi('tai-trang')}` : ''}</div>`;
     }
     return `<article class="bc-card bc-ai-qa-item" data-qa="${escapeHtml(x.key)}" data-state="${escapeHtml(x.status)}">
         <div class="bc-ai-qa-q"><span class="bc-ai-sub">Bạn hỏi</span><div class="bc-ai-qa-qtext">${escapeHtml(x.q)}</div></div>
@@ -132,9 +144,10 @@ async function poll(x) {
     try {
         r = await api.ai.answer(x.id);
     } catch (err) {
-        // 403 / 417: máy chủ đã từ chối hẳn (mảng bị ẩn, …) → dừng. Lỗi mạng thoáng qua → thử lại tới hết giờ.
-        if (err?.status === 403 || err?.status === 417) {
-            Object.assign(x, { status: 'loi', message: err.message });
+        // Máy chủ đã từ chối hẳn (mảng bị ẩn, hết phiên, …) → dừng. Lỗi mạng, máy chủ bận thoáng qua → thử lại tới hết giờ.
+        const { cau, viec } = doiLoi(err);
+        if (viec !== 'thu-lai') {
+            Object.assign(x, { status: 'loi', message: cau, hetPhien: viec === 'tai-trang' });
             done(x);
             return;
         }
@@ -189,8 +202,9 @@ async function ask() {
         x.timer = setTimeout(() => poll(x), POLL_MS);
     } catch (err) {
         // Lời từ chối của máy chủ (tắt, hết lượt, vượt trần, đang có câu khác) — giữ nguyên câu hỏi trong ô.
-        showToast(err.message, 'error', 6000);
-        fill('hd-err', `<div class="bc-alert bc-ai-qa-err" role="alert">${escapeHtml(err.message)}</div>`);
+        const { cau, viec } = doiLoi(err), nut = viec === 'tai-trang' ? `<br>${nutLoi(viec)}` : '';
+        const khoi = fill('hd-err', `<div class="bc-alert bc-ai-qa-err" role="alert">${escapeHtml(cau)}${nut}</div>`);
+        if (!khoi || !nut) showToast(cau, 'error', 6000);   // nút Tải lại trang đã nằm ngay dưới ô hỏi thì không nhắc lần hai
     } finally {
         S.busy = false;
         paintAll();
@@ -253,6 +267,11 @@ export async function render({ container, isCurrent }) {
     ta.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ask(); }
     });
-    root.addEventListener('click', (e) => { if (e.target.closest('#hd-ask')) ask(); });
+    root.addEventListener('click', (e) => {
+        if (e.target.closest('#hd-ask')) ask();
+        if (S.draft && e.target.closest('[data-tai-trang]')) {
+            try { sessionStorage.setItem(NHAP, JSON.stringify([window.BC_CONTEXT?.user, S.draft])); } catch { /* private mode */ }
+        }
+    });
     paintAll();
 }

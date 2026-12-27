@@ -301,9 +301,12 @@ async function synthetic(browser) {
         await page.route('**/api/method/bc.api.kho_ton.get_overview', patch(ovEdit));
         await page.route('**/api/method/bc.api.kho_ton.get_trend', patch(trEdit));
         await page.goto(`${base}/bc#/ton-kho`);
+        await veXong(page);
+        return page;
+    }
+    async function veXong(page) {
         await page.waitForSelector('#tk-kpis .bc-stat', { timeout: 20000 });
         await page.waitForFunction(() => !document.querySelector('.bc-main .bc-skeleton'), null, { timeout: 30000 });
-        return page;
     }
     console.log('\n— Trạng thái tạo bằng cách sửa payload (390px)');
     // A. UX-6: khối lỗi máy chủ (safe_block → error) nói "Không tải được … lỗi hệ thống", không đổ cho thiếu dữ liệu.
@@ -368,6 +371,21 @@ async function synthetic(browser) {
     check(`tồn Tết sửa payload: không cuộn ngang (${ov2}px)`, ov2 <= 1);
     await page.close();
     check('trạng thái sửa payload: không lỗi JS', errors.length === 0, errors.join(' | '));
+    // E. Thư viện biểu đồ không tải được (mạng yếu, CDN bị chặn): chỉ khung biểu đồ báo, kèm Thử lại; có mạng, bấm là vẽ.
+    page = await open(() => {}, () => {});
+    const so = await txt('#tk-kpis');
+    await page.route(/cdn\.jsdelivr\.net/, (r) => r.abort());
+    await page.reload();
+    await page.waitForSelector('#tk-chart-wrap .bc-empty', { timeout: 20000 });
+    await veXong(page);
+    const hong = await txt('#tk-chart-wrap');
+    check('biểu đồ không tải được: khung đó báo, có Thử lại, số vẫn đủ', /Không tải được biểu đồ\s*Kiểm tra mạng rồi thử lại\.\s*Thử lại$/.test(hong) && await txt('#tk-kpis') === so, hong);
+    await page.unroute(/cdn\.jsdelivr\.net/);
+    await page.click('#tk-chart-wrap [data-thu-lai]');
+    check('có mạng, bấm Thử lại: vẽ được biểu đồ', await page.waitForFunction(() => window.Chart?.getChart('tk-chart'), null, { timeout: 15000 }).then(() => true, () => false),
+        await txt('#tk-trend'));
+    await veXong(page);
+    await page.close();
     await ctx.close();
 }
 

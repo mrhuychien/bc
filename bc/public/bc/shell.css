@@ -86,6 +86,15 @@
 .bc-icon-btn.bc-spin i { animation: bcSpin .9s linear infinite; }
 
 .bc-main { position: relative; z-index: 1; padding: 1rem .75rem; max-width: 1280px; margin: 0 auto; }
+/* Đang về chỗ cũ (lib/cho-cuon.js): khối tải xong ở trên không được đẩy chỗ đang xem đi; chỗ đó còn trống nên chờ lâu thì phải nói là đang tải. */
+.bc-main.bc-giu-cho { overflow-anchor: none; }
+.bc-main.bc-giu-cho::after { content: 'Đang tải…'; position: fixed; z-index: 5; pointer-events: none; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--bc-bottom-h) + env(safe-area-inset-bottom, 0px) + 1rem); padding: .45rem 1rem; border-radius: 50px; background: var(--bc-surface);
+    box-shadow: var(--bc-shadow-lg); color: var(--bc-text-2); font-size: .8rem; font-weight: 600; animation: bcGiuCho .2s .5s both; }
+@keyframes bcGiuCho { from { opacity: 0; } }
+/* Vừa về chỗ cũ mà trang còn trôi theo đà: khoá cuộn chừng 0,1 giây. Hộp thoại mở đúng lúc đó khoá ở body: để cả hai cùng khoá thì trang tụt về đầu. */
+.bc-dung-troi { overflow: hidden; }
+.bc-dung-troi body { overflow: visible !important; }
 
 /* Bottom nav (mobile) */
 .bc-bottom-nav {
@@ -130,6 +139,7 @@
         background: rgba(255, 255, 255, .86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
         border-right: 1px solid var(--bc-border); padding: 1rem .6rem; overflow-y: auto; }
     .bc-main { padding: 1.25rem 1.5rem 2rem; }
+    .bc-main.bc-giu-cho::after { left: calc(50% + var(--bc-sidebar-w) / 2); bottom: 1.5rem; }
 }
 
 /* ─── Khối ───────────────────────────────────────────────────────────── */
@@ -376,6 +386,12 @@
 .bc-empty > * { max-width: 100%; }
 .bc-empty-icon { font-size: 2.6rem; }
 .bc-app .bc-empty-title { font-size: 1rem; font-weight: 700; color: var(--bc-text); }
+.bc-empty[data-loi] { color: var(--bc-text-2); }   /* lời dặn phải làm gì, không nhạt như câu "chưa có số" */
+[data-thu-lai], [data-tai-trang] { min-height: 40px; }
+/* Câu báo trong khung biểu đồ (cao cố định, thấp nhất 180px): cả nút Thử lại vẫn nằm gọn trong khung. */
+.bc-chart-wrap > .bc-empty { min-height: 100%; justify-content: center; padding: .6rem 1rem; }
+.bc-chart-wrap > .bc-empty .bc-empty-icon { font-size: 2rem; }
+.bc-app .bc-chart-wrap:empty { height: 0; }   /* không có số để vẽ, câu báo nằm ở khối khác của màn */
 .bc-skeleton { background: linear-gradient(90deg, var(--bc-surface-2) 25%, var(--bc-border) 50%, var(--bc-surface-2) 75%);
     background-size: 200% 100%; animation: bcSkeleton 1.4s ease-in-out infinite; border-radius: var(--bc-radius-sm); }
 
@@ -401,6 +417,7 @@
 .bc-toast { background: var(--bc-surface); border: 1px solid var(--bc-border); border-left: 4px solid var(--bc-primary); box-shadow: var(--bc-shadow-lg);
     border-radius: var(--bc-radius-md); padding: .7rem .95rem; font-size: .84rem; font-weight: 500; max-width: 320px; color: var(--bc-text);
     animation: bcToastIn .25s ease; }
+.bc-toast[data-cau] { pointer-events: auto; }   /* câu có nút: chạm trượt nút không được bấm nhầm thứ nằm dưới */
 .bc-toast.bc-success { border-left-color: var(--bc-success); }
 .bc-toast.bc-error { border-left-color: var(--bc-danger); }
 .bc-toast.bc-warning { border-left-color: var(--bc-warning); }
@@ -485,7 +502,8 @@
     border-radius: var(--bc-radius-lg); padding: 1rem; margin: -.25rem -.25rem 0; box-shadow: var(--bc-shadow-lg); }
 .bc-lv a { color: #7dd3fc; text-decoration: none; }
 .bc-lv-muted { color: var(--lv-muted); font-size: .8rem; }
-.bc-lv-hero { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.bc-lv-hero { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.bc-lv-hero > :first-child { flex: 1 1 150px; min-width: 0; }   /* câu báo hết phiên dài thì xuống hàng dưới, dòng "Cập nhật" thì vẫn cùng hàng với đồng hồ */
 .bc-lv-eyebrow { font-size: .7rem; font-weight: 800; letter-spacing: 1.4px; color: #fcd34d; display: flex; align-items: center; gap: 8px; }
 .bc-lv-dot { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; animation: bcLvPulse 1.6s infinite; }
 .bc-lv-dot.bc-lv-busy { background: #fbbf24; }
@@ -493,8 +511,9 @@
 .bc-lv-clock { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 800; letter-spacing: 1px; font-variant-numeric: tabular-nums; line-height: 1.1; margin-top: 4px;
     background: linear-gradient(90deg, #fff, #a5f3fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .bc-lv-date { font-size: .85rem; color: var(--lv-muted); }
-.bc-lv-refresh { display: flex; align-items: center; gap: .6rem; flex-shrink: 0; }
-.bc-lv-ring { width: 44px; height: 44px; transform: rotate(-90deg); }
+.bc-lv-refresh { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.bc-lv-refresh > div { min-width: 0; }
+.bc-lv-ring { flex: none; width: 44px; height: 44px; transform: rotate(-90deg); }
 .bc-lv-ring circle { fill: none; stroke-width: 3.5; stroke: rgba(148, 190, 204, .2); }
 .bc-lv-ring circle + circle { stroke: #fcd34d; stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
 .bc-lv-count { font-weight: 800; font-size: 1rem; font-variant-numeric: tabular-nums; }

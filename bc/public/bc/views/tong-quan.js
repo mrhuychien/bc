@@ -106,7 +106,8 @@ function khachHtml({ rows, ref_rows: ref = [], meta }) {
 
 /** uoc: các số là số ước tính → chú thích ghi ≈. */
 async function doughnut(canvasId, labels, values, uoc = false) {
-    const Chart = await loadChartLib();
+    // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
+    const Chart = await loadChartLib().catch((e) => { fill(`${canvasId}-wrap`, errorState(e, 'Không tải được biểu đồ')); });
     const el = document.getElementById(canvasId);
     if (!el) return;
     const total = values.reduce((a, b) => a + b, 0) || 1;
@@ -168,8 +169,8 @@ export async function render({ container, isCurrent }) {
     };
     // Ba khối có cùng ba kỳ nên cùng một câu ghi chú: khối nào về trước ghi trước, khối thẻ tổng lỗi thì hai bảng vẫn có chỗ giải thích dấu ≈
     const ghiChu = (meta) => { if (!document.getElementById('tq-so-cu')?.innerHTML) fill('tq-so-cu', ghiChuSoCu(meta)); };
-    const block = (promise, onOk, targetId) => promise.then((res) => { if (isCurrent()) onOk(res); })
-        .catch((err) => { if (isCurrent()) fill(targetId, errorState(err)); });
+    const block = (promise, onOk, ...targetIds) => promise.then((res) => { if (isCurrent()) onOk(res); })
+        .catch((err) => { if (isCurrent()) targetIds.forEach((id) => fill(id, errorState(err))); });
 
     await Promise.all([
         block(api.kd.summary(), (r) => { fill('tq-summary', summaryHtml(r)); ghiChu(r.meta); }, 'tq-summary'),
@@ -179,7 +180,7 @@ export async function render({ container, isCurrent }) {
             const cur = r.rows.filter((x) => x.period === 'current' && x.sales > 0);
             if (!cur.length) return fill('tq-c-channels-wrap', emptyState({ title: 'Chưa có doanh số' }));
             return doughnut('tq-c-channels', cur.map((x) => x.channel), cur.map((x) => x.sales), cu.laUoc(r.meta, 'current'));
-        }, 'tq-channels'),
+        }, 'tq-channels', 'tq-c-channels-wrap'),
         block(api.kd.itemGroups(), (r) => {
             // Nhóm năm nay chưa bán chỉ có ở bảng dưới. Máy chủ xếp nhóm của hệ thống cũ sau cùng: xếp lại để phần gộp "Khác" là các nhóm nhỏ
             const ban = r.rows.filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount);

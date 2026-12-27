@@ -164,11 +164,11 @@ export async function render({ container, query, isCurrent }) {
         }
         // Biểu đồ lỗi (CDN Chart.js chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
         try { await agingChart(d, isCurrent); } catch (e) {
-            if (isCurrent()) fill('cn-chart-wrap', emptyState({ title: 'Không tải được biểu đồ', message: e?.message || '' }));
+            if (isCurrent()) fill('cn-chart-wrap', errorState(e, 'Không tải được biểu đồ'));
         }
     } catch (err) {
         if (!isCurrent()) return;
         fill('cn-kpis', errorState(err));
-        ['cn-aging', 'cn-khach', 'cn-top', 'cn-mt'].forEach((id) => fill(id, ''));
+        ['cn-aging', 'cn-chart-wrap', 'cn-khach', 'cn-top', 'cn-mt'].forEach((id) => fill(id, ''));
     }
 }

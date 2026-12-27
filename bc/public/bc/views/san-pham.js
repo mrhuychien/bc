@@ -15,6 +15,7 @@ import { hideBtn, bindHide } from '../components/hide-item.js';
 
 const PAGE = 10;
 const state = { group: 'all', rows: [], page: 0, meta: null };
+let luot = 0;   // lượt tải mới nhất: lượt cũ về sau thì bỏ
 
 function badge(v) {
     const cls = v === null || v === undefined ? 'bc-badge-muted' : (v >= 0 ? 'bc-badge-success' : 'bc-badge-danger');
@@ -52,13 +53,14 @@ function paint() {
 }
 
 async function load(group) {
+    const my = ++luot;
     state.group = group;
     state.page = 0;
     fill('sp-list', skeleton(52, 6, 8));
     fill('sp-sub', '');
     try {
         const res = await api.kd.topProducts(group);
-        if (state.group !== group) return;
+        if (my !== luot) return;
         state.rows = res.rows;
         state.meta = res.meta;
         const m = res.meta;
@@ -70,7 +72,7 @@ async function load(group) {
         fill('sp-sub', `${escapeHtml(win)}${m.item_group ? ` · nhóm "${escapeHtml(m.item_group)}"` : ''}${soCu ? `<br>${soCu}` : ''}`);
         paint();
     } catch (err) {
-        fill('sp-list', errorState(err));
+        if (my === luot) fill('sp-list', errorState(err));
     }
 }
 

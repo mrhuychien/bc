@@ -9,6 +9,7 @@ import { dataTable } from '../components/data-table.js';
 import { showToast } from '../components/toast.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
 
 function fmtDT(s) {
     if (!s) return '—';
@@ -17,10 +18,14 @@ function fmtDT(s) {
     return `${dd}/${m}/${y}${t ? ' ' + t.slice(0, 5) : ''}`;
 }
 
+let luotAn = 0, luot = 0;   // lượt tải danh sách đang ẩn, lượt tìm mới nhất: lượt cũ về sau thì bỏ
+
 async function loadHidden() {
+    const my = ++luotAn;
     fill('an-list', skeleton(44, 4, 6));
     try {
         const res = await api.hidden.list();
+        if (my !== luotAn) return;
         fill('an-count', `${res.rows.length} mã đang ẩn`);
         fill('an-list', res.rows.length ? dataTable({
             rows: res.rows, sortKey: 'hidden_on', sortDir: 'desc', emptyMessage: 'Chưa ẩn mã nào',
@@ -34,14 +39,18 @@ async function loadHidden() {
             ],
         }) : emptyState({ icon: '👁️', title: 'Chưa ẩn sản phẩm nào', message: 'Tìm mã ở ô phía trên, hoặc bấm biểu tượng 👁‍🗨 cạnh tên sản phẩm trong báo cáo.' }));
     } catch (err) {
-        fill('an-list', errorState(err));
+        if (my !== luotAn) return;
+        fill('an-count', '—');
+        thuLai(fill('an-list', errorState(err)), loadHidden);
     }
 }
 
-async function search(q) {
+async function search() {
+    const my = ++luot, q = document.getElementById('an-q')?.value || '';
     if (q.trim().length < 2) { fill('an-results', ''); return; }
     try {
         const res = await api.hidden.search(q);
+        if (my !== luot) return;
         fill('an-results', res.rows.length ? `<div class="bc-an-results">${res.rows.map((r) => `
             <div class="bc-an-row">
                 <div style="min-width:0"><b>${escapeHtml(r.item_name)}</b>
@@ -50,7 +59,7 @@ async function search(q) {
                     : `<button type="button" class="bc-btn bc-btn-sm" data-hide-code="${escapeHtml(r.item_code)}" data-hide-name="${escapeHtml(r.item_name)}"><i class="fas fa-eye-slash"></i> Ẩn</button>`}
             </div>`).join('')}</div>` : '<div class="bc-muted bc-text-sm">Không tìm thấy mã nào.</div>');
     } catch (err) {
-        fill('an-results', errorState(err));
+        if (my === luot) thuLai(fill('an-results', errorState(err)), search);
     }
 }
 
@@ -72,8 +81,7 @@ export async function render({ container }) {
         </div>
         <div class="bc-section-title">Đang ẩn</div>
         <div class="bc-card"><div id="an-list"></div></div>`;
-    const q = document.getElementById('an-q');
-    q.addEventListener('input', debounce(() => search(q.value), 300));
+    document.getElementById('an-q').addEventListener('input', debounce(search, 300));
     document.getElementById('an-results').addEventListener('click', async (e) => {
         const b = e.target.closest('[data-hide-code]');
         if (!b) return;
@@ -83,7 +91,7 @@ export async function render({ container }) {
         try {
             await api.hidden.hide(b.dataset.hideCode, note);
             showToast('Đã ẩn', 'success');
-            search(q.value);
+            search();
             loadHidden();
         } catch (err) { showToast(err.message, 'error'); b.disabled = false; }
     });
@@ -95,7 +103,7 @@ export async function render({ container }) {
             await api.hidden.unhide(b.dataset.unhide);
             showToast('Đã hiện lại', 'success');
             loadHidden();
-            if (q.value) search(q.value);
+            search();
         } catch (err) { showToast(err.message, 'error'); b.disabled = false; }
     });
     await loadHidden();

@@ -10,6 +10,7 @@ import { kpiGrid } from '../components/kpi-grid.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
 
 const charts = chartRegistry();
 const state = { thang: '' };  // CHỈ tháng người xem đã chọn và tải được — mặc định để trống = tháng hiện tại
@@ -227,11 +228,14 @@ function bindPicker(cur, extra, isCurrent) {
     const refocus = document.activeElement?.id === 'vc-thang';
     fill('vc-filter', `${monthOptions(cur)}${extra}`);
     const sel = document.getElementById('vc-thang');
-    sel?.addEventListener('change', (e) => {
-        SECTIONS.forEach((id) => fill(id, skeleton(120)));
-        load(isCurrent, e.target.value, true);
-    });
-    if (refocus) sel?.focus();
+    sel?.addEventListener('change', (e) => xin(isCurrent, e.target.value, true));
+    if (refocus) sel?.focus({ preventScroll: true });   // người xem có khi đã cuộn xuống trong lúc chờ
+}
+
+/** Xin số của một tháng: khung chờ ở mọi khối rồi tải. */
+function xin(isCurrent, thang, chon) {
+    SECTIONS.forEach((id) => fill(id, skeleton(120)));
+    load(isCurrent, thang, chon);
 }
 
 async function load(isCurrent, thang = state.thang, chon = false) {
@@ -260,13 +264,12 @@ async function load(isCurrent, thang = state.thang, chon = false) {
         fill('vc-xe', xeHtml(d.xe));
         // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
         try { await chuyenChart(d.chuyen, alive); } catch (e) {
-            if (alive()) fill('vc-chart-wrap', emptyState({ title: 'Không tải được biểu đồ', message: e?.message || '' }));
+            if (alive()) fill('vc-chart-wrap', errorState(e, 'Không tải được biểu đồ'));
         }
     } catch (err) {
         if (!alive()) return;
-        // Ô chọn tháng vẫn còn (chọn lại tháng khác / tháng cũ được) — không kẹt ở màn lỗi tới khi F5.
-        bindPicker(state.thang, '', isCurrent);
-        fill('vc-kpis', errorState(err));
+        bindPicker(thang, '', isCurrent);  // ô chọn ở tháng vừa xin: Thử lại đúng tháng đó, hoặc chọn tháng khác
+        thuLai(fill('vc-kpis', errorState(err)), () => xin(isCurrent, thang, chon));
         SECTIONS.slice(1).forEach((id) => fill(id, ''));
     }
 }

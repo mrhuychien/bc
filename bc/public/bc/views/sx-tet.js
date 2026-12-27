@@ -12,9 +12,11 @@ import { showModal } from '../components/modal.js';
 import { tabs, bindTabs } from '../components/tabs.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
 import { hideBtn, bindHide } from '../components/hide-item.js';
 
 const state = { from: null, to: null, rows: [], tab: 'tet', sort: 'stock', q: '', year: null, month: null, days: [] };
+let luot = 0, luotLich = 0;   // lượt tải mới nhất của danh sách, của lịch: lượt cũ về sau thì bỏ
 
 const sum = (rows, k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
 const pctOf = (a, b) => (b ? Math.round(a / b * 1000) / 10 : null);
@@ -101,6 +103,7 @@ function nhapLaiNote(r) {
 }
 
 function paintProducts() {
+    if (!state.rows) return;   // đang tải, hay không tải được: khung chờ, câu lỗi đang đứng đó
     const q = state.q.trim().toLowerCase();
     let rows = state.rows.filter((r) => r.group_key === state.tab);
     if (q) rows = rows.filter((r) => `${r.item_code} ${r.item_name}`.toLowerCase().includes(q));
@@ -162,17 +165,20 @@ async function openDay(iso) {
             totalRow: { item_code: 'Tổng', boxes: fmtNum(sum(rows, 'boxes')), cartons: fmtNum(sum(rows, 'cartons')), amount: fmtNum(sum(rows, 'amount')) },
         });
     } catch (err) {
-        if (body?.isConnected) body.innerHTML = errorState(err);
+        if (!body?.isConnected) return;
+        body.innerHTML = errorState(err);
+        thuLai(body, () => openDay(iso));
     }
 }
 
 async function loadMonth(year, month) {
     state.year = year; state.month = month;
-    const el = document.getElementById('sx-cal');
+    const el = document.getElementById('sx-cal'), my = ++luotLich;
     if (!el) return;
     el.innerHTML = skeleton(360);
     try {
         const res = await api.sx.dailySummary(year, month);
+        if (my !== luotLich) return;
         state.days = res.rows;
         const max = Math.max(0, ...res.rows.map((r) => r.cartons));
         const cells = {};
@@ -183,7 +189,10 @@ async function loadMonth(year, month) {
         renderCalendar(el, { year, month, cells, markTet: true, onNav: loadMonth, onSelect: openDay });
         paintMonthAvg();
     } catch (err) {
+        if (my !== luotLich) return;
         el.innerHTML = errorState(err);
+        fill('sx-avg', '');   // số của tháng xem trước đó, hay khung chờ
+        thuLai(el, () => loadMonth(year, month));
     }
 }
 
@@ -209,28 +218,30 @@ function paintDiag(d) {
 }
 
 async function loadItems() {
+    const my = ++luot, o = ['sx-from', 'sx-to'].map((i) => document.getElementById(i)), luc = o.map((e) => e?.value);
+    state.rows = null;
     fill('sx-stats', skeletonGrid(2, 150, 'bc-grid-2'));
     fill('sx-prods', skeleton(96, 4, 8));
     try {
         const res = await api.sx.items(state.from, state.to);
+        if (my !== luot) return;
         state.rows = res.rows;
         state.from = res.meta.from_date;
         state.to = res.meta.to_date;
-        const f = document.getElementById('sx-from'), t = document.getElementById('sx-to');
-        if (f) f.value = state.from;
-        if (t) t.value = state.to;
+        // Đang tải mà người xem đã chọn ngày khác thì để yên ô đó cho họ bấm Lọc.
+        [state.from, state.to].forEach((v, i) => { if (o[i] && o[i].value === luc[i]) o[i].value = v; });
         fill('sx-range', `${fmtDate(state.from)} → ${fmtDate(state.to)}${res.meta.plan_column ? '' : ' · chưa có cột kế hoạch trên Item'}`);
         paintDiag(res.meta.diag);
         paintStats();
         paintProducts();
     } catch (err) {
-        fill('sx-stats', errorState(err));
-        fill('sx-prods', '');
+        if (my !== luot) return;
+        thuLai(fill('sx-stats', errorState(err)), loadItems);
+        ['sx-prods', 'sx-tabs', 'sx-diag', 'sx-range'].forEach((id) => fill(id, ''));   // của khoảng ngày trước
     }
 }
 
-export async function render({ container }) {
-    state.rows = [];
+export async function render({ container, isCurrent }) {
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Sản xuất Hàng Tết</div>
@@ -264,6 +275,7 @@ export async function render({ container }) {
     document.getElementById('sx-sort').value = state.sort;
     document.getElementById('sx-q').value = state.q;
     bindHide(document.getElementById('sx-prods'), (code) => {
+        if (!state.rows) return;   // vừa bấm Lọc: danh sách mới đang về
         state.rows = state.rows.filter((r) => r.item_code !== code);
         paintStats();
         paintProducts();
@@ -290,6 +302,7 @@ export async function render({ container }) {
 
     const now = todayISO();
     await loadItems();
+    if (!isCurrent()) return;
     // Tháng lịch mặc định: tháng hôm nay nếu nằm trong khoảng lọc; trước khoảng → tháng đầu
     // (vd 15/06 xem mùa 01/10 → 30/04 thì mở tháng 10); sau khoảng → tháng cuối.
     const ref = state.from && now < state.from ? state.from : (state.to && now > state.to ? state.to : now);

@@ -232,10 +232,8 @@ async function load(isCurrent) {
         announce();
     } catch (err) {
         if (!alive()) return;
-        fill('tl-brief', '');
-        fill('tl-briefs', '');
-        fill('tl-stale', '');
-        fill('tl-chips', '');
+        ['tl-sub', 'tl-alert', 'tl-brief', 'tl-briefs', 'tl-stale', 'tl-chips'].forEach((id) => fill(id, ''));
+        fill('tl-mode', '—');
         fill('tl-list', errorState(err));
     }
 }

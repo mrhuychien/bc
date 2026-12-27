@@ -17,6 +17,7 @@ import { kpiGrid } from '../components/kpi-grid.js';
 import { showToast } from '../components/toast.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { baoTaiTrang, doiLoi, loiMayChu, nutLoi } from '../lib/loi.js';
 
 const TOI_DA_MB = 24;                   // như GH_TEP của bc.api.ls_nap
 const CHO_TOI_DA = 180 * 1000;          // ms — quá lâu thế này thì thôi chờ một lượt gửi file
@@ -124,33 +125,24 @@ function veTin() {
 const dangMo = () => !!document.getElementById('nl-body');
 
 /** Ghi lời báo vào chỗ `o`. Người dùng đang ở màn khác thì báo nổi ngay, và giữ lời để lần mở màn sau còn thấy. */
-function bao(o, loai, chu, them = '') {
+function bao(o, loai, chu, them = baoTaiTrang(chu) ? `<br>${nutLoi('tai-trang')}` : '') {
     st.tin = { o, loai, chu, them, cho: !dangMo() };
     if (st.tin.cho) showToast(chu, { ok: 'success', loi: 'error' }[loai] || 'info', 8000);
 }
 
 // ─── Gọi máy chủ ─────────────────────────────────────────────────────────────
-const loiMang = (chu) => Object.assign(new Error(chu), { mang: true });
+/** Chưa rõ lệnh đã chạy xong hay chưa: câu báo không mời làm lại, màn đọc lại trạng thái rồi mới nói tiếp. */
+const loiMang = (chu) => Object.assign(new Error(chu.replace(/ Thử lại .*$/, '')), { mang: true });
 const cauTron = (chu) => (/[.!?…]\s*$/.test(chu) ? chu : `${chu}.`);          // lời của máy chủ có thể không có dấu chấm cuối
 
-/** Gọi qua lib/api.js; trình duyệt báo đứt mạng bằng TypeError ("Failed to fetch") → lời tiếng Việt, đánh dấu `mang`. */
+/** Gọi qua lib/api.js; đứt mạng (bản cũ của lib/api.js báo bằng TypeError) hay máy chủ báo 5xx → đánh dấu `mang`. */
 async function goi(viec) {
     try {
         return await viec();
     } catch (err) {
-        if (err instanceof TypeError) throw loiMang('Mất kết nối tới máy chủ.');
-        throw err;
+        if (err instanceof TypeError || err.status === 0) throw loiMang('Mất kết nối tới máy chủ.');
+        throw err.status >= 500 ? loiMang(err.message) : err;
     }
-}
-
-/** Lời của máy chủ trong phản hồi lỗi — đọc như serverMessage() của lib/api.js (hàm đó không xuất ra ngoài). */
-function loiMayChu(data) {
-    try {
-        const ds = JSON.parse(data._server_messages || '[]')
-            .map((m) => { try { return JSON.parse(m).message; } catch { return m; } }).filter(Boolean);
-        if (ds.length) return String(ds[0]).replace(/<[^>]+>/g, '');
-    } catch { /* không phải JSON */ }
-    return data.exception ? String(data.exception).split(':').slice(1).join(':').trim() || data.exception : null;
 }
 
 /** Gửi file đang giữ tới preview / commit: multipart, tiêu đề như call() của lib/api.js. Máy chủ từ chối (4xx) → Error mang lời
@@ -185,8 +177,8 @@ async function guiTep(lenh, them = {}) {
     if (res.ok && data) return data.message;
     if (!data && (res.ok || res.status >= 500)) throw loiMang(`Máy chủ không trả lời trọn vẹn (${res.status}).`);
     if (res.status === 413) throw new Error('Máy chủ không nhận file lớn như vậy (413) — chưa gửi được gì.');
-    const loi = (data && loiMayChu(data)) || `Lỗi máy chủ (${res.status})`;
-    throw res.status >= 500 ? loiMang(loi) : new Error(loi);
+    const loi = loiMayChu(res.status, data);
+    throw res.status >= 500 ? loiMang(loi.message) : loi;
 }
 
 /** Đọc lại trạng thái sau một thay đổi. Không đọc được thì giữ số cũ trên màn kèm lời nhắc — lệnh vừa xong không vì thế mà lỗi.
@@ -227,7 +219,7 @@ async function chay(o, chu, el, viec, veLai = []) {
     try {
         if (await viec() === true) veLai = [];
     } catch (err) {
-        if (err.mang || err.status >= 500) {
+        if (err.mang) {
             await docLai();
             boXem();
             veLai = [];
@@ -858,7 +850,8 @@ function thuTu() {
 
 /** Lời nhắc đầu màn: thao tác vừa rồi đã xong nhưng chưa đọc lại được trạng thái. */
 const cuHtml = () => `<div class="bc-alert nl-canh" id="nl-cu">Chưa đọc lại được trạng thái sau thao tác vừa rồi
-    (${escapeHtml(st.cu)}) Số bên dưới có thể là số trước thao tác đó. ${nut('doc-lai', 'Đọc lại', { kieu: 'bc-btn-sm' })}${oTin('cu')}</div>`;
+    (${escapeHtml(st.cu)}) Số bên dưới có thể là số trước thao tác đó. ${baoTaiTrang(st.cu) ? nutLoi('tai-trang') : ''}
+    ${nut('doc-lai', 'Đọc lại', { kieu: 'bc-btn-sm' })}${oTin('cu')}</div>`;
 
 /** Vẽ lại các khối nêu tên; không nêu = cả màn (cũng vậy khi lời nhắc đầu màn phải hiện hay phải mất). Đang ở màn khác thì thôi —
  *  lần mở màn sau vẽ từ st. */
@@ -877,7 +870,7 @@ const LENH = {
     'toi-nap': () => { cuonToi('nl-nap', 'start'); document.getElementById('nl-tep')?.focus({ preventScroll: true }); },
     'doc-lai': (el) => (st.do ? LENH['hoi-lai'](el) : chay('cu', 'Đang đọc lại…', el, async () => {
         await docLai();
-        if (st.cu) bao('cu', 'loi', st.cu); else boXem();
+        if (st.cu) bao('cu', 'loi', st.cu, ''); else boXem();   // nút, nếu có, đã nằm ngay phía trên
     })),
     'luu-moc': luuMoc,
     'dung': doiDung,
@@ -907,7 +900,7 @@ export async function render({ container, isCurrent }) {
         return;
     }
     if (!api.lsNap) {   // tab mở từ trước khi có màn này còn giữ lib/api.js cũ
-        container.innerHTML = emptyState({ icon: '🔄', title: 'Trang vừa có bản mới', message: 'Tải lại trang rồi mở lại màn này.' });
+        container.innerHTML = emptyState({ icon: '🔄', title: 'Trang vừa có bản mới', message: 'Tải lại trang để dùng màn này.', action: nutLoi('tai-trang') });
         return;
     }
     container.innerHTML = `
@@ -942,7 +935,7 @@ export async function render({ container, isCurrent }) {
         boXem();
     }
     try {
-        const tt = await goi(() => api.lsNap.status());
+        const tt = await api.lsNap.status();
         if (!isCurrent()) return;
         st.tt = tt;
         st.cu = '';
@@ -950,6 +943,8 @@ export async function render({ container, isCurrent }) {
         ve();
         if (st.tin) st.tin.cho = false;
     } catch (err) {
-        if (isCurrent()) body.innerHTML = errorState(err);
+        if (!isCurrent()) return;
+        const { cau, viec } = doiLoi(err);   // tab mở từ trước giữ errorState() cũ, hàm đó in nguyên câu của trình duyệt
+        body.innerHTML = errorState(Object.assign(new Error(cau), { viec }));
     }
 }

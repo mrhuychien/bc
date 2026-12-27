@@ -1303,6 +1303,7 @@ function canhKhung() {
     soi();
 }
 const LOI_500 = { status: 500, contentType: 'application/json', body: J({ exc_type: 'Exception', exception: 'Exception: hỏng thử' }) };
+const CAU_500 = 'Máy chủ gặp lỗi. Thử lại sau ít phút.';
 async function kbDoiNhanh(base) {
     const tag = '[15/12/2026 Theo ngày, đổi nhanh]', P = await trang(base), { page } = P, giu = [];
     await xem(P, 'ngay');
@@ -1871,7 +1872,7 @@ async function kbLoiTrong(base) {
     const du = await doc('');
     for (const [api, ten, bang, bieu] of [[API_NHOM, 'Ngành hàng', 'tq-ss-groups', 'tq-c-groups'],
         [API_KHACH, 'Top khách hàng', 'tq-ss-customers', 'tq-c-customers']]) {
-        for (const [kieu, chanLai, w] of [['lỗi', hong, ['⚠️', 'Không tải được dữ liệu', 'hỏng thử']],
+        for (const [kieu, chanLai, w] of [['lỗi', hong, ['⚠️', 'Không tải được dữ liệu', CAU_500, 'Thử lại']],
             ['trống', rong, ['📭', 'Chưa có doanh số']]]) {
             await chanLai(api);
             const sau = await doc(`${bang}=${kieu === 'lỗi' ? 1 : 0}`), mat = hieu(du, sau).map((x) => x.split(' › ')[0]);
@@ -2101,8 +2102,8 @@ async function kbTabCu(base) {
         && document.querySelectorAll('#bc-view table.bc-table tbody tr').length > 2),
     await page.$eval('#bc-view', (x) => x.textContent.slice(0, 200)));
     await page.evaluate(() => { location.hash = '#/nap-lich-su'; });
-    await page.waitForFunction(() => /Tải lại trang rồi mở lại màn này|nl-body/.test(document.getElementById('bc-view').innerHTML));
-    same(`${tag} #/nap-lich-su mời tải lại trang`, await chu(page, '#bc-view .bc-empty-title'), ['Trang vừa có bản mới']);
+    await page.waitForFunction(() => /data-tai-trang|nl-body/.test(document.getElementById('bc-view').innerHTML));
+    same(`${tag} #/nap-lich-su mời tải lại trang`, await chu(page, '#bc-view .bc-empty-title, #bc-view [data-tai-trang]'), ['Trang vừa có bản mới', 'Tải lại trang']);
     await dong(P, tag);
 }
 /** Trang mở giữa lúc deploy: màn mới và lib/ mới (có xin số năm trước) mà components/data-table.js, shell.css còn cũ → có cột

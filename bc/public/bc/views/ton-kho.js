@@ -408,7 +408,7 @@ async function loadTrend(alive) {
         bindNxt();
         paintHealth();
         try { await trendChart(t.trend, alive); } catch (e) {
-            if (alive()) fill('tk-chart-wrap', `<div class="bc-muted bc-text-sm">Biểu đồ chưa hiện được (${escapeHtml(e?.message || 'lỗi mạng')}).</div>`);
+            if (alive()) fill('tk-chart-wrap', errorState(e, 'Không tải được biểu đồ'));
         }
     } catch (err) {
         if (!alive()) return;

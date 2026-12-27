@@ -814,7 +814,13 @@ function cungCho(K, nhan, thay, cho) {
     K.bang(nhan, a, b);
     K.kiem(`${nhan}: đúng chỗ cuộn`, Math.abs(y - y0) <= 3, `${y} ≠ ${y0}`);
 }
-const cuonToi = async (M, y) => { await M.page.evaluate((v) => window.scrollTo(0, v), y); await M.page.waitForTimeout(320); };
+/** Đợi màn cất chỗ đang cuộn tới: sau khi ngừng cuộn 0,2 giây, máy đang chạy nhiều việc thì lâu hơn. Màn không cất thì phép so ở sau nói ra. */
+const catCho = async (M) => {
+    await M.page.waitForTimeout(320);
+    await M.page.waitForFunction(() => !/^#\/(cong-no|phai-tra)/.test(location.hash) || (history.state?.bcCn?.y || 0) === Math.round(window.scrollY),
+        null, { polling: 30, timeout: 5000 }).catch(() => {});
+};
+const cuonToi = async (M, y) => { await M.page.evaluate((v) => window.scrollTo(0, v), y); await catCho(M); };
 /** Nơi con trỏ bàn phím đang đứng: mã người ở tên đang được chọn, '' = không ở tên ai. */
 const conTro = (M) => M.page.evaluate(() => document.activeElement?.dataset?.cnMa || '');
 const trongManHinh = (M, ma) => M.page.evaluate((m) => { const o = [...document.querySelectorAll('.bc-cn-ds a[data-cn-ma]')].find((a) =>
@@ -902,6 +908,150 @@ NHOM.giu = async (K) => {
         K.bang(T('Quay lại qua hai màn vẫn về đúng danh sách đang xem'), conLai, choConLai);
         K.kiem(T('Quay lại qua hai màn vẫn đúng chỗ cuộn'), Math.abs(yCu - yTruoc) <= 63, `${yCu} ≠ ${yTruoc}`);
         await dong2(M, B.ten);
+    }));
+
+    // Đang đọc sổ ở cuối trang một khách, quay lại đúng lúc riêng phần sổ hỏng: trang ngắn lại. Bấm Thử lại ở khối sổ, sổ về đủ thì về chỗ đang đọc
+    // (có cuộn một chút để tìm nút cũng vậy); trong lúc chờ mà tự cuộn thì thôi. Không bấm Thử lại mà bấm Làm mới, hay đi rồi quay lại, cũng về chỗ đang đọc
+    await Promise.all([[1366, 0, 0], [390, 0, 0], [390, -120, 0], [390, 0, -120], [1366, 0, 0, 'Làm mới'], [390, 0, 0, 'đi rồi quay lại']].map(async ([rong, truocBam, dangCho, cach = 'Thử lại']) => {
+        const S = await mo(K, { rong, duong: lienKhach('KH-N01'), chapNhan: [500] }), { page } = S, dau = () => page.evaluate(() => Math.round(window.scrollY));
+        const cuonThem = async (v) => { if (v) { await page.evaluate((b) => window.scrollBy(0, b), v); await page.waitForTimeout(60); } };
+        await soXong(S);
+        const y = await page.evaluate(() => { document.querySelector('.bc-cn-so tbody tr:last-child').scrollIntoView({ block: 'center' }); return Math.round(window.scrollY); });
+        await catCho(S);
+        await sang(S, '#/phai-tra');
+        let lan = 0;
+        await page.route(duongApi(SO_KHACH), async (r) => {
+            if (!lan++) return r.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+            await new Promise((ok) => { setTimeout(ok, 400); });
+            return r.continue();
+        });
+        await lam(S, () => page.goBack());
+        await page.waitForSelector('#ct-so [data-thu-lai]');
+        await page.waitForFunction(() => !document.getElementById('bc-view').style.minHeight);   // tải xong, thôi giữ sẵn chiều cao
+        const luc = await dau();
+        await cuonThem(truocBam);
+        if (cach === 'Làm mới') await lam(S, () => page.click('#bc-btn-refresh'));
+        else if (cach === 'đi rồi quay lại') { await page.waitForTimeout(320); await sang(S, '#/phai-tra'); await lam(S, () => page.goBack()); }
+        else await page.evaluate(() => document.querySelector('#ct-so [data-thu-lai]').click());
+        await cuonThem(dangCho);
+        await soXong(S);
+        const ve = await dau(), viec = truocBam ? 'cuộn một chút tới nút, ' : '';
+        K.kiem(`${rong}px, đang đọc sổ của một khách (${y}px), quay lại đúng lúc phần sổ hỏng (${luc}px), ${viec}${cach}${dangCho ? ', đang chờ thì tự cuộn → đứng yên chỗ vừa cuộn tới' : ' → về chỗ đang đọc'}`,
+            luc < y - 100 && Math.abs(ve - (dangCho ? luc + dangCho : y)) <= 3, J([y, luc, ve]));
+        await dong2(S, `${rong}px, sổ hỏng lúc quay lại`);
+    }));
+
+    // Thử lại ở khối sổ chỉ kéo trang khi lúc hỏng trang ngắn quá, chưa về tới chỗ đang đọc. Chỗ đó ở phần trên, hay đã về tới rồi mới đổi kỳ mà hỏng, thì đứng yên
+    await Promise.all([1366, 390].map(async (rong) => {
+        const S = await mo(K, { rong, duong: lienKhach('KH-N01'), chapNhan: [500] }), { page } = S, dau = () => page.evaluate(() => Math.round(window.scrollY));
+        const thuLai = async () => {
+            await page.waitForSelector('#ct-so [data-thu-lai]');
+            await page.waitForFunction(() => !document.getElementById('bc-view').style.minHeight);
+            const y = [await dau()];
+            await page.evaluate(() => document.querySelector('#ct-so [data-thu-lai]').scrollIntoView({ block: 'center' }));
+            y.push(await dau());
+            await page.click('#ct-so [data-thu-lai]');
+            await soXong(S);
+            await page.waitForTimeout(350);
+            return [...y, await dau()];
+        };
+        let hong = 0;
+        await page.route(duongApi(SO_KHACH), (r) => (hong-- > 0 ? r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : r.continue()));
+        await soXong(S);
+        await cuonToi(S, 120);
+        await sang(S, '#/phai-tra');
+        hong = 1;
+        await lam(S, () => page.goBack());
+        const a = await thuLai();
+        K.kiem(`${rong}px, đang đọc phần trên của một khách (120px), quay lại đúng lúc phần sổ hỏng: đã về đúng chỗ; cuộn xuống khối sổ (${a[1]}px) bấm Thử lại → đứng yên ở khối sổ`,
+            a[0] === 120 && a[1] > 200 && Math.abs(a[2] - a[1]) <= 2, J(a));
+        const y = await page.evaluate(() => { document.querySelector('.bc-cn-so tbody tr:last-child').scrollIntoView({ block: 'center' }); return Math.round(window.scrollY); });
+        await catCho(S);
+        await sang(S, '#/phai-tra');
+        await lam(S, () => page.goBack());
+        await soXong(S);
+        await page.waitForTimeout(350);
+        const ve = await dau();
+        hong = 1;
+        await page.evaluate(() => document.querySelector('[data-tabs="ct-ky"]').scrollIntoView({ block: 'center' }));
+        await page.click('[data-tabs="ct-ky"] [data-tab-key="12"]');
+        const b = await thuLai();
+        K.kiem(`${rong}px, quay lại đã đọc tiếp sổ (${y}px) rồi cuộn lên đổi kỳ: kỳ đó hỏng, bấm Thử lại → đứng yên ở khối sổ (${b[1]}px)`,
+            Math.abs(ve - y) <= 2 && b[1] < y - 100 && Math.abs(b[2] - b[1]) <= 2, J([y, ve, b]));
+        // Quay lại đúng lúc sổ hỏng, chưa tới được chỗ đang đọc, rồi chọn kỳ khác mà vẫn hỏng: kỳ khác là sổ khác, chỗ đọc dở của kỳ cũ thôi không tính nữa
+        const y2 = await page.evaluate(() => { document.querySelector('.bc-cn-so tbody tr:last-child').scrollIntoView({ block: 'center' }); return Math.round(window.scrollY); });
+        await catCho(S);
+        await sang(S, '#/phai-tra');
+        hong = 2;
+        await lam(S, () => page.goBack());
+        await page.waitForSelector('#ct-so [data-thu-lai]');
+        await page.waitForFunction(() => !document.getElementById('bc-view').style.minHeight);
+        const ngan = await dau();
+        await page.evaluate(() => document.querySelector('[data-tabs="ct-ky"]').scrollIntoView({ block: 'center' }));
+        await page.click('[data-tabs="ct-ky"] [data-tab-key="het"]');
+        await page.waitForFunction(() => !document.querySelector('#ct-so .bc-cn-cho'));
+        const c = await thuLai();
+        K.kiem(`${rong}px, đang đọc sổ (${y2}px), quay lại đúng lúc phần sổ hỏng (${ngan}px), chọn kỳ khác cũng hỏng, bấm Thử lại → đứng yên ở khối sổ (${c[1]}px)`,
+            ngan < y2 - 100 && c[1] < y2 - 100 && Math.abs(c[2] - c[1]) <= 2, J([y2, ngan, c]));
+        await dong2(S, `${rong}px, Thử lại ở khối sổ thì đứng yên`);
+    }));
+
+    // Đang đọc sổ ở cuối trang, sang một màn ngắn hơn rồi Quay lại, máy chủ chậm. Chrome mới nhớ chỗ nó chưa đưa tới được (hết cỡ của màn kia) và tự cuộn
+    // tới đó khi trang dài ra: vẫn phải ở chỗ đang đọc, suốt lúc chờ cũng vậy. Tự cuộn lúc trang còn trống thì đứng yên chỗ vừa cuộn tới
+    await Promise.all([[1366, 0], [390, 0], [390, -200], [390, -200, 'F5']].map(async ([rong, tuCuon, f5]) => {
+        const S = await mo(K, { rong, duong: lienKhach('KH-N01') }), { page } = S, dau = () => page.evaluate(() => Math.round(window.scrollY));
+        await soXong(S);
+        const y = await page.evaluate(() => { document.querySelector('.bc-cn-so tbody tr:last-child').scrollIntoView({ block: 'center' }); return Math.round(window.scrollY); });
+        await catCho(S);
+        if (f5) {
+            // Tải lại trang mà tệp của màn về chậm, máy bận nên khung hình đầu cũng tới chậm: tự cuộn lúc màn còn chưa chạy cũng là chỗ người xem muốn đứng
+            await page.addInitScript(() => {
+                const that = window.requestAnimationFrame.bind(window), het = performance.now() + 1000;
+                window.requestAnimationFrame = (f) => (performance.now() < het ? setTimeout(() => that(f), 400) : that(f));
+            });
+            await page.route('**/views/cong-no.js*', async (r) => { await new Promise((ok) => { setTimeout(ok, 700); }); return r.continue(); });
+            await page.reload({ waitUntil: 'commit' });
+            await page.waitForFunction(() => document.querySelector('.bc-giu-cho'), null, { polling: 30 });
+            await page.waitForTimeout(150);
+            const som = await page.evaluate((b) => { window.scrollBy(0, b); return [Math.round(window.scrollY), !!document.getElementById('ct-than')]; }, tuCuon);
+            await soXong(S);
+            await page.waitForTimeout(500);
+            K.kiem(`${rong}px, đang đọc sổ của một khách (${y}px), tải lại trang ở máy bận, tệp của màn chưa về đã tự cuộn ${tuCuon}px → đứng yên chỗ vừa cuộn tới`,
+                y > 600 && !som[1] && som[0] === y + tuCuon && Math.abs(await dau() - y - tuCuon) <= 2, J([y, som, await dau()]));
+            await dong2(S, `${rong}px, tải lại trang, tệp về chậm`);
+            return;
+        }
+        await sang(S, '#/phai-tra');
+        const dai = await page.evaluate((h) => {
+            const v = document.getElementById('bc-view'), them = document.documentElement.scrollHeight - v.offsetHeight;
+            v.firstElementChild.style.cssText = `height:${h + window.innerHeight - them - 60}px;overflow:hidden`;
+            [...v.children].slice(1).forEach((x) => x.remove());
+            window.__cho = [];
+            window.addEventListener('hashchange', () => { const ghi = () => { window.__cho.push(Math.round(window.scrollY)); window.__ghi = requestAnimationFrame(ghi); }; requestAnimationFrame(ghi); }, { once: true });
+            return document.documentElement.scrollHeight - window.innerHeight;
+        }, y - 300);
+        for (const [ham, cho1] of [[MOT_KHACH, 300], [SO_KHACH, 500]]) {
+            await page.route(duongApi(ham), async (r) => { await new Promise((ok) => { setTimeout(ok, cho1); }); return r.continue(); });
+        }
+        await page.goBack();
+        await page.waitForTimeout(150);
+        if (tuCuon) {
+            // Vừa về thì trang bị khoá cuộn chừng 0,1 giây kể từ khung hình đầu (kẻo còn trôi theo đà), máy bận thì khung hình đó tới muộn: hết khoá mới cuộn
+            await page.waitForFunction(() => window.__cho.length > 2 && getComputedStyle(document.documentElement).overflowY !== 'hidden', null, { polling: 30 });
+            await page.evaluate((b) => window.scrollBy(0, b), tuCuon);
+        }
+        await soXong(S);
+        await page.waitForTimeout(500);
+        const cacCho = await page.evaluate(() => { cancelAnimationFrame(window.__ghi); return [...new Set(window.__cho)]; }), ve = await dau(), dich = y + tuCuon;
+        K.kiem(`${rong}px, đang đọc sổ của một khách (${y}px), sang màn ngắn hơn (cuộn hết cỡ ${dai}px) rồi Quay lại, máy chủ chậm${
+            tuCuon ? `, đang chờ thì tự cuộn ${tuCuon}px → đứng yên chỗ vừa cuộn tới` : ' → vẫn ở chỗ đang đọc, suốt lúc chờ cũng vậy'}`,
+            dai > 600 && dai < y - 200 && Math.abs(ve - dich) <= 2 && cacCho.every((c) => [y, dich].some((d) => Math.abs(c - d) <= 2)), J([y, dai, ve, cacCho]));
+        await sang(S, '#/phai-tra');
+        await lam(S, () => page.goBack());
+        await soXong(S);
+        await page.waitForTimeout(350);
+        K.kiem(`${rong}px, … đi rồi về lần nữa cũng đúng chỗ đó`, Math.abs(await dau() - dich) <= 2, J([dich, await dau()]));
+        await dong2(S, `${rong}px, quay lại từ màn ngắn hơn`);
     }));
 
     // Màn thấp (điện thoại nằm ngang): khung chờ của trang mới cao hơn màn nên trình duyệt không tự về đầu trang
@@ -1778,7 +1928,7 @@ NHOM.cham = async (K) => {
         await lam(M, () => page.click('.bc-cn-ghi a[href="#/cong-no?loc=tra-truoc"]'));
         let l = await thayKhoi(M, '#cn-khach');
         K.kiem(T('"Phải thu, mục Trả trước" xuống thẳng danh sách'), !l, l);
-        await page.waitForTimeout(350);
+        await catCho(M);
         await lam(M, () => page.reload());
         l = await thayKhoi(M, '#cn-khach');
         K.kiem(T('F5 vẫn ở danh sách'), !l, l);

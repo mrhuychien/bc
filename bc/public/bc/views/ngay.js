@@ -19,6 +19,7 @@ import { renderCalendar } from '../components/calendar.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
 
 const charts = chartRegistry();
 const CHANNELS = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch'], ['showroom', 'Showroom'], ['khac', 'Khác']];
@@ -118,8 +119,9 @@ async function showSoCu(alive, d) {
     const { bottom, height } = khung.getBoundingClientRect();
     khung.innerHTML = soCuHtml(r, d);
     khung.style.visibility = '';
-    // Người xem đã cuộn qua khung mà khung cao lên / thấp đi: giữ nguyên chỗ đang xem (trình duyệt có scroll anchoring tự lo).
-    if (bottom < 0 && !window.CSS?.supports?.('overflow-anchor', 'auto')) window.scrollBy(0, khung.offsetHeight - height);
+    // Người xem đã cuộn qua khung mà khung cao lên / thấp đi: giữ nguyên chỗ đang xem (trình duyệt có scroll anchoring tự lo; đang về chỗ cũ
+    // thì chỗ đó đã tính cả khung này: lib/cho-cuon.js).
+    if (bottom < 0 && !khung.closest('.bc-giu-cho') && !window.CSS?.supports?.('overflow-anchor', 'auto')) window.scrollBy(0, khung.offsetHeight - height);
 }
 
 // ─── Thanh lọc + URL ─────────────────────────────────────────────────────────
@@ -146,7 +148,7 @@ function syncUrl() {
     if (state.k) qs.set('k', state.k);
     if (state.day) qs.set('d', state.day);
     const s = qs.toString();
-    history.replaceState(null, '', `#/ngay${s ? `?${s}` : ''}`);
+    history.replaceState(history.state, '', `#/ngay${s ? `?${s}` : ''}`);
 }
 
 // ─── Ô số + dòng ngày cao nhất ───────────────────────────────────────────────
@@ -454,7 +456,7 @@ async function showOrders(isCurrent) {
         paintOrders();
     } catch (err) {
         if (my !== ordSeq || !isCurrent()) return;
-        fill('ng-orders-body', errorState(err, 'Không tải được đơn hàng của ngày'));   // lỗi chỉ hỏng thẻ này
+        thuLai(fill('ng-orders-body', errorState(err, 'Không tải được đơn hàng của ngày')), () => showOrders(isCurrent));   // lỗi chỉ hỏng thẻ này
     }
 }
 
@@ -487,8 +489,10 @@ async function drawCharts(d, alive) {
         backgroundColor: CH_COLOR[k] || CH_COLOR.khac, borderWidth: 0, borderRadius: 3, maxBarThickness: 26, stack: 'ban' }));
     if (!sets.length) fill('ng-stack-wrap', emptyState({ icon: '📭', title: 'Tháng này chưa có doanh số bán ra' }));
     const Chart = await loadChartLib();
-    if (!alive() || !document.getElementById('ng-cum')) return;   // đã đổi bộ lọc / sang màn khác
+    if (!alive() || !document.getElementById('ng-cum-wrap')) return;   // đã đổi bộ lọc / sang màn khác
     charts.destroy();
+    // Lần trước chưa tải được thư viện: khung đang là câu lỗi
+    ['ng-cum', ...(sets.length ? ['ng-stack'] : [])].filter((id) => !document.getElementById(id)).forEach((id) => fill(`${id}-wrap`, `<canvas id="${id}"></canvas>`));
     const labels = days.map((x) => `${x.day}`);
     const legend = { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } };
     const el1 = document.getElementById('ng-stack');
@@ -609,6 +613,7 @@ async function load(isCurrent, keepDay) {
         fill('ng-so-cu', '');
         body.style.minHeight = '';
         body.innerHTML = errorState(err, 'Không tải được doanh số theo ngày');
+        thuLai(body, () => load(isCurrent, keepDay));
         return;
     }
     state.d = d;
@@ -622,13 +627,10 @@ async function load(isCurrent, keepDay) {
     showSoCu(alive, d);          // không chờ: số phụ về sau thì hiện sau
     if (!d.meta.days_passed) return;
     // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
-    const drawn = drawCharts(d, alive).catch((e) => {
-        if (!alive()) return;
-        const box = emptyState({ title: 'Không tải được biểu đồ', message: e?.message || '' });
-        fill('ng-stack-wrap', box);
-        fill('ng-cum-wrap', box);
+    const veBieuDo = () => drawCharts(d, alive).catch((e) => {
+        if (alive()) ['ng-stack-wrap', 'ng-cum-wrap'].forEach((id) => thuLai(fill(id, errorState(e, 'Không tải được biểu đồ')), veBieuDo));
     });
-    await Promise.all([drawn, showOrders(alive)]);
+    await Promise.all([veBieuDo(), showOrders(alive)]);
 }
 
 export async function render({ container, query, isCurrent = () => true }) {

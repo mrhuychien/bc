@@ -30,9 +30,11 @@ body main.container, body .page-content-wrapper, body .page_content, body .page-
   "imports": {
     "/assets/bc/bc/lib/api.js": "/assets/bc/bc/lib/api.js?v={{ bc_v }}",
     "/assets/bc/bc/lib/chart.js": "/assets/bc/bc/lib/chart.js?v={{ bc_v }}",
+    "/assets/bc/bc/lib/cho-cuon.js": "/assets/bc/bc/lib/cho-cuon.js?v={{ bc_v }}",
     "/assets/bc/bc/lib/dom.js": "/assets/bc/bc/lib/dom.js?v={{ bc_v }}",
     "/assets/bc/bc/lib/format.js": "/assets/bc/bc/lib/format.js?v={{ bc_v }}",
     "/assets/bc/bc/lib/leaflet.js": "/assets/bc/bc/lib/leaflet.js?v={{ bc_v }}",
+    "/assets/bc/bc/lib/loi.js": "/assets/bc/bc/lib/loi.js?v={{ bc_v }}",
     "/assets/bc/bc/lib/lunar.js": "/assets/bc/bc/lib/lunar.js?v={{ bc_v }}",
     "/assets/bc/bc/lib/nav.js": "/assets/bc/bc/lib/nav.js?v={{ bc_v }}",
     "/assets/bc/bc/lib/provinces.js": "/assets/bc/bc/lib/provinces.js?v={{ bc_v }}",
@@ -99,6 +101,14 @@ body main.container, body .page-content-wrapper, body .page_content, body .page-
 
 <script type="module" src="/assets/bc/bc/shell.js?v={{ frappe.utils.now() | replace(' ', 'T') | replace(':', '-') }}"></script>
 <script>
+// Safari dưới 16.4 không hiểu import map nên xin lib/, components/ không kèm ?v=, mà /assets được giữ 1 năm: cập nhật xong máy đó
+// vẫn chạy tệp cũ. Trang mở xong thì hỏi lại máy chủ từng tệp (chưa đổi thì chỉ là một câu 304), lần mở sau là bản mới.
+window.addEventListener('load', function () {
+    if (HTMLScriptElement.supports && HTMLScriptElement.supports('importmap')) return;
+    Object.keys(JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports).forEach(function (tep) {
+        fetch(tep, { cache: 'no-cache' }).catch(function () {});
+    });
+});
 // Shell cũ do cache CDN/proxy: so BUILD server kỳ vọng vs BC.build đang chạy → banner đỏ.
 window.addEventListener('load', function () {
     setTimeout(function () {

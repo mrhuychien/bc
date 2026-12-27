@@ -10,6 +10,7 @@ import { showModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { doiLoi, thuLai } from '../lib/loi.js';
 
 function fmtDT(s) {
     if (!s) return '—';
@@ -43,19 +44,30 @@ function leaderCard(l) {
     </div>`;
 }
 
+let luot = 0;   // lượt tải danh sách mới nhất: lượt cũ về sau thì bỏ
+
 async function loadList() {
+    const my = ++luot;
     fill('cs-list', skeleton(110, 3, 10));
     try {
         const res = await api.share.list();
+        if (my !== luot) return;
         fill('cs-list', res.leaders.length ? res.leaders.map(leaderCard).join('')
             : emptyState({ icon: '👥', title: 'Chưa có tài khoản lãnh đạo', message: 'Tạo tài khoản ở khung phía trên.' }));
     } catch (err) {
-        fill('cs-list', errorState(err));
+        if (my === luot) thuLai(fill('cs-list', errorState(err)), loadList);
     }
 }
 
+/** Lệnh không xong. Đứt mạng, máy chủ lỗi: có thể đã chạy rồi, bấm lại là thêm một tài khoản, một link nữa → cho xem danh sách mới trước. */
+function baoLoi(err) {
+    if (err.status && err.status < 500) { showToast(doiLoi(err).cau, 'error'); return; }
+    showToast('Chưa rõ máy chủ đã làm xong chưa. Xem danh sách bên dưới trước khi bấm lại.', 'warning', 8000);
+    loadList();
+}
+
 /** Hiện QR + link vừa cấp (token chỉ thấy 1 lần) — copy / chia sẻ / tải ảnh QR. */
-async function showLink(res, name) {
+function showLink(res, name) {
     if (!res.url) { showToast(res.message || 'Đã cấp quyền xem', 'success'); return; }
     const body = showModal({
         title: `Link đăng nhập · ${name || res.user}`,
@@ -75,7 +87,7 @@ async function showLink(res, name) {
             </div>
         </div>`,
     });
-    await drawQr(body?.querySelector('#cs-qr'), res.url, 220);
+    drawQr(body?.querySelector('#cs-qr'), res.url, 220);   // không chờ: thư viện về chậm thì link vẫn chép, gửi được
     body?.querySelector('#cs-copy')?.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(res.url); showToast('Đã sao chép link', 'success'); }
         catch { window.getSelection().selectAllChildren(body.querySelector('#cs-url')); showToast('Bấm giữ để sao chép', 'info'); }
@@ -85,7 +97,7 @@ async function showLink(res, name) {
     });
     body?.querySelector('#cs-dl')?.addEventListener('click', () => {
         const src = body.querySelector('#cs-qr canvas')?.toDataURL() || body.querySelector('#cs-qr img')?.src;
-        if (!src) return;
+        if (!src) { showToast('Chưa có mã QR để tải', 'info'); return; }
         const a = document.createElement('a');
         a.href = src;
         a.download = `QR-bao-cao-${(name || 'lanh-dao').replace(/\s+/g, '-')}.png`;
@@ -102,10 +114,10 @@ async function onCreate(e) {
     try {
         const res = await api.share.create(name, v('cs-mobile'), v('cs-email'), v('cs-label'));
         ['cs-name', 'cs-mobile', 'cs-email', 'cs-label'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
-        await showLink(res, res.full_name);
+        showLink(res, res.full_name);
         loadList();
     } catch (err) {
-        showToast(err.message, 'error');
+        baoLoi(err);
     } finally {
         btn.disabled = false;
     }
@@ -118,10 +130,10 @@ async function onGrant(e) {
     btn.disabled = true;
     try {
         const res = await api.share.grantExisting(user, document.getElementById('cs-label')?.value.trim());
-        await showLink(res, user);
+        showLink(res, user);
         loadList();
     } catch (err) {
-        showToast(err.message, 'error');
+        baoLoi(err);
     } finally {
         btn.disabled = false;
     }
@@ -136,7 +148,7 @@ async function onListClick(e) {
             const label = window.prompt('Ghi chú cho link (vd: "iPhone anh Hùng", bỏ trống cũng được):', '');
             if (label === null) return;
             issue.disabled = true;
-            await showLink(await api.share.issue(issue.dataset.issue, label), issue.dataset.name);
+            showLink(await api.share.issue(issue.dataset.issue, label), issue.dataset.name);
             loadList();
         } else if (revoke) {
             if (!window.confirm('Thu hồi link này? Thiết bị đang dùng link sẽ bị đăng xuất.')) return;
@@ -151,7 +163,7 @@ async function onListClick(e) {
             loadList();
         }
     } catch (err) {
-        showToast(err.message, 'error');
+        baoLoi(err);
         if (issue) issue.disabled = false;
     }
 }

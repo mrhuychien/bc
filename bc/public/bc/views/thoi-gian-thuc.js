@@ -16,6 +16,7 @@ import { solarToLunar } from '../lib/lunar.js';
 import { loadChartLib, chartRegistry } from '../lib/chart.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { doiLoi, nutLoi, thuLai } from '../lib/loi.js';
 
 const REFRESH_SEC = 60;
 const charts = chartRegistry();
@@ -103,9 +104,14 @@ function paintTop(d) {
 }
 
 async function paintHourly(d) {
-    const Chart = await loadChartLib().catch(() => null);
+    let Chart;
+    try { Chart = await loadChartLib(); } catch (e) {
+        thuLai(fill('lv-hourly-wrap', errorState(e, 'Không tải được biểu đồ')), () => paintHourly(last));
+        return;
+    }
+    if (!document.getElementById('lv-hourly')) fill('lv-hourly-wrap', '<canvas id="lv-hourly"></canvas>');   // lần trước tải hỏng
     const el = document.getElementById('lv-hourly');
-    if (!Chart || !el) return;
+    if (!el) return;
     const used = d.hourly.sales.map((v, h) => (v || d.hourly.production[h] ? h : null)).filter((h) => h !== null);
     const from = Math.min(6, ...used), to = Math.max(21, ...used);
     const hours = Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -498,7 +504,8 @@ async function loadHd(isCurrent) {
         sendTo3d();
     } catch (err) {
         if (my !== hdSeq || !isCurrent()) return;
-        if (err?.status === 403) {   // quản trị vừa ẩn mảng (trang mở từ trước): bỏ khối, thôi gọi
+        const { cau, viec } = doiLoi(err);
+        if (err?.status === 403 && viec !== 'tai-trang') {   // quản trị vừa ẩn mảng (trang mở từ trước): bỏ khối, thôi gọi
             hdOn = false;
             hd = null;
             document.getElementById('lv-hd')?.remove();
@@ -507,19 +514,23 @@ async function loadHd(isCurrent) {
         }
         if (!hd) {
             fill('lv-hd-sum', '');
-            fill('lv-hd-people', errorState(err, 'Không tải được hoạt động nhân viên'));
+            thuLai(fill('lv-hd-people', errorState(err, 'Không tải được hoạt động nhân viên')), () => loadHd(isCurrent));
             fill('lv-hd-feed', '');
         }
-        fill('lv-hd-note', 'Lỗi tải hoạt động nhân viên — thử lại sau');
+        fill('lv-hd-note', viec !== 'tai-trang' ? 'Lỗi tải hoạt động nhân viên — thử lại sau' : hd ? `${escapeHtml(cau)}<br>${nutLoi(viec)}` : '');   // như load()
     }
 }
 
+let luot = 0, daVe = 0;   // máy chủ trả lời chậm hơn một nhịp tự làm mới: lượt cũ về sau lượt đã vẽ thì bỏ
+
 async function load(isCurrent) {
-    const dot = document.getElementById('lv-dot');
+    const dot = document.getElementById('lv-dot'), my = ++luot;
+    const boQua = () => !isCurrent() || my < daVe;
     dot?.classList.add('bc-lv-busy');
     try {
         const d = await call('bc.api.live.get_snapshot', { hist: 1 });
-        if (!isCurrent()) return;
+        if (boQua()) return;
+        daVe = my;
         const first = !last;
         last = d;
         if (first) {
@@ -535,9 +546,14 @@ async function load(isCurrent) {
         sendTo3d();
         fill('lv-updated', `Cập nhật ${escapeHtml(d.meta.time)}`);
     } catch (err) {
-        if (!isCurrent()) return;
-        if (!last) fill('lv-kpis', errorState(err));
-        fill('lv-updated', 'Lỗi tải — thử lại sau');
+        if (boQua()) return;
+        const { cau, viec } = doiLoi(err);
+        if (!last) {
+            thuLai(fill('lv-kpis', errorState(err)), () => load(isCurrent));
+            ['lv-feed', 'lv-hourly-wrap', 'lv-top'].forEach((id) => fill(id, ''));   // không để khung chờ chạy mãi
+        }
+        // Hết phiên thì tự làm mới bao nhiêu lần cũng vậy. Đang có số thì nói rõ ngay ở dòng "Cập nhật", chưa có thì khối lỗi ở dưới đã nói.
+        fill('lv-updated', viec !== 'tai-trang' ? 'Lỗi tải — thử lại sau' : last ? `${escapeHtml(cau)}<br>${nutLoi(viec)}` : '');
     } finally {
         dot?.classList.remove('bc-lv-busy');
     }
@@ -584,7 +600,7 @@ export async function render({ container, isCurrent }) {
             <div class="bc-lv-grid">
                 <div class="bc-lv-card"><div class="bc-lv-title">⚡ Hoạt động trong ngày</div><div id="lv-feed">${skeleton(48, 5, 6)}</div></div>
                 <div class="bc-lv-col">
-                    <div class="bc-lv-card"><div class="bc-lv-title">⏱️ Theo giờ hôm nay</div><div class="bc-chart-wrap"><canvas id="lv-hourly"></canvas></div></div>
+                    <div class="bc-lv-card"><div class="bc-lv-title">⏱️ Theo giờ hôm nay</div><div class="bc-chart-wrap" id="lv-hourly-wrap"><canvas id="lv-hourly"></canvas></div></div>
                     <div class="bc-lv-card"><div class="bc-lv-title">🥇 Sản xuất nhiều nhất hôm nay</div><div id="lv-top">${skeleton(32, 4, 6)}</div></div>
                 </div>
             </div>

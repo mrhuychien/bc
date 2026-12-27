@@ -15,6 +15,7 @@ import { dataTable } from '../components/data-table.js';
 import { showModal } from '../components/modal.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
 
 const CHANNELS = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch'], ['showroom', 'Showroom'], ['khac', 'Khác']];
 const CH_LABEL = Object.fromEntries(CHANNELS.slice(1));
@@ -40,7 +41,6 @@ const RAMP = ['#f5f3ff', '#ddd6fe', '#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed', 
 const charts = chartRegistry();
 let redraw = null;   // vẽ lại lượt mở màn hiện tại (từ phản hồi đã tải) khi bề rộng qua ngưỡng: xoay máy, kéo cửa sổ
 [WIDE, XWIDE].forEach((mq) => matchMedia(mq).addEventListener?.('change', () => redraw?.()));   // ?.: Safari trước bản 14 chưa có
-let lastUi = null;   // bộ lọc các bảng của lượt mở màn trước — chỉ dùng lại khi bấm ↻ (mở màn lại từ menu thì về mặc định)
 
 // ─── Chữ và số ───────────────────────────────────────────────────────────────
 const dash = '<span class="bc-muted">—</span>';
@@ -189,7 +189,7 @@ async function drawYears(ov, id, series, live) {
         const box = document.getElementById(`${id}-box`);
         if (live() && box) {
             box.style.height = 'auto';
-            box.innerHTML = emptyState({ icon: '📉', title: 'Không tải được biểu đồ', message: e.message });
+            box.innerHTML = errorState(e, 'Không tải được biểu đồ');
         }
         return;
     }
@@ -641,9 +641,9 @@ export async function render({ container, query, isCurrent = () => true }) {
     const state = {
         t: TABS.some(([key]) => key === q.t) ? q.t : TABS[0][0],
         k: CHANNELS.some(([key]) => key && key === q.k) ? q.k : '',
-        ui: (fresh && lastUi) || Object.fromEntries(Object.keys(DIMS).map((dim) => [dim, { m: DIMS[dim].m[0][0], kind: '', q: '', recent: true }])),
+        // Bộ lọc các bảng cất theo mục lịch sử: Quay lại, ↻ thì còn, mở lại từ menu thì về mặc định.
+        ui: Object.fromEntries(Object.keys(DIMS).map((dim) => [dim, { m: DIMS[dim].m[0][0], kind: '', q: '', recent: true, ...history.state?.bcLs?.[dim] }])),
     };
-    lastUi = state.ui;
     let seq = 0;   // lượt vẽ mới nhất: đổi tab / kênh nhanh thì phản hồi cũ về sau không đè màn mới
 
     container.innerHTML = `
@@ -687,7 +687,7 @@ export async function render({ container, query, isCurrent = () => true }) {
         if (state.t !== TABS[0][0]) qs.set('t', state.t);
         if (state.k) qs.set('k', state.k);
         const s = qs.toString();
-        history.replaceState(null, '', `#/lich-su${s ? `?${s}` : ''}`);
+        history.replaceState(history.state, '', `#/lich-su${s ? `?${s}` : ''}`);
     }
 
     function paintEmpty() {
@@ -738,12 +738,17 @@ export async function render({ container, query, isCurrent = () => true }) {
             body.querySelector('#ls-matrix-title').textContent = `${measureText(ui.m)} theo ${d.by}, từng năm tài chính${ofChannel(k)}`;
             body.querySelector('#ls-table').innerHTML = matrixTable(ov, mt, dim, k, ui, rows);
         };
+        const pick = (part) => {
+            Object.assign(ui, part);
+            try { history.replaceState({ ...history.state, bcLs: state.ui }, ''); } catch { /* Safari: quá 100 lần trong 30 giây */ }
+            paint();
+        };
         paint();
-        body.querySelector('#ls-m').addEventListener('change', (e) => { ui.m = e.target.value; paint(); });
-        body.querySelector('#ls-kind')?.addEventListener('change', (e) => { ui.kind = e.target.value; paint(); });
-        body.querySelector('#ls-recent').addEventListener('change', (e) => { ui.recent = e.target.checked; paint(); });
+        body.querySelector('#ls-m').addEventListener('change', (e) => pick({ m: e.target.value }));
+        body.querySelector('#ls-kind')?.addEventListener('change', (e) => pick({ kind: e.target.value }));
+        body.querySelector('#ls-recent').addEventListener('change', (e) => pick({ recent: e.target.checked }));
         const search = body.querySelector('#ls-q');
-        search.addEventListener('input', debounce(() => { if (search.isConnected) { ui.q = search.value; paint(); } }, 150));
+        search.addEventListener('input', debounce(() => { if (search.isConnected) pick({ q: search.value }); }, 150));
     }
 
     async function load() {
@@ -767,7 +772,7 @@ export async function render({ container, query, isCurrent = () => true }) {
             else paintOverview(ov, k, live);
         } catch (err) {
             clearTimeout(wait);
-            if (live()) { console.warn(err); body.innerHTML = errorState(err); }
+            if (live()) { console.warn(err); body.innerHTML = errorState(err); thuLai(body, load); }
         } finally {
             if (live()) { body.removeAttribute('aria-busy'); body.dataset.view = `${t}|${k}`; }
         }

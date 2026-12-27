@@ -42,6 +42,7 @@ export async function render({ container, isCurrent }) {
     try {
         res = await api.kd.monthly();
     } catch (err) {
+        if (!isCurrent()) return;
         fill('th-kpi', errorState(err));
         fill('th-wrap', '');
         fill('th-table', '');
@@ -81,13 +82,14 @@ export async function render({ container, isCurrent }) {
         cu.cauNguon(res.meta, [['current', 'Năm nay', den], ['last_year', 'Cùng kỳ', res.meta.fy.ly_end]]),
         cu.cauUoc(res.meta, [], ['current', 'last_year'])].filter(Boolean).join(' '));
 
-    const Chart = await loadChartLib();
-    if (!isCurrent() || !document.getElementById('th-bar')) return;
+    // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ: bảng bên dưới vẫn hiện.
+    const Chart = await loadChartLib().catch((e) => { if (isCurrent()) fill('th-wrap', errorState(e, 'Không tải được biểu đồ')); });
+    if (!isCurrent() || (Chart && !document.getElementById('th-bar'))) return;
     const labels = cur.map((r) => `T${r.month}`);
     const small = window.innerWidth < 640;
     // Cột của tháng đang chạy là số ước tính (uoc): ghi ≈ như trong bảng. Cột Cùng kỳ luôn là cả tháng, không phải ước tính.
     const chuCot = (v, c) => `${uoc && v && c.dataIndex === elapsed - 1 && c.datasetIndex !== 1 ? '≈ ' : ''}${fmtMoney(v)}`;
-    charts.add(new Chart(document.getElementById('th-bar'), {
+    if (Chart) charts.add(new Chart(document.getElementById('th-bar'), {
         type: 'bar',
         data: { labels, datasets: [
             { label: 'Năm nay', data: cur.map((r, i) => (i < elapsed ? coSo(r.sales, dauNay, i) : null)), backgroundColor: '#7c3aed', borderRadius: 6 },

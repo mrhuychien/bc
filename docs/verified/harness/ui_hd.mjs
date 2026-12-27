@@ -2,7 +2,7 @@
 // view thật + bc.api.hoat_dong.get_day / get_live thật trên MariaDB (seed_ui_hd.py). Hai server cùng DB: vai người xem
 // (BC Viewer) và vai quản trị (BC_UI_USER=Administrator).
 // node ui_hd.mjs <viewerBase> <adminBase>        (HD_WIDTHS=1366,390 mặc định: các bề rộng màn cho phần chính;
-//   HD_ONLY=main,live,date,url,refresh,auto,errors,liveerr,hidden — chỉ chạy các phần này, dùng khi thử phá)
+//   HD_ONLY=main,live,date,url,refresh,back,auto,errors,liveerr,hidden — chỉ chạy các phần này, dùng khi thử phá)
 //   Mỗi vai × mỗi bề rộng, #/hoat-dong: 8 ô số = summary; ô ngày / ▶ / "Hôm nay" / "x phút trước" theo giờ MÁY CHỦ (đồng hồ
 //   trình duyệt cố tình đặt lệch sang 2027); biểu đồ theo giờ = hourly / hourly_people; bảng nhân viên mọi ô = payload theo
 //   thứ tự máy chủ; chip bộ phận (đếm, lọc, aria-pressed), tìm không dấu, bấm dòng bảng bộ phận để lọc; bảng loại chứng từ;
@@ -847,6 +847,113 @@ if (on('refresh')) {
     await done(P, tag, errors);
 }
 
+// ── Đi rồi về ──
+if (on('back')) {
+    console.log('\n— Lọc bộ phận, tìm tên, mở thêm sự kiện rồi đi và về');
+    const { page: P, errors } = await open(1366, viewer, '/hoat-dong');
+    const tag = '[đi rồi về]';
+    try {
+        const m0 = (await post(P, viewer, DAY)).j.message.meta;
+        const dang = () => P.evaluate(() => [document.querySelector('#hd-chips [aria-pressed="true"]')?.getAttribute('data-hd-dept'), document.getElementById('hd-q')?.value,
+            document.querySelectorAll('#hd-people-table tbody tr').length, document.querySelectorAll('#hd-feed-body li').length]);
+        await ready(P, BADGE_TODAY(m0));
+        const goc = await dang();
+        await P.click('#hd-chips [data-hd-dept="Kinh doanh"]');
+        await P.fill('#hd-q', 'nhan');
+        await P.click('#hd-feed-more');
+        const chon = await dang();
+        const roi = async () => { await P.click('#bc-sidebar a[data-route="/thang"]'); await until(P, () => !!document.querySelector('#th-wrap canvas'), null, 20000, 'màn Theo tháng'); };
+        const ve = {};
+        for (const [ten, viec] of [['Quay lại', async () => { await roi(); await P.goBack(); }], ['tải lại trang', () => P.reload()],
+            ['↻ trên khung', async () => { await P.evaluate(() => { document.getElementById('hd-kpis').remove(); }); await P.click('#bc-btn-refresh'); }]]) {
+            await viec();
+            await ready(P, BADGE_TODAY(m0));
+            ve[ten] = await dang();
+        }
+        check(`${tag} Quay lại, tải lại trang, ↻: còn đúng bộ phận, chữ đang tìm, các sự kiện đã mở thêm`, J(goc.slice(0, 2)) === J(['', '']) && J(chon.slice(0, 2)) === J(['Kinh doanh', 'nhan'])
+            && chon[2] < goc[2] && chon[3] > goc[3] && Object.values(ve).every((v) => J(v) === J(chon)), J([goc, chon, ve]));
+        await P.fill('#hd-q', 'an');
+        const yDoc = await P.evaluate(() => { scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2); return Math.round(scrollY); });
+        await roi();
+        await P.goBack();
+        await ready(P, BADGE_TODAY(m0));
+        const choDoc = await until(P, (y) => Math.abs(scrollY - y) < 3, yDoc, 10000, 'chỗ đang đọc').then(() => true, () => false);
+        check(`${tag} vừa gõ chữ khác vào ô tìm rồi cuộn xuống ${yDoc}px, đi và Quay lại: còn chữ vừa gõ, đúng chỗ đang đọc`, yDoc > 300 && choDoc && (await dang())[1] === 'an',
+            J([yDoc, await P.evaluate(() => scrollY), await dang()]));
+        // Tải lại trang, số đã hiện mà thư viện biểu đồ còn đang về (trang còn giữ chỗ): bấm gì cũng phải như lúc đã tải xong
+        const dau = (s) => P.evaluate((x) => Math.round(document.querySelector(x).getBoundingClientRect().top), s);
+        const yenTrang = () => P.evaluate(async () => { for (let y = -1, n = 0; n < 15; n = scrollY === y ? n + 1 : 0) { y = scrollY; await new Promise((r) => { requestAnimationFrame(r); }); } });
+        const bam = async (nut, tren, moc) => {
+            const kq = [];
+            for (const cho of [false, true]) {
+                await roi();
+                await P.click('#bc-sidebar a[data-route="/hoat-dong"]');
+                await ready(P, BADGE_TODAY(m0));
+                await yenTrang();
+                await P.evaluate(([s, t]) => { const e = [...document.querySelectorAll(s)].pop(); scrollBy(0, e.getBoundingClientRect().top - t); }, [nut, tren]);
+                await sleep(100);
+                let tha = () => {};
+                if (cho) {
+                    const giu = new Promise((r) => { tha = r; });
+                    await P.route(/chart\.umd/, async (r) => { await giu; await r.fallback(); });
+                    await P.reload();
+                    await until(P, ([s, t]) => { const e = [...document.querySelectorAll(s)].pop(); return e && Math.abs(e.getBoundingClientRect().top - t) < 3 && document.querySelector('.bc-giu-cho'); }, [nut, tren], 20000, 'giữ đúng chỗ');
+                }
+                const truoc = await dau(moc);
+                const [x, z] = await P.evaluate((s) => { const r = [...document.querySelectorAll(s)].pop().getBoundingClientRect(); return [r.left + Math.min(20, r.width / 2), r.top + r.height / 2]; }, nut);
+                await P.mouse.click(x, z);
+                await sleep(300);
+                await yenTrang();
+                kq.push([truoc, await dau(moc), await P.evaluate(() => document.querySelectorAll('#hd-feed-body li').length), await P.evaluate(() => !!document.querySelector('.bc-giu-cho'))]);
+                tha();
+                await until(P, () => !document.querySelector('.bc-giu-cho'), null, 5000, 'buông chỗ');
+                await yenTrang();
+                kq[kq.length - 1].push(await dau(moc));
+                if (cho) await P.unroute(/chart\.umd/);
+            }
+            return kq;
+        };
+        const dongDuc = async (r) => { const j = await (await r.fetch()).json(); j.message.events = Array.from({ length: 4 }, () => j.message.events).flat(); await r.fulfill({ json: j }); };
+        await P.route(/hoat_dong\.get_day/, dongDuc);   // hơn 100 sự kiện: bấm xong nút vẫn còn, nằm dưới 50 dòng vừa mở
+        const them = await bam('#hd-feed-more', 500, '#hd-feed-body li:nth-child(50)');
+        await P.unroute(/hoat_dong\.get_day/);
+        check(`${tag} tải lại trang, biểu đồ chưa về đã bấm "Xem thêm": dòng cuối đang xem đứng yên, dòng mới hiện ngay dưới nó, như lúc đã tải xong`,
+            them.every(([a, b, , , c]) => Math.abs(a - b) < 3 && Math.abs(a - c) < 3) && J(them.map((x) => x[3])) === J([false, true]) && them.every((x) => x[2] === 100), J(them));
+        const phan = await bam('#hd-dept-table tbody tr', 300, '#hd-people');
+        check(`${tag} … bấm một bộ phận ở bảng Theo bộ phận: trang trượt lên đầu bảng Nhân viên đã lọc, như lúc đã tải xong`,
+            Math.abs(phan[0][1] - phan[1][1]) < 3 && Math.abs(phan[0][4] - phan[1][4]) < 3 && phan[1][0] < -100 && phan[1][1] >= 0 && phan[1][1] < 200 && J(phan.map((x) => x[3])) === J([false, true]), J(phan));
+        await P.click('#hd-chips [data-hd-dept="Kinh doanh"]');
+        await P.fill('#hd-q', 'nhan');
+        const y = shiftDay(m0.server_now.slice(0, 10), -1);
+        await P.click('#hd-prev');
+        await ready(P, BADGE_DAY(y));
+        await roi();
+        await P.goBack();
+        await ready(P, BADGE_DAY(y));
+        const ngay = [await hashOf(P), (await dang()).slice(0, 2)];
+        check(`${tag} đang xem ngày ${fd(y)}: Quay lại vẫn là ngày đó, vẫn đang lọc`, J(ngay) === J([`#/hoat-dong?d=${y}`, ['Kinh doanh', 'nhan']]), J(ngay));
+        await P.click('#bc-sidebar a[data-route="/hoat-dong"]');
+        await ready(P, BADGE_TODAY(m0));
+        await P.click('#hd-prev');
+        await ready(P, BADGE_DAY(y));
+        await P.fill('#hd-q', 'an');
+        const trung = [];
+        for (const [buoc, chu] of [[-1, 'nhan'], [1, 'an']]) {
+            await P.evaluate((n) => history.go(n), buoc);
+            await until(P, (c) => document.getElementById('hd-q')?.value === c, chu, 4000, 'bộ lọc').catch(() => {});
+            await ready(P, BADGE_DAY(y));
+            trung.push([await hashOf(P), ...(await dang()).slice(0, 2)]);
+        }
+        check(`${tag} … bấm lại mục menu rồi lùi về đúng ngày đó (hai lần xem cùng địa chỉ), lọc khác đi: Quay lại, Tiến đều hiện đúng bộ lọc của lần đó`,
+            J(trung) === J([[`#/hoat-dong?d=${y}`, 'Kinh doanh', 'nhan'], [`#/hoat-dong?d=${y}`, '', 'an']]), J(trung));
+        await roi();
+        await P.click('#bc-sidebar a[data-route="/hoat-dong"]');
+        await ready(P, BADGE_TODAY(m0));
+        check(`${tag} mở lại từ menu: hôm nay, không lọc gì`, J(await dang()) === J(goc), J([await dang(), goc]));
+    } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n').slice(0, 5).join(' / ')); }
+    await done(P, tag, errors);
+}
+
 // ── Tự làm mới 60 giây (đồng hồ giả) ──
 if (on('auto')) {
     console.log('\n— Tự làm mới 60 giây');
@@ -891,6 +998,8 @@ if (on('auto')) {
         await P.focus('#hd-q');
         await P.keyboard.type('nhan');          // đang gõ ô tìm đúng lúc tự làm mới
         const typed = d0.people.filter((p) => p.employee_name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('nhan'));
+        // … rồi cuộn xuống đọc: ô tìm ra khỏi màn hình, con trỏ còn ở trong ô
+        const doc = await P.evaluate(() => { window.scrollBy(0, document.getElementById('hd-q').getBoundingClientRect().bottom + 40); return [Math.round(window.scrollY), document.getElementById('hd-q').getBoundingClientRect().bottom < 0]; });
         rec.clear();
         await P.clock.runFor(60_000);
         await untilNode(() => rec.of(DAY).length >= 1);
@@ -900,9 +1009,9 @@ if (on('auto')) {
             document.querySelector('#hd-people-table tbody tr .bc-hd-pbtn')?.textContent]);
         check(`${tag} số đổi (thao tác ${N(d0.summary.actions)} → ${N(d0.summary.actions + 100)}) → vẽ lại ô số, bảng nhân viên giữ sắp xếp theo "Thao tác" ${sorted0[1]} (đầu bảng ${top.employee_name})`,
             sorted0[0] === 'actions' && J(after) === J([...sorted0, top.employee_name]), `${J(sorted0)} → ${J(after)}`);
-        const foc = await P.evaluate(() => [document.activeElement?.id, document.getElementById('hd-q')?.value, document.getElementById('hd-q')?.selectionStart]);
-        check(`${tag} đang gõ ô tìm lúc vẽ lại → giữ chữ đã gõ, tiêu điểm + con trỏ; bảng vẫn lọc (${typed.length} người)`,
-            J(foc) === J(['hd-q', 'nhan', 4]) && (await readPeople(P)).length === typed.length, J(foc));
+        const foc = await P.evaluate(() => [document.activeElement?.id, document.getElementById('hd-q')?.value, document.getElementById('hd-q')?.selectionStart]), docSau = await P.evaluate(() => Math.round(window.scrollY));
+        check(`${tag} đang gõ ô tìm lúc vẽ lại → giữ chữ đã gõ, tiêu điểm + con trỏ; bảng vẫn lọc (${typed.length} người); đã cuộn xuống đọc (${doc[0]}px) thì trang không bị kéo lên ô tìm`,
+            J(foc) === J(['hd-q', 'nhan', 4]) && (await readPeople(P)).length === typed.length && doc[1] && Math.abs(docSau - doc[0]) <= 2, J([foc, doc, docSau]));
         await P.fill('#hd-q', '');
         await P.evaluate(() => document.activeElement?.blur());
         await P.unroute(`**/api/method/${DAY}`);
@@ -911,9 +1020,9 @@ if (on('auto')) {
         rec.clear();
         await P.clock.runFor(60_000);
         await untilNode(() => rec.of(DAY).length >= 1);
-        await until(P, () => /^Lỗi làm mới/.test(document.getElementById('hd-stamp')?.textContent || ''), null, 8000, 'dòng lỗi');
-        check(`${tag} tự làm mới lỗi 500 → giữ số đang hiện, dòng cập nhật "Lỗi làm mới lúc ${m0.time} — sẽ thử lại sau"`,
-            (await txt(P, '#hd-stamp')) === `Lỗi làm mới lúc ${m0.time} — sẽ thử lại sau` && (await readKpis(P)).length === 8 && (await readPeople(P)).length === d0.people.length,
+        await until(P, () => /^Chưa làm mới được/.test(document.getElementById('hd-stamp')?.textContent || ''), null, 8000, 'dòng lỗi');
+        check(`${tag} tự làm mới lỗi 500 → giữ số đang hiện, dòng cập nhật nói rõ số đang hiện là của lúc ${m0.time}`,
+            (await txt(P, '#hd-stamp')) === `Chưa làm mới được, đang hiện số lúc ${m0.time}. Sẽ thử lại sau.` && (await readKpis(P)).length === 8 && (await readPeople(P)).length === d0.people.length,
             await txt(P, '#hd-stamp'));
         await P.unroute(`**/api/method/${DAY}`);
         // Tab ẩn
@@ -964,15 +1073,15 @@ if (on('errors')) {
     const { page: P, rec, errors } = await open(1366, viewer, '/hoat-dong', { allow, before: (pg) => pg.route(`**/api/method/${DAY}`, fail500) });
     const tag = '[get_day lỗi 500]';
     try {
-        await until(P, () => document.getElementById('hd-back-today'), null, 15000, 'thẻ lỗi');
+        await until(P, () => document.querySelector('#hd-body [data-thu-lai]'), null, 15000, 'thẻ lỗi');
         const body = await txt(P, '#hd-body');
         check(`${tag} thẻ lỗi "Không tải được hoạt động nhân viên" + lời máy chủ + nút "Thử lại", không còn khung chờ`,
-            body.includes('Không tải được hoạt động nhân viên') && body.includes('Máy chủ hỏng thử') && (await txt(P, '#hd-back-today')) === 'Thử lại'
-            && !(await P.$('#hd-body .bc-skeleton')), body);
+            body.includes('Không tải được hoạt động nhân viên') && body.includes('Máy chủ hỏng thử') && (await txt(P, '#hd-body [data-thu-lai]')) === 'Thử lại'
+            && !(await P.$('#hd-back-today')) && !(await P.$('#hd-body .bc-skeleton')), body);
         await P.unroute(`**/api/method/${DAY}`);
         const m0 = (await post(P, viewer, DAY)).j.message.meta;
         rec.clear();
-        await P.click('#hd-back-today');
+        await P.click('#hd-body [data-thu-lai]');
         await ready(P, BADGE_TODAY(m0)).catch(() => null);   // không về được → mục dưới đỏ đúng nhãn
         check(`${tag} bấm "Thử lại" → get_day không tham số, hiện đủ 8 ô số`, sameArgs(rec.of(DAY), [{}]) && (await readKpis(P)).length === 8, J(rec.of(DAY)));
     } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n').slice(0, 5).join(' / ')); }
@@ -1015,8 +1124,8 @@ if (on('errors')) {
     await done(P, tag, errors);
 }
 if (on('errors')) {
-    const allow = (s) => /chart\.umd|ERR_FAILED|Không tải được https/.test(s);
-    const { page: P, errors } = await open(1366, viewer, '/hoat-dong', { allow, before: (pg) => pg.route(/chart\.umd/, (r) => r.abort()) });
+    const allow = (s) => /chart\.umd|ERR_FAILED|Không tải được https/.test(s), CHART = /chart\.umd/;
+    const { page: P, rec, errors } = await open(1366, viewer, '/hoat-dong', { allow, before: (pg) => pg.route(CHART, (r) => r.abort()) });
     const tag = '[Chart.js không tải được]';
     try {
         const d0 = (await post(P, viewer, DAY)).j.message;
@@ -1024,6 +1133,24 @@ if (on('errors')) {
         check(`${tag} chỉ khung biểu đồ báo "Không tải được biểu đồ"; ô số, bảng nhân viên, dòng sự kiện vẫn đủ`,
             (await txt(P, '#hd-chart-wrap')).includes('Không tải được biểu đồ') && J(await readKpis(P)) === J(kpiWant(d0))
             && (await readPeople(P)).length === d0.people.length && (await readFeed(P)).rows.length === 50, await txt(P, '#hd-chart-wrap'));
+        // Đang lọc, đang tìm, màn đã tự làm mới một lần mà số không đổi, rồi mới bấm Thử lại ở khung biểu đồ
+        await P.click('#hd-chips [data-hd-dept="Kinh doanh"]');
+        await P.fill('#hd-q', 'a');
+        const loc = () => P.evaluate(() => [document.querySelector('#hd-chips [aria-pressed="true"]')?.getAttribute('data-hd-dept'), document.getElementById('hd-q')?.value,
+            document.querySelectorAll('#hd-people-table tbody tr').length]);
+        const truoc = await loc(), lan = rec.of(DAY).length;
+        await P.evaluate(() => { document.getElementById('hd-kpis').__mark = 1; });
+        await P.clock.runFor(61_000);
+        await untilNode(() => rec.of(DAY).length > lan);
+        await until(P, () => !document.getElementById('hd-refresh').classList.contains('bc-hd-busy'), null, 5000, 'hết quay');
+        await P.unroute(CHART);
+        rec.clear();
+        await P.click('#hd-chart-wrap [data-thu-lai]');
+        const cot = () => P.evaluate(() => window.Chart?.getChart(document.getElementById('hd-chart'))?.data.datasets[0].data.reduce((a, b) => a + b, 0));
+        await until(P, () => window.Chart?.getChart(document.getElementById('hd-chart')), null, 15000, 'biểu đồ').catch(() => null);
+        check(`${tag} bấm "Thử lại" ở khung đó: biểu đồ hiện; bộ phận đang lọc, chữ đang tìm còn nguyên, không đọc lại số`,
+            await cot() === d0.hourly.reduce((a, b) => a + b, 0) && await P.evaluate(() => document.getElementById('hd-kpis')?.__mark === 1)
+            && truoc[0] === 'Kinh doanh' && truoc[1] === 'a' && truoc[2] > 0 && J(await loc()) === J(truoc) && !rec.of(DAY).length, J([truoc, await loc(), rec.of(DAY)]));
     } catch (e) { check(`${tag} kịch bản chạy hết`, false, e.message.split('\n').slice(0, 5).join(' / ')); }
     await done(P, tag, errors);
 }

@@ -3,10 +3,11 @@ import * as api from './lib/api.js';
 import { escapeHtml, daysBetween, todayISO } from './lib/format.js';
 import { showToast } from './components/toast.js';
 import { showModal, closeModal } from './components/modal.js';
+import { errorState } from './components/empty-state.js';
 import { NAV_GROUPS as REPORT_GROUPS, sectionOf } from './lib/nav.js';
 
 // Dấu vết build — PHẢI khớp SHELL_BUILD trong www/bc.py. Gõ `BC.build` trong Console.
-const BUILD = 'bc-p12-r4';
+const BUILD = 'bc-p12-r5';
 const CTX = window.BC_CONTEXT || {};
 if (!window.BC_CONTEXT) console.error('[BC] window.BC_CONTEXT missing — kiểm tra www/bc.html');
 console.log(`[BC] shell build=${BUILD} · assetVersion=${CTX.assetVersion || '?'}`);
@@ -173,19 +174,25 @@ function highlight(path) {
 // View mới nạp trong tab mở từ bản cũ có thể đòi export mà lib/ cũ trong tab chưa có → SyntaxError lúc link
 // (Chrome/Safari/Firefox đều là SyntaxError). Module map giữ bản hỏng tới khi tải lại trang → tự tải lại
 // ĐÚNG 1 lần mỗi route (cờ sessionStorage theo route, như router self-heal), lần sau thì báo lỗi.
+// Tệp của màn không tải được (mất mạng): lần đầu cho Thử lại; hỏng nữa thì phải tải lại trang, vì có trình duyệt nhớ luôn lần hỏng.
+const taiHong = new Set();
 async function importView(route) {
     const key = 'bc_modreload:' + route;
     try {
         const mod = await VIEW_MODULES[route]();
         try { sessionStorage.removeItem(key); } catch { /* private mode */ }
+        taiHong.delete(route);
         return mod;
     } catch (e) {
+        console.error(e);
         if (e instanceof SyntaxError) {
             let first = false;
             try { first = !sessionStorage.getItem(key); if (first) sessionStorage.setItem(key, '1'); else sessionStorage.removeItem(key); } catch { /* ignore */ }
             if (first) { location.reload(); return new Promise(() => {}); }
         }
-        throw e;
+        const hongNua = e instanceof SyntaxError || taiHong.has(route);
+        taiHong.add(route);
+        throw Object.assign(new Error(`Không tải được màn này. Kiểm tra mạng rồi ${hongNua ? 'tải lại trang' : 'thử lại'}.`), { viec: hongNua ? 'tai-trang' : 'thu-lai' });
     }
 }
 
@@ -193,6 +200,7 @@ let renderSeq = 0;
 async function renderRoute(route, query) {
     const seq = ++renderSeq;
     const view = document.getElementById('bc-view');
+    closeModal();   // bấm Quay lại lúc đang mở hộp thoại: hộp thuộc về màn đang rời
     view.innerHTML = '<div class="bc-skeleton" style="height:120px;margin-bottom:12px"></div><div class="bc-skeleton" style="height:260px"></div>';
     document.getElementById('bc-header-title').textContent = TITLES[route] || 'Báo cáo';
     document.title = `${TITLES[route] || 'Báo cáo'} · BC`;
@@ -209,16 +217,16 @@ async function renderRoute(route, query) {
         console.error(err);
         if (seq !== renderSeq) return;
         setStatus('Lỗi tải dữ liệu');
-        view.innerHTML = `<div class="bc-empty"><div class="bc-empty-icon">⚠️</div>
-            <div class="bc-empty-title">Lỗi tải trang</div><div class="bc-text-sm">${escapeHtml(err.message)}</div></div>`;
-        showToast(err.message, 'error');
+        view.innerHTML = errorState(err, 'Lỗi tải trang');
     } finally {
         if (seq === renderSeq) api.setRefresh(false);
     }
 }
 
+// Hai màn công nợ tự giữ chỗ cuộn cùng trang bảng, dòng đang mở (components/cong-no-ct.js).
+const GIU_CHO_RIENG = ['/cong-no', '/phai-tra'];
 Object.keys(VIEW_MODULES).forEach((r) => {
-    router.add(r, ({ query }) => renderRoute(r, query));
+    router.add(r, ({ query }) => renderRoute(r, query), GIU_CHO_RIENG.includes(r) ? 'bcCn' : '');
     try { sessionStorage.removeItem('bc_hidden_reload:' + r); } catch { /* private mode */ }
 });
 // Người xem mở đường dẫn mảng đang ẩn → về trang đầu. Tab mở TỪ TRƯỚC khi quản trị mở lại mảng thì danh sách
@@ -303,5 +311,11 @@ buildNav();
 askAiBadge();
 // Làm mới vừa tải lại trang (danh sách mảng ẩn đổi) → lượt dựng đầu vẫn gửi refresh=1 như người dùng đã bấm.
 try { if (sessionStorage.getItem('bc_refresh_once')) { sessionStorage.removeItem('bc_refresh_once'); api.setRefresh(true); } } catch { /* */ }
+// Vừa đăng nhập lại (lib/loi.js): trang đăng nhập trả về /bc trơ, mở lại màn đang xem lúc hết phiên.
+try {
+    const ve = sessionStorage.getItem('bc_ve_man');
+    sessionStorage.removeItem('bc_ve_man');
+    if (ve && !location.hash) history.replaceState(null, '', ve);
+} catch { /* private mode */ }
 router.start();
 window.BC = { router, api, showToast, build: BUILD };

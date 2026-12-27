@@ -8,11 +8,14 @@ import { kpiGrid } from '../components/kpi-grid.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
+import { reload } from '../lib/router.js';
 
 const DEN = { do: { cls: 'bc-attp-do', label: 'Cần xử lý ngay' }, vang: { cls: 'bc-attp-vang', label: 'Cần theo dõi' },
     xanh: { cls: 'bc-attp-xanh', label: 'Ổn' } };
 const NUM1 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const state = { thang: '' };
+let luot = 0;   // lượt tải báo cáo tháng mới nhất: lượt cũ về sau thì bỏ
 
 function val(v, donVi) {
     if (v === null || v === undefined) return '<span class="bc-muted">—</span>';
@@ -93,18 +96,23 @@ function reportHtml(r) {
 }
 
 async function loadReport(isCurrent) {
+    const my = ++luot, conDung = () => my === luot && isCurrent();
     try {
         const r = await api.attp.report(state.thang || undefined);
-        if (!isCurrent()) return;
+        if (!conDung()) return;
         fill('attp-report', reportHtml(r));
-        document.getElementById('attp-thang')?.addEventListener('change', (e) => {
-            state.thang = e.target.value;
-            fill('attp-report', skeleton(220));
-            loadReport(isCurrent);
-        });
     } catch (err) {
-        if (isCurrent()) fill('attp-report', errorState(err));
+        if (!conDung()) return;
+        // Vẫn để ô chọn tháng: tháng nào cứ hỏng mãi thì còn chọn được tháng khác.
+        const chon = state.thang ? `<div class="bc-filter-bar">${monthOptions(state)}</div>` : '';
+        // Khối đèn ở trên cũng hỏng thì vẽ lại cả màn: thiếu nó thì trang còn ngắn, chưa về được chỗ đang đọc.
+        thuLai(fill('attp-report', chon + errorState(err)), () => (document.querySelector('#attp-overview [data-loi]') ? reload() : loadReport(isCurrent)));
     }
+    document.getElementById('attp-thang')?.addEventListener('change', (e) => {
+        state.thang = e.target.value;
+        fill('attp-report', skeleton(220));
+        loadReport(isCurrent);
+    });
 }
 
 export async function render({ container, isCurrent }) {

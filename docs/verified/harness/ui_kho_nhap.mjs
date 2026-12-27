@@ -445,7 +445,7 @@ for (const mobile of [false, true]) {
 }
 
 /** Payload sửa tại trình duyệt (page.route): API thật trả về rồi đổi đúng phần cần thử — view vẽ đúng hình payload đó. */
-async function variant(name, mutate, run) {
+async function variant(name, mutate, run, bo = () => false) {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
     const page = await ctx.newPage();
     const errors = [];
@@ -460,7 +460,8 @@ async function variant(name, mutate, run) {
     console.log(`\n— ${name}`);
     await page.goto(`${base}/bc#/nhap-tp`);
     try { await settle(page); await run(page, await api(page)); } catch (e) { check(`${name}: chạy hết`, false, e.message.split('\n')[0]); }
-    check(`${name}: không lỗi JS`, errors.length === 0, errors.join(' | '));
+    const loi = errors.filter((e) => !bo(e));
+    check(`${name}: không lỗi JS`, loi.length === 0, loi.join(' | '));
     await ctx.close();
 }
 
@@ -510,6 +511,25 @@ await variant('Tháng lẫn đơn vị → biểu đồ theo thùng (payload ch�
     check('khối lỗi tính: "Không tính được" ở khối và thẻ', (await txt(page, '#nt-vaohop')).includes('Không tính được bảng vào hộp lúc này')
         && /Đã vào hộp, chưa nhập kho\s*—\s*Không tính được/.test(kv), kv.slice(0, 300));
 });
+
+// Thư viện biểu đồ không tải được (mạng yếu, CDN bị chặn): số vẫn đủ; khung có số để vẽ thì báo kèm Thử lại, tháng chưa nhập gì thì vẫn nói là chưa nhập.
+for (const trong of [false, true]) {
+    await variant(`Không tải được thư viện biểu đồ${trong ? ', tháng này chưa nhập gì' : ''}`, (d) => (trong
+        ? { ...d, nhap: { ...d.nhap, by_day: d.nhap.by_day.map((r) => ({ ...r, slips: 0 })) } } : d), async (page) => {
+        const CDN = /cdn\.jsdelivr\.net/, khung = async () => [await txt(page, '#nt-day-wrap'), await txt(page, '#nt-month-wrap')];
+        await page.route(CDN, (r) => r.abort());
+        await page.reload();
+        await settle(page);
+        const HONG = /Không tải được biểu đồ\s*Kiểm tra mạng rồi thử lại\.\s*Thử lại$/, [ngay, thang] = await khung();
+        check(`khung ${trong ? 'chưa nhập gì giữ nguyên lời nhắn, khung 12 tháng' : 'nào cũng'} báo và có Thử lại; số vẫn đủ`, (trong
+            ? ngay.endsWith('Tháng này chưa nhập thành phẩm nào') : HONG.test(ngay)) && HONG.test(thang) && await page.$$eval('#nt-kpis .bc-stat', (l) => l.length) > 3, `${ngay} | ${thang}`);
+        await page.unroute(CDN);
+        await page.click('#nt-month-wrap [data-thu-lai]');
+        const ve = await page.waitForFunction((so) => ['nt-day-chart', 'nt-month-chart'].filter((id) => window.Chart?.getChart(id)).length === so, trong ? 1 : 2,
+            { timeout: 15000 }).then(() => true, () => false);
+        check('có mạng, bấm Thử lại: vẽ đủ biểu đồ', ve && !(await khung()).some((t) => t.includes('Không tải được')), (await khung()).join(' | '));
+    }, (e) => e.includes('net::ERR_FAILED'));
+}
 
 if (MOC) {
     // D230: mốc đang áp mà không có phần mang sang (mang_sang 0) → bỏ vế "cộng …"; chuỗi máy chủ lạ vẫn qua escapeHtml.

@@ -14,6 +14,7 @@ import { dataTable } from '../components/data-table.js';
 import { statCard } from '../components/stat-card.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { doiLoi, nutLoi, thuLai } from '../lib/loi.js';
 import { showModal } from '../components/modal.js';
 
 const METHOD = 'bc.api.hoat_dong.get_day';
@@ -227,10 +228,17 @@ function chipsHtml(d) {
     return chip('', 'Tất cả', all.length) + (d.by_department || []).map((x) => chip(x.department, x.department, x.people)).join('');
 }
 
+/** Bộ phận, chữ đang tìm, số dòng đã mở thêm: cất theo mục lịch sử, Quay lại hay Làm mới thì còn. */
+function luuChon(them) {
+    Object.assign(state, them);
+    try { history.replaceState({ ...history.state, bcHd: { dept: state.dept, q: state.q, feed: state.feed } }, ''); } catch { /* Safari: quá 100 lần trong 30 giây */ }
+}
+
 function pickDept(dept, scroll) {
-    state.dept = state.d && (dept === '' || (state.d.by_department || []).some((x) => x.department === dept)) ? dept : '';
+    luuChon({ dept: state.d && (dept === '' || (state.d.by_department || []).some((x) => x.department === dept)) ? dept : '' });
     renderPeople(peopleState(true));
-    if (scroll) document.getElementById('hd-people')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Đợi một khung hình: trang còn đang tải thì bảng vừa vẽ lại làm trang được chỉnh chỗ một lần, trượt trước lúc đó là bị ngắt ngang.
+    if (scroll) requestAnimationFrame(() => document.getElementById('hd-people')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 
 // ─── Bảng theo bộ phận / loại chứng từ ──────────────────────────────────────
@@ -329,8 +337,8 @@ async function drawChart(d, alive) {
         return;
     }
     const Chart = await loadChartLib();
-    const el = document.getElementById('hd-chart');
-    if (!alive() || !el) return;
+    if (!alive()) return;
+    const el = document.getElementById('hd-chart') || fill('hd-chart-wrap', '<canvas id="hd-chart"></canvas>').firstChild;   // lần trước chưa tải được thư viện
     const used = hourly.map((v, h) => (v || people[h] ? h : null)).filter((h) => h !== null);
     const from = Math.min(6, ...used), to = Math.max(20, ...used);
     const hours = Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -421,15 +429,16 @@ function renderBody(body, d, isCurrent, keep) {
     paintFeed();
     if (typing) {   // đang gõ ô tìm lúc tự làm mới: giữ tiêu điểm + con trỏ
         const q = document.getElementById('hd-q');
-        q?.focus();
+        q?.focus({ preventScroll: true });   // gõ xong đã cuộn xuống đọc bảng thì đừng kéo lên
         try { q?.setSelectionRange(typing[0], typing[1]); } catch { /* trình duyệt không cho đặt con trỏ */ }
     }
-    const alive = () => state.d === d && isCurrent();
+    const khung = document.getElementById('hd-chart-wrap');   // tự làm mới mà số không đổi thì khung này vẫn đứng đó
+    const alive = () => khung.isConnected && isCurrent();
     // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
-    return drawChart(d, alive).catch((e) => {
-        if (!alive()) return;
-        fill('hd-chart-wrap', emptyState({ icon: '📉', title: 'Không tải được biểu đồ', message: e?.message || '' }));
+    const veBieuDo = () => drawChart(d, alive).catch((e) => {
+        if (alive()) thuLai(fill('hd-chart-wrap', errorState(e, 'Không tải được biểu đồ')), veBieuDo);
     });
+    return veBieuDo();
 }
 
 function paintControls() {
@@ -456,7 +465,7 @@ function paintControls() {
 function syncUrl() {
     const day = state.date;   // ngày đang xem / đang tải; hôm nay → không ghi ?d= (mở lại link luôn là hôm nay)
     const want = `#/hoat-dong${day ? `?d=${day}` : ''}`;
-    if (location.hash !== want) history.replaceState(null, '', want);
+    if (location.hash !== want) history.replaceState(history.state, '', want);
 }
 
 /** Bỏ các mốc thời điểm dựng (giờ, cache) để so hai lần đọc có khác nhau thật không. */
@@ -491,12 +500,19 @@ async function load(isCurrent, { refresh = false, quiet = false } = {}) {
     } catch (err) {
         if (!alive()) return;
         document.getElementById('hd-refresh')?.classList.remove('bc-hd-busy');
-        // Tự làm mới lỗi (mạng chập chờn): giữ số đang hiện. 403 = quản trị vừa ẩn mảng → không giữ số của mảng đã ẩn.
-        if (quiet && prev && err?.status !== 403) { fill('hd-stamp', `Lỗi làm mới lúc ${escapeHtml(prev.meta.time)} — sẽ thử lại sau`); return; }
+        const { viec } = doiLoi(err);
+        // Tự làm mới lỗi (mạng chập chờn): giữ số đang hiện. 403 = quản trị vừa ẩn mảng → không giữ số của mảng đã ẩn; hết phiên
+        // thì chờ bao lâu cũng không có số mới → báo hẳn, kèm nút vào lại.
+        if (quiet && prev && err?.status !== 403 && viec !== 'tai-trang') { fill('hd-stamp', `Chưa làm mới được, đang hiện số lúc ${escapeHtml(prev.meta.time)}. Sẽ thử lại sau.`); return; }
         state.d = null;
         charts.destroy();
-        body.innerHTML = `${errorState(err, 'Không tải được hoạt động nhân viên')}
-            <div class="bc-hd-retry"><button type="button" class="bc-btn bc-btn-primary" id="hd-back-today">${state.date ? 'Về hôm nay' : 'Thử lại'}</button></div>`;
+        body.innerHTML = errorState(err, 'Không tải được hoạt động nhân viên');
+        // Tab mở từ trước lần cập nhật giữ components/empty-state.js cũ: khối lỗi chưa kèm nút. Đang xem một ngày khác thì thêm lối về hôm nay
+        // (hết phiên thì ngày nào cũng vậy).
+        const nut = (body.querySelector('button') ? '' : nutLoi(viec)) + (state.date && viec !== 'tai-trang'
+            ? '<button type="button" class="bc-btn bc-btn-primary bc-mt-2" id="hd-back-today">Về hôm nay</button>' : '');
+        if (nut) body.insertAdjacentHTML('beforeend', `<div class="bc-hd-retry">${nut}</div>`);
+        thuLai(body, () => load(isCurrent));
         paintControls();
         return;
     }
@@ -515,7 +531,7 @@ async function load(isCurrent, { refresh = false, quiet = false } = {}) {
 function go(day, isCurrent) {
     const v = day ? validDay(day) : null;
     state.date = v && v !== state.today ? v : null;
-    state.feed = FEED_STEP;
+    luuChon({ feed: FEED_STEP });
     paintControls();
     return load(isCurrent);
 }
@@ -524,7 +540,7 @@ export async function render({ container, query, isCurrent = () => true }) {
     stopTimer();
     charts.destroy();
     const q = query || {};
-    Object.assign(state, { date: validDay(q.d), today: null, min: null, d: null, dept: '', q: '', feed: FEED_STEP });
+    Object.assign(state, { date: validDay(q.d), today: null, min: null, d: null, dept: '', q: '', feed: FEED_STEP, ...history.state?.bcHd });
     lastSort = {};
     container.innerHTML = `
         <div class="bc-view-banner">
@@ -552,7 +568,7 @@ export async function render({ container, query, isCurrent = () => true }) {
     body.addEventListener('click', (e) => {
         const chip = e.target.closest('[data-hd-dept]');
         if (chip) { pickDept(chip.getAttribute('data-hd-dept'), false); return; }
-        if (e.target.closest('#hd-feed-more')) { state.feed += FEED_STEP; paintFeed(); return; }
+        if (e.target.closest('#hd-feed-more')) { luuChon({ feed: state.feed + FEED_STEP }); paintFeed(); return; }
         if (e.target.closest('#hd-back-today')) { go(null, isCurrent); return; }
         if (e.target.closest('a')) return;
         const who = e.target.closest('[data-hd-uid]')
@@ -561,7 +577,7 @@ export async function render({ container, query, isCurrent = () => true }) {
     });
     body.addEventListener('input', (e) => {
         if (e.target.id !== 'hd-q') return;
-        state.q = e.target.value;
+        luuChon({ q: e.target.value });
         renderPeople(peopleState(true));
     });
     left = REFRESH_SEC;

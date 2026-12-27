@@ -9,7 +9,7 @@ function loadScript(src) {
         const s = document.createElement('script');
         s.src = src;
         s.onload = resolve;
-        s.onerror = () => reject(new Error('Không tải được ' + src));
+        s.onerror = () => reject(Object.assign(new Error('Kiểm tra mạng rồi thử lại.'), { viec: 'thu-lai' }));   // câu và nút: lib/loi.js
         document.head.appendChild(s);
     });
 }

@@ -1,5 +1,7 @@
 // QR code — lazy-load qrcodejs từ CDN 1 lần (chỉ màn Chia sẻ). CDN lỗi → vẫn còn link.
 
+import { nutLoi, thuLai } from './loi.js';
+
 const SRC = 'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';
 let loading = null;
 
@@ -24,8 +26,9 @@ export async function drawQr(el, text, size = 220) {
         el.innerHTML = '';
         new QRCode(el, { text, width: size, height: size, correctLevel: QRCode.CorrectLevel.M });
         return true;
-    } catch (e) {
-        el.innerHTML = `<div class="bc-muted bc-text-sm">${e.message}</div>`;
+    } catch {
+        el.innerHTML = `<div class="bc-muted bc-text-sm">Không tải được mã QR. Kiểm tra mạng rồi thử lại.<br>${nutLoi('thu-lai')}</div>`;
+        thuLai(el, () => drawQr(el, text, size));
         return false;
     }
 }

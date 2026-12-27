@@ -3,43 +3,51 @@
 // hộp thoại msgprint của web template). Client KHÔNG cache: "Làm mới" bật cờ refresh
 // → mọi call trong lượt render kế tiếp gửi refresh=1 để server bỏ cache.
 
+import { loiMayChu } from './loi.js';
+
 let refreshMode = false;
 export function setRefresh(on) { refreshMode = !!on; }
 
-function serverMessage(data) {
-    try {
-        const msgs = JSON.parse(data._server_messages || '[]');
-        const first = msgs.map((m) => { try { return JSON.parse(m).message; } catch { return m; } }).filter(Boolean)[0];
-        if (first) return String(first).replace(/<[^>]+>/g, '');
-    } catch { /* ignore */ }
-    if (data.exception) return String(data.exception).split(':').slice(1).join(':').trim() || data.exception;
-    return null;
-}
+let luot = { cho: 0, duoc: 0 };   // các lời gọi của lượt vẽ màn hiện tại
+/** Sắp vẽ màn: thôi tính lời gọi của lượt trước, có cái rất lâu, có cái không bao giờ có câu trả lời. */
+export const luotMoi = () => { luot = { cho: 0, duoc: 0 }; };
+/** Còn lời gọi nào chưa có câu trả lời không. */
+export const dangGoi = () => luot.cho > 0;
+/** Đã có bao nhiêu lời gọi lấy được số. */
+export const daDuoc = () => luot.duoc;
 
 export async function call(method, args = {}) {
+    const l = luot;
+    l.cho++;
+    try {
+        const r = await goi(method, args);
+        l.duoc++;
+        return r;
+    } finally { l.cho--; }
+}
+
+async function goi(method, args) {
     const body = new URLSearchParams();
     const payload = refreshMode ? { ...args, refresh: 1 } : args;
     for (const [k, v] of Object.entries(payload)) {
         if (v === undefined || v === null) continue;
         body.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
     }
-    const res = await fetch(`/api/method/${method}`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-            'Accept': 'application/json',
-            'X-Frappe-CSRF-Token': window.BC_CONTEXT?.csrfToken || window.frappe?.csrf_token || '',
-        },
-        body,
-    });
-    let data = {};
-    try { data = await res.json(); } catch { /* non-JSON */ }
-    if (!res.ok) {
-        const err = new Error(serverMessage(data) || `Lỗi máy chủ (${res.status})`);
-        err.status = res.status;
-        err.excType = data.exc_type;
-        throw err;
-    }
+    let res, data;
+    try {
+        res = await fetch(`/api/method/${method}`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'X-Frappe-CSRF-Token': window.BC_CONTEXT?.csrfToken || window.frappe?.csrf_token || '',
+            },
+            body,
+        });
+        data = await res.json();
+    } catch { /* mất mạng, hoặc không phải JSON: trang đăng nhập wifi (mã 200), trang báo lỗi của nginx */ }
+    if (!res || (res.ok && !data)) throw loiMayChu(0);
+    if (!res.ok) throw loiMayChu(res.status, data);
     return data.message;
 }
 

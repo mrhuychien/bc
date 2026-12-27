@@ -15,7 +15,7 @@ export function loadLeaflet() {
         const s = document.createElement('script');
         s.src = JS;
         s.onload = () => resolve(window.L);
-        s.onerror = () => { loading = null; reject(new Error('Không tải được bản đồ Leaflet')); };
+        s.onerror = () => { loading = null; reject(Object.assign(new Error('Kiểm tra mạng rồi thử lại.'), { viec: 'thu-lai' })); };
         document.head.appendChild(s);
     });
     return loading;

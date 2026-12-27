@@ -211,7 +211,7 @@ export async function render({ container, isCurrent }) {
         fill('ns-giay', giayHtml(d.giay_to));
         fill('ns-viec', viecHtml(d.canh_bao));
         try { await moveChart(d.bien_dong, isCurrent); } catch (e) {
-            if (isCurrent()) fill('ns-move-wrap', emptyState({ title: 'Không tải được biểu đồ', message: e?.message || '' }));
+            if (isCurrent()) fill('ns-move-wrap', errorState(e, 'Không tải được biểu đồ'));
         }
     } catch (err) {
         if (!isCurrent()) return;

@@ -13,6 +13,7 @@ import { kpiGrid } from '../components/kpi-grid.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
 
 const charts = chartRegistry();
 const state = { thang: '', d: null, open: null };  // thang: CHỈ tháng người xem đã chọn và tải được — trống = tháng hiện tại
@@ -68,16 +69,12 @@ function switcherHtml(cur, asOf) {
 function bindSwitcher(cur, asOf, info, isCurrent) {
     const refocus = document.activeElement?.id;
     fill('sh-filter', `${switcherHtml(cur, asOf)}<div class="sh-info" id="sh-info">${info}</div>`);
-    const go = (m, refresh = false) => {
-        SECTIONS.forEach((id) => fill(id, skeleton(120)));
-        fill('sh-cmp', skeleton(160));
-        load(isCurrent, m, true, refresh);
-    };
+    const go = (m, refresh = false) => xin(isCurrent, m, true, refresh);
     document.getElementById('sh-thang')?.addEventListener('change', (e) => go(e.target.value));
     document.getElementById('sh-prev')?.addEventListener('click', () => cur && go(shiftMonth(cur, -1)));
     document.getElementById('sh-next')?.addEventListener('click', () => cur && go(shiftMonth(cur, 1)));
     document.getElementById('sh-refresh')?.addEventListener('click', () => go(cur || state.thang, true));
-    if (refocus && ['sh-thang', 'sh-prev', 'sh-next', 'sh-refresh'].includes(refocus)) document.getElementById(refocus)?.focus();
+    if (refocus && ['sh-thang', 'sh-prev', 'sh-next', 'sh-refresh'].includes(refocus)) document.getElementById(refocus)?.focus({ preventScroll: true });
 }
 
 // ─── Thẻ tổng ────────────────────────────────────────────────────────────────
@@ -180,6 +177,7 @@ async function toggleDay(tr) {
     } catch (err) {
         if (my !== daySeq || !row.isConnected) return;
         row.firstElementChild.innerHTML = errorState(err, 'Không tải được chi tiết ngày');
+        thuLai(row, () => { state.open = null; toggleDay(tr); });
     }
 }
 
@@ -487,18 +485,28 @@ async function loadCmp(isCurrent, thang, refresh) {
         bindChips();
         if (document.getElementById('sh-cmp-chart')) {
             try { await drawCmpChart(c, alive); } catch (e) {
-                if (alive()) fill('sh-cmp-wrap', emptyState({ title: 'Không tải được biểu đồ', message: e?.message || '' }));
+                if (alive()) fill('sh-cmp-wrap', errorState(e, 'Không tải được biểu đồ'));
             }
         }
     } catch (err) {
         if (!alive()) return;
         cmpState.c = null;
         if (sec) sec.hidden = false;
-        fill('sh-cmp', errorState(err, 'Không tải được phần đối chiếu'));
+        thuLai(fill('sh-cmp', errorState(err, 'Không tải được phần đối chiếu')), () => {
+            fill('sh-cmp', skeleton(160));
+            loadCmp(isCurrent, thang, refresh);
+        });
     }
 }
 
 // ─── Tải ─────────────────────────────────────────────────────────────────────
+/** Xin số của một tháng: khung chờ ở mọi khối rồi tải. */
+function xin(isCurrent, thang, chon, refresh) {
+    SECTIONS.forEach((id) => fill(id, skeleton(120)));
+    fill('sh-cmp', skeleton(160));
+    load(isCurrent, thang, chon, refresh);
+}
+
 async function load(isCurrent, thang = state.thang, chon = false, refresh = false) {
     const my = ++seq;
     const alive = () => my === seq && isCurrent();
@@ -539,17 +547,14 @@ async function load(isCurrent, thang = state.thang, chon = false, refresh = fals
         fill('sh-trend', trendHtml(d));
         // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
         try { await drawCharts(d, alive, empty); } catch (e) {
-            if (alive()) {
-                if (!empty) fill('sh-day-wrap', emptyState({ title: 'Không tải được biểu đồ', message: e?.message || '' }));
-                fill('sh-trend-wrap', '');
-            }
+            if (alive()) ['sh-day-wrap', 'sh-trend-wrap'].forEach((id) => fill(id, errorState(e, 'Không tải được biểu đồ')));
         }
     } catch (err) {
         if (!alive()) return;
         // Ô chọn giữ tháng VỪA chọn (không lùi về tháng tải được trước đó): khối đối chiếu tải song song đang hiện đúng tháng
         // này, ↻ cũng tải lại tháng này — ô chọn, khối và nút luôn cùng một tháng.
         bindSwitcher(thang || state.thang, '', '', isCurrent);  // vẫn chọn lại được tháng — không kẹt ở màn lỗi
-        fill('sh-kpis', errorState(err));
+        thuLai(fill('sh-kpis', errorState(err)), () => xin(isCurrent, thang, chon, refresh));
         SECTIONS.slice(1).forEach((id) => fill(id, ''));
     }
 }

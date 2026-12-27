@@ -11,6 +11,7 @@ import { kpiGrid } from '../components/kpi-grid.js';
 import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { thuLai } from '../lib/loi.js';
 
 const state = { thang: '' };  // CHỈ tháng người xem đã chọn và tải được — trống = tháng hiện tại
 let seq = 0;  // lượt tải mới nhất — đổi tháng nhanh thì lượt cũ về sau không đè lượt mới
@@ -329,11 +330,14 @@ function bindPicker(cur, extra, isCurrent) {
     const refocus = document.activeElement?.id === 'kk-thang';
     fill('kk-filter', `${monthOptions(cur)}${extra}`);
     const sel = document.getElementById('kk-thang');
-    sel?.addEventListener('change', (e) => {
-        SECTIONS.forEach((id) => fill(id, skeleton(120)));
-        load(isCurrent, e.target.value, true);
-    });
-    if (refocus) sel?.focus();
+    sel?.addEventListener('change', (e) => xin(isCurrent, e.target.value, true));
+    if (refocus) sel?.focus({ preventScroll: true });   // người xem có khi đã cuộn xuống trong lúc chờ
+}
+
+/** Xin số của một tháng: khung chờ ở mọi khối rồi tải. */
+function xin(isCurrent, thang, chon) {
+    SECTIONS.forEach((id) => fill(id, skeleton(120)));
+    load(isCurrent, thang, chon);
 }
 
 async function load(isCurrent, thang = state.thang, chon = false) {
@@ -364,8 +368,8 @@ async function load(isCurrent, thang = state.thang, chon = false) {
         fill('kk-ve0', ve0Html(d.ve_0));
     } catch (err) {
         if (!alive()) return;
-        bindPicker(state.thang, '', isCurrent);  // vẫn chọn lại được tháng khác — không kẹt ở màn lỗi tới khi F5
-        fill('kk-kpis', errorState(err));
+        bindPicker(thang, '', isCurrent);  // ô chọn ở tháng vừa xin: Thử lại đúng tháng đó, hoặc chọn tháng khác
+        thuLai(fill('kk-kpis', errorState(err)), () => xin(isCurrent, thang, chon));
         SECTIONS.slice(1).forEach((id) => fill(id, ''));
     }
 }

@@ -19,6 +19,7 @@ chính kết nối đó; ở chế độ giao dịch, việc bộ thử ghi mà 
 from __future__ import annotations
 
 import importlib
+import inspect
 import json
 import os
 import re
@@ -189,7 +190,11 @@ class H(BaseHTTPRequestHandler):
 			try:
 				if not dotted.startswith("bc.api."):
 					raise frappe.PermissionError("Not allowed")
-				res = getattr(importlib.import_module(mod), fn)(**args)
+				ham = getattr(importlib.import_module(mod), fn)
+				# Làm mới gửi refresh=1 cho mọi lời gọi: hàm không nhận thì Frappe thật tự bỏ (get_newargs). Tham số thừa khác vẫn hỏng, để lộ tên gõ sai.
+				if "refresh" in args and "refresh" not in inspect.signature(ham).parameters:
+					args = {k: v for k, v in args.items() if k != "refresh"}
+				res = ham(**args)
 				out = 200, json.dumps({"message": res}, default=str)
 				frappe.db.commit()  # hết request, không lỗi: sync_database() của app.py commit lời gọi POST
 			except Exception:

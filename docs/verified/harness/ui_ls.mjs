@@ -709,6 +709,60 @@ them('URL', async (d, tag, errors) => {
     return page;
 });
 
+them('Đi rồi về', async (d, tag, errors) => {
+    const page = await mo(viewer, 't=khach', { errors });
+    await page.setViewportSize({ width: 1280, height: 480 });   // cửa sổ thấp: tab nào cũng dài hơn màn hình, có chỗ mà cuộn
+    await xong(page, 'khach');
+    const dang = () => page.evaluate(() => ['ls-m', 'ls-kind', 'ls-q', 'ls-recent'].map((i) => { const e = document.getElementById(i); return e && (e.type === 'checkbox' ? e.checked : e.value); }));
+    const goc = { khach: await dang() }, chon = {};
+    await page.selectOption('#ls-m', 'net');
+    await page.fill('#ls-q', 'npp');
+    await page.click('#ls-recent');
+    await page.waitForTimeout(250);
+    chon.khach = await dang();
+    await chonTab(page, 'hang'); await xong(page, 'hang');
+    goc.hang = await dang();
+    await page.selectOption('#ls-m', 'sales');
+    await page.selectOption('#ls-kind', 'tet');
+    chon.hang = await dang();
+    const xem = async () => { const ra = { hang: await dang() }; await chonTab(page, 'khach'); await xong(page, 'khach'); ra.khach = await dang(); await chonTab(page, 'hang'); await xong(page, 'hang'); return ra; };
+    const roi = async () => { await page.click('#bc-sidebar a[data-route="/thang"]'); await page.waitForSelector('#th-wrap canvas'); };
+    for (const [ten, viec] of [['Quay lại', async () => { await roi(); await page.goBack(); }], ['tải lại trang', () => page.reload()],
+        ['↻', async () => { await page.click('#bc-btn-refresh'); await page.waitForFunction(() => !document.querySelector('#bc-btn-refresh.bc-spin')); }]]) {
+        const y = await page.evaluate(() => { scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2); return Math.round(scrollY); });
+        await viec();
+        await xong(page, 'hang');
+        const cho = await page.waitForFunction((c) => Math.abs(scrollY - c) < 3, y, { timeout: 8000 }).then(() => y > 200, () => false), nay = await page.evaluate(() => scrollY);
+        const ra = await xem();
+        check(`${tag} ${ten}: đúng chỗ đang đọc, hai tab Khách hàng, Sản phẩm còn đúng số đo, nhóm hàng, chữ tìm, công tắc vừa chọn`, cho && J([ra.khach, ra.hang]) === J([chon.khach, chon.hang])
+            && ['khach', 'hang'].every((k) => J(goc[k]) !== J(chon[k])), J([y, nay, ra, chon, goc]));
+    }
+    await soBang(page, `${tag} bảng sau khi quay lại:`, d.o[''], d.mt['hang|'], 'hang', { m: 'sales', kind: 'tet' }, true);
+    await roi();
+    await page.click('#bc-sidebar a[data-route="/lich-su"]');
+    await xong(page);
+    const lai = await (async () => { await chonTab(page, 'hang'); await xong(page, 'hang'); return xem(); })();
+    check(`${tag} mở lại từ menu: hai tab về mặc định`, J([lai.khach, lai.hang]) === J([goc.khach, goc.hang]), J([lai, goc]));
+    await page.selectOption('#ls-m', 'sales');
+    await page.fill('#ls-q', 'a');
+    await page.waitForTimeout(250);
+    const hai = [await dang()];
+    await page.click('#bc-sidebar a[data-route="/lich-su"]');
+    await xong(page);
+    await chonTab(page, 'hang'); await xong(page, 'hang');
+    hai.push(await dang());
+    const trung = [await hashOf(page)];
+    for (const [i, buoc] of [-1, 1].entries()) {
+        await page.evaluate((n) => history.go(n), buoc);
+        await page.waitForFunction((q) => document.getElementById('ls-q')?.value === q, hai[i][2], { timeout: 4000 }).catch(() => {});
+        await xong(page, 'hang');
+        trung.push(await dang());
+    }
+    check(`${tag} bấm lại mục menu rồi chọn lại đúng tab đó (hai lần xem cùng địa chỉ): Quay lại, Tiến đều hiện đúng lựa chọn của lần đó`,
+        J(trung) === J(['#/lich-su?t=hang', ...hai]) && J(hai[0]) !== J(hai[1]), J([trung, hai]));
+    return page;
+});
+
 them('Lượt gọi', async (d, tag, errors) => {
     const page = await mo(viewer, '', { errors, before: async (p) => { p.nk = record(p); } }), nk = page.nk;
     const buoc = async (ten, cho) => { same(`${tag} ${ten}`, nk.get().sort(), cho.slice().sort()); nk.clear(); };
@@ -1025,7 +1079,7 @@ themLoi('Lỗi máy chủ', async (d, tag, nghe) => {
     const page = await mo(viewer, '', { before: async (p) => { nghe(p); await p.route(glob(TQ), fail500); } });
     await xong(page);
     check(`${tag} tổng quan lỗi → báo lỗi trong màn, tab còn đó`, await txt(page, '#ls-body .bc-empty-title') === 'Không tải được dữ liệu'
-        && /hỏng thử/.test(await txt(page, '#ls-body'))
+        && (await txt(page, '#ls-body')).includes('Máy chủ gặp lỗi. Thử lại sau ít phút.') && !/hỏng thử/.test(await txt(page, '#ls-body'))
         && await page.isVisible('#ls-bar') && !(await page.$('#ls-body .bc-skeleton')), await txt(page, '#ls-body'));
     await page.unroute(glob(TQ));
     await chonTab(page, 'tong-quan');
@@ -1040,6 +1094,15 @@ themLoi('Lỗi máy chủ', async (d, tag, nghe) => {
     await page.unroute(glob(MT));
     await chonTab(page, 'khach'); await xong(page, 'khach');
     await soBang(page, `${tag} hết lỗi:`, d.o[''], d.mt['khach|'], 'khach', {}, true);
+    await page.selectOption('#ls-m', 'net');
+    await page.fill('#ls-q', 'a'); await page.waitForTimeout(250);   // ô tìm chờ 150 ms mới lọc
+    await page.route(glob(TQ), fail500);
+    await chonKenh(page, 'khach', 'mt');
+    await page.unroute(glob(TQ));
+    const nk = record(page);
+    await page.click('#ls-body [data-thu-lai]'); await xong(page, 'khach', 'mt');
+    same(`${tag} đổi kênh đúng lúc máy chủ lỗi rồi bấm Thử lại: đúng kênh đó; cách xem và chữ đang tìm còn nguyên`,
+        [...await page.evaluate(() => ['ls-k', 'ls-m', 'ls-q'].map((i) => document.getElementById(i)?.value)), ...nk.get()], ['mt', 'net', 'a', `get_overview${J({ channel: 'mt' })}`]);
     return page;
 });
 

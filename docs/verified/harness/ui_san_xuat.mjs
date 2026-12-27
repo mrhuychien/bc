@@ -505,7 +505,7 @@ async function scenario(page, mobile, role) {
     check(`${tag} banner "Báo cáo sản xuất", tiêu đề trang`, banner.includes('Báo cáo sản xuất')
         && (await page.title()).startsWith('Báo cáo sản xuất'), banner);
     const build = await page.evaluate(() => window.BC?.build);
-    check(`${tag} dấu build shell = www/bc.py (${SHELL_BUILD})`, !!SHELL_BUILD && build === SHELL_BUILD && SHELL_BUILD === 'bc-p12-r4', `${build} / ${SHELL_BUILD}`);
+    check(`${tag} dấu build shell = www/bc.py (${SHELL_BUILD})`, !!SHELL_BUILD && build === SHELL_BUILD && SHELL_BUILD === 'bc-p12-r5', `${build} / ${SHELL_BUILD}`);
     const menu = await page.$('a[data-route="/san-xuat"]');
     check(`${tag} menu có "Báo cáo sản xuất" trong nhóm Sản xuất, trước SX Hàng Tết`, !!menu && await page.evaluate(() => {
         const a = [...document.querySelectorAll('#bc-sidebar .bc-side-link')].map((x) => x.dataset.route);
@@ -622,6 +622,7 @@ function watch(page, errors) {
     page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) errors.push(`${r.status()} ${r.url()}`); });
 }
 async function overflow(page) { return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); }
+const CAU_500 = 'Máy chủ gặp lỗi. Thử lại sau ít phút.', CAU_MANG = 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.';
 const setHidden = (page, keys, hidden) => page.request.post(`${admin}/api/method/bc.api.sections.set_hidden`,
     { form: { sections: JSON.stringify(keys), hidden: hidden ? 1 : 0 } });
 
@@ -735,8 +736,8 @@ if (MODE === 'moc') {
     try {
         await E.waitForFunction(() => document.querySelector('#sh-kpis .bc-empty'), null, { timeout: 15000 });
         const k = await txt(E, '#sh-kpis');
-        check('API lỗi: "Không tải được dữ liệu" + lời lỗi, ô chọn tháng còn, không pageerror', k.includes('Không tải được dữ liệu')
-            && k.includes('hỏng thử') && !!(await E.$('#sh-thang')) && !pe.length, `${k} ${pe.join(' | ')}`);
+        check('API lỗi: "Không tải được dữ liệu" + câu tiếng Việt, không lộ lời của máy chủ, ô chọn tháng còn, không pageerror', k.includes('Không tải được dữ liệu')
+            && k.includes(CAU_500) && !k.includes('hỏng thử') && !!(await E.$('#sh-thang')) && !pe.length, `${k} ${pe.join(' | ')}`);
         await E.waitForSelector('#sh-cmp-kpis', { timeout: 15000 });
         check('API tổng lỗi: khối đối chiếu vẫn hiện đủ (thẻ, bảng ngày, bảng mã), không bị xoá', !!(await E.$('#sh-cmp-day-table'))
             && !!(await E.$('#sh-cmp-item-table tbody tr')) && (await txt(E, '#sh-cmp-kpis')).includes('Chênh lệch'));
@@ -764,7 +765,7 @@ if (MODE === 'moc') {
             const sel = await M.$eval('#sh-thang', (e) => e.value);
             const mon = await txt(M, '#sh-cmp-month');
             check(`${tg} tổng báo lỗi; ô chọn vẫn 09/2026 = tháng khối đối chiếu đang hiện ("${lw}"), khối ghi "Tháng 09/2026"`,
-                (await txt(M, '#sh-kpis')).includes('tổng tháng 9 hỏng') && sel === '2026-09' && mon.startsWith('Tháng 09/2026')
+                (await txt(M, '#sh-kpis')).includes(CAU_500) && sel === '2026-09' && mon.startsWith('Tháng 09/2026')
                 && (await txt(M, '#sh-cmp-lech')) === lw, `${sel} | ${mon} | ${await txt(M, '#sh-cmp-lech')}`);
             const creq = M.waitForRequest((r) => r.url().includes('sx_hop.get_compare'), { timeout: 15000 });
             await M.click('#sh-refresh');
@@ -774,6 +775,82 @@ if (MODE === 'moc') {
                 && await M.$eval('#sh-thang', (e) => e.value) === '2026-09' && (await txt(M, '#sh-cmp-month')).startsWith('Tháng 09/2026'), body);
         } catch (e) { check(`${tg} kịch bản chạy hết`, false, e.message.split('\n')[0]); }
         await M.context().close();
+    }
+
+    // ── Nút Thử lại của từng khối: chỉ tải lại khối đó, giữ tháng đang chọn; thư viện biểu đồ không tải được ──
+    console.log('\n— Mất mạng rồi Thử lại');
+    for (const mobile of [false, true]) {
+        const T = await (await ctxOf(mobile)).newPage(), pe4 = [], goi = [], tg = `[mất mạng${mobile ? ' 390' : ''}]`;
+        T.on('pageerror', (e) => pe4.push(e.message));
+        T.on('request', (r) => {
+            const ten = r.url().split('bc.api.sx_hop.')[1];
+            if (ten) goi.push(ten + ((r.postData() || '').includes('thang=2026-09') ? ' 09' : ''));
+        });
+        const glob = (ten) => `**/api/method/bc.api.sx_hop.${ten}*`, mat = (ten) => T.route(glob(ten), (r) => r.abort('internetdisconnected'));
+        const NGAY = '#sh-day-table tr.sh-day[data-date="2026-10-02"]', CHI_TIET = '#sh-day-table .sh-detail-row';
+        try {
+            await T.goto(`${viewer}/bc#/san-xuat`);
+            await settle(T);
+            await mat('get_day');
+            await T.click(NGAY);
+            await T.waitForSelector(`${CHI_TIET} [data-thu-lai]`);
+            const l1 = await txt(T, CHI_TIET);
+            check(`${tg} chi tiết ngày: câu tiếng Việt, nút Thử lại`, l1.includes('Không tải được chi tiết ngày') && l1.includes(CAU_MANG) && l1.endsWith('Thử lại'), l1);
+            await T.unroute(glob('get_day'));
+            goi.length = 0;
+            await T.click(`${CHI_TIET} [data-thu-lai]`);
+            await T.waitForSelector(`${CHI_TIET} .sh-detail[data-detail="2026-10-02"]`);
+            const d2 = await apiDay(T, '2026-10-02');
+            check(`${tg} chi tiết ngày: có mạng, Thử lại → có số của ngày, một dòng chi tiết, không tải lại cả màn`, (await T.$$(CHI_TIET)).length === 1
+                && goi.every((x) => x === 'get_day') && d2.rows.length > 0 && (await T.$$(`${CHI_TIET} .sh-dt-row`)).length === d2.rows.length, `${goi} ${await txt(T, CHI_TIET)}`);
+
+            await mat('get_compare');
+            await T.selectOption('#sh-thang', '2026-09');
+            await T.waitForSelector('#sh-cmp [data-thu-lai]');
+            await waitMonth(T, '2026-09');
+            check(`${tg} chỉ khối đối chiếu hỏng: khối đó báo, phần trên đủ số`, (await txt(T, '#sh-kpis')).includes('Tổng hộp tháng') && (await txt(T, '#sh-cmp')).includes(CAU_MANG));
+            await T.unroute(glob('get_compare'));
+            goi.length = 0;
+            await T.click('#sh-cmp [data-thu-lai]');
+            await T.waitForSelector('#sh-cmp-kpis');
+            check(`${tg} Thử lại ở khối đối chiếu: chỉ tải lại khối đó, đúng tháng 09/2026`, String(goi) === 'get_compare 09'
+                && (await txt(T, '#sh-cmp-month')).startsWith('Tháng 09/2026'), String(goi));
+
+            await T.selectOption('#sh-thang', '2026-10');
+            await waitMonth(T, '2026-10');
+            await mat('get_overview');
+            await T.selectOption('#sh-thang', '2026-09');
+            await T.waitForSelector('#sh-kpis [data-thu-lai]');
+            await T.unroute(glob('get_overview'));
+            goi.length = 0;
+            await T.click('#sh-kpis [data-thu-lai]');
+            await T.waitForFunction(() => document.getElementById('sh-kpis').textContent.includes('Tổng hộp tháng'));
+            await waitMonth(T, '2026-09');
+            check(`${tg} Thử lại ở phần trên: tải lại đúng tháng đang chọn 09/2026`, goi.length === 2 && goi.every((x) => x.endsWith(' 09')), String(goi));
+        } catch (e) { check(`${tg} kịch bản chạy hết`, false, e.message.split('\n').slice(0, 3).join(' / ')); }
+        check(`${tg} không lỗi JS`, !pe4.length, pe4.join(' | '));
+        await T.context().close();
+
+        const B = await (await ctxOf(mobile)).newPage(), THU_VIEN = '**/npm/chart*/**', tb = `[mất thư viện biểu đồ${mobile ? ' 390' : ''}]`;
+        const KHUNG = ['sh-day-wrap', 'sh-trend-wrap', 'sh-cmp-wrap'];
+        try {
+            await B.route(THU_VIEN, (r) => r.abort('internetdisconnected'));
+            await B.goto(`${viewer}/bc#/san-xuat`);
+            await settle(B);
+            await B.waitForFunction((l) => l.every((id) => document.querySelector(`#${id} [data-thu-lai]`)), KHUNG);
+            const k = await B.evaluate((l) => l.map((id) => {
+                const e = document.getElementById(id);
+                return [e.querySelector('.bc-empty-title').textContent, e.scrollHeight <= e.clientHeight,
+                    e.querySelector('[data-thu-lai]').getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom];
+            }), KHUNG);
+            check(`${tb} ba khung biểu đồ đều báo, nút nằm gọn trong khung, số vẫn đủ`, k.every(([ten, gon, nut]) => ten === 'Không tải được biểu đồ' && gon && nut)
+                && (await B.$$('#sh-day-table tr.sh-day')).length > 0 && (await txt(B, '#sh-kpis')).includes('Tổng hộp tháng'), JSON.stringify(k));
+            await B.unroute(THU_VIEN);
+            await B.click('#sh-trend-wrap [data-thu-lai]');
+            for (const id of ['sh-day-chart', 'sh-trend-chart', 'sh-cmp-chart']) await waitChart(B, id);
+            check(`${tb} có mạng, Thử lại → vẽ đủ ba biểu đồ, không còn câu lỗi`, !(await B.$('#bc-view .bc-empty')));
+        } catch (e) { check(`${tb} kịch bản chạy hết`, false, e.message.split('\n').slice(0, 3).join(' / ')); }
+        await B.context().close();
     }
 
     // ── Máy chủ tính hỏng (safe_block: available False + error, sx CÓ cài) ≠ "app sx chưa cài" ──
@@ -818,7 +895,7 @@ if (MODE === 'moc') {
     const variants = [
         ['HTTP 500', (route) => route.fulfill({ status: 500, contentType: 'application/json',
             body: JSON.stringify({ exc_type: 'Exception', exception: 'Exception: đối chiếu hỏng thử' }) }),
-            (t) => t.includes('Không tải được phần đối chiếu') && t.includes('đối chiếu hỏng thử')],
+            (t) => t.includes('Không tải được phần đối chiếu') && t.includes(CAU_500) && !t.includes('hỏng thử')],
         ['error: true', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: {
             available: false, error: true, meta: { thang: '2026-10', from: '2026-10-01', to: '2026-10-27', as_of: '2026-10-27', sx: true, so_ngay_cho: 30 },
             total: {}, days: [], items: [], cho_nhap: { available: false }, cho_duyet: { available: false }, no_vao_hop: { available: false } } }) }),

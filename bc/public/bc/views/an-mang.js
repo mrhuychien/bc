@@ -61,7 +61,7 @@ function paint(focusSel) {
     const el = document.getElementById('am-body');
     if (!el) return;
     el.innerHTML = bodyHtml();
-    if (focusSel) el.querySelector(focusSel)?.focus();
+    if (focusSel) el.querySelector(focusSel)?.focus({ preventScroll: true });
 }
 
 function focusKey() {

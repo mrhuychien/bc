@@ -267,6 +267,57 @@ try {
     check('390 px: không lỗi JS / HTTP', M.errors.length === 0, M.errors.join(' | '));
     await M.ctx.close();
 
+    // ═══ Hết phiên, mất mạng ═══
+    console.log('— Hết phiên, mất mạng (390 px)');
+    setMode(true, 9);
+    const HET = 'Phiên đăng nhập đã hết. Tải lại trang để vào lại.', MANG = 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.';
+    const het = (r) => r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ exc_type: 'PermissionError',
+        _server_messages: JSON.stringify([JSON.stringify({ message: 'Function <strong>bc.api.ai.ask</strong> is not whitelisted.' })]) }) });
+    const mat = (r) => r.abort('internetdisconnected');
+    const L = await newPage(browser, true, VB), l = L.page, ASK = '**/api/method/bc.api.ai.ask*', ANS = '**/api/method/bc.api.ai.get_answer*';
+    ['bc.api.ai.ask', 'bc.api.ai.get_answer'].forEach((m) => L.ignore.add(m));
+    await gotoQa(L);
+    for (const [ten, tra, cau, nut] of [['mất mạng', mat, MANG, 0], ['hết phiên', het, HET, 1]]) {
+        await l.route(ASK, tra);
+        await l.fill('#hd-q', 'Tồn kho thành phẩm?');
+        await l.click('#hd-ask');
+        await l.waitForFunction((x) => document.querySelector('#hd-err')?.textContent.includes(x), cau, { timeout: 10000 }).catch(() => {});
+        check(`${ten} lúc bấm Hỏi: "${cau}"${nut ? ' + nút Tải lại trang' : ''}, câu hỏi còn trong ô`, (await text(l, '#hd-err')) === cau + (nut ? 'Tải lại trang' : '')
+            && (await l.$$('[data-tai-trang]')).length === nut && !!(await l.$('#hd-err [data-tai-trang]')) === !!nut && (await l.$eval('#hd-q', (t) => t.value)) === 'Tồn kho thành phẩm?'
+            && (await l.$$('[data-qa]')).length === 0, await text(l, '#hd-err'));
+        await l.unroute(ASK);
+    }
+    // Nút Tải lại trang không được làm mất câu đang gõ; câu đó chỉ trả lại một lần, cho đúng tài khoản
+    const taiLai = async (lam) => {
+        await l.evaluate(() => { window.__cu = 1; });
+        await lam();
+        await l.waitForFunction(() => !window.__cu && document.querySelector('#hd-q'), null, { timeout: 20000 });
+        return l.evaluate(() => [document.getElementById('hd-q').value, document.getElementById('hd-ask').disabled, sessionStorage.getItem('bc_hd_nhap')]);
+    };
+    const nhap = [await taiLai(() => l.click('#hd-err [data-tai-trang]')), await taiLai(() => l.reload())];
+    await l.evaluate(() => sessionStorage.setItem('bc_hd_nhap', JSON.stringify(['nguoi-khac@example.com', 'Câu của người khác'])));
+    nhap.push(await taiLai(() => l.reload()));
+    check('hết phiên, bấm Tải lại trang: câu đang gõ còn nguyên, bấm Hỏi được ngay; lần tải sau thì thôi; tài khoản khác không thấy', JSON.stringify(nhap) === JSON.stringify([
+        ['Tồn kho thành phẩm?', false, null], ['', true, null], ['', true, null]]), JSON.stringify(nhap));
+    // Đang chờ câu trả lời: mất mạng thoáng qua thì hỏi tiếp, hết phiên thì dừng
+    let hoi = 0;
+    await l.route(ANS, (r) => (++hoi <= 2 ? mat(r) : r.continue()));
+    check('đang chờ mà mất mạng hai lượt: vẫn hỏi tiếp, có câu trả lời', (await ask(L, 'Doanh số tháng này?')).item.state === 'xong' && hoi > 2, hoi);
+    await l.unroute(ANS);
+    await l.route(ANS, het);
+    const rh = await ask(L, 'So với năm ngoái?');
+    check('đang chờ mà hết phiên: câu đó báo rõ, có nút Tải lại trang, hỏi đúng một lượt rồi dừng', rh.item.state === 'loi'
+        && (await text(l, '[data-qa] .bc-ai-qa-err')) === `${HET}Tải lại trang` && rh.polls.length === 1, `${rh.item.html} ${rh.polls.length}`);
+    await overflowOk(l, '390 px hết phiên');
+    await l.unroute(ANS);
+    await l.fill('#hd-q', 'Câu kế tiếp');
+    const ke = await taiLai(() => l.click('[data-qa] [data-tai-trang]'));
+    check('đang chờ mà hết phiên, bấm Tải lại trang: câu kế tiếp đang gõ dở còn nguyên', ke[0] === 'Câu kế tiếp' && ke[2] === null, JSON.stringify(ke));
+    setMode(true, 9);   // máy hỏi đáp giả còn coi câu bỏ dở là đang trả lời nên không nhận câu mới
+    check('bấm Tải lại trang: màn mở lại, hỏi được', (await ask(L, 'Tồn kho thành phẩm?')).item.state === 'xong');
+    check('hết phiên, mất mạng: không lỗi JS / HTTP ngoài dự kiến', L.errors.length === 0, L.errors.join(' | '));
+    await L.ctx.close();
+
     // ═══ Quản trị ═══
     console.log('— Quản trị');
     setMode(true, 5);

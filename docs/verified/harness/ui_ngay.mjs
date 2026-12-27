@@ -337,6 +337,12 @@ async function showDay(page, date) {
     }
     return false;
 }
+/** Báo cáo thật nhưng không kênh nào có số bán ra. */
+const saoTrong = () => async (route) => {
+    const r = await route.fetch(), j = await r.json();
+    j.message.channel_days.sales = Object.fromEntries(Object.entries(j.message.channel_days.sales).map(([k, ds]) => [k, ds.map(() => 0)]));
+    await route.fulfill({ response: r, json: j });
+};
 const ordersIdle = (page) => page.waitForFunction(() => !document.querySelector('#ng-orders .bc-skeleton'), null, { timeout: 15000 });
 async function pick(page, date) {
     await showDay(page, date);
@@ -468,6 +474,7 @@ const slow = (re, ms) => async (route) => {
     if (re.test(route.request().postData() || '')) await new Promise((r) => setTimeout(r, ms));
     await route.continue().catch(() => {});
 };
+const CAU_500 = 'Máy chủ gặp lỗi. Thử lại sau ít phút.';
 const fail500 = (route) => route.fulfill({ status: 500, contentType: 'application/json',
     body: JSON.stringify({ exc_type: 'Exception', exception: 'Exception: hỏng thử' }) });
 
@@ -485,7 +492,7 @@ async function scenario(page, base, mobile, role) {
         banner === 'Doanh số theo ngày Bán ra · trả về · thực bán từng ngày — theo kênh & khách hàng' && (await page.title()).startsWith('Theo ngày')
         && squash(await page.$eval('#bc-sidebar a[data-route="/ngay"]', (e) => e.textContent).catch(() => '')) === 'Theo ngày', banner);
     const build = await page.evaluate(() => window.BC?.build);
-    check(`${tag} dấu build shell = www/bc.py = bc-p12-r4`, SHELL_BUILD === 'bc-p12-r4' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
+    check(`${tag} dấu build shell = www/bc.py = bc-p12-r5`, SHELL_BUILD === 'bc-p12-r5' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
     const first = rec.of(REPORT);
     check(`${tag} mở #/ngay: MỘT lượt get_daily_report không tham số (máy chủ chọn tháng hiện tại), chưa gọi get_orders, không gọi get_daily của màn cũ`,
         first.length === 1 && !Object.keys(first[0]).length && !rec.of(ORDERS).length && !rec.of('bc.api.kd.get_daily').length, J(rec.log));
@@ -1293,7 +1300,7 @@ console.log('\n— Lịch: Chart.js tải chậm');
     const tag = '[lịch: Chart.js tải chậm]';
     let release;
     const gate = new Promise((r) => { release = r; });
-    const holdChart = async (route) => { await gate; await route.continue(); };
+    const holdChart = async (route) => { await gate; await route.fallback(); };
     // Chart.js chèn động: màn vẽ xong trước sự kiện "load" thì "load" phải chờ chính tệp đang bị giữ → chỉ chờ DOMContentLoaded
     const { page: P, rec } = await open(false, `${viewer}/bc#/ngay?m=2026-10`, { errors, waitUntil: 'domcontentloaded',
         before: (pg) => pg.route('**/chart.umd.js*', holdChart) });
@@ -1332,8 +1339,8 @@ console.log('\n— API lỗi');
     try {
         await E.waitForFunction(() => document.querySelector('#ng-body .bc-empty'), null, { timeout: 20000 });
         const b = await txt(E, '#ng-body');
-        check('[báo cáo 500] màn báo "Không tải được doanh số theo ngày" + lời lỗi; hai ô chọn còn (10/2026, MT); không pageerror', b.includes('Không tải được doanh số theo ngày')
-            && b.includes('hỏng thử') && await E.$eval('#ng-thang', (e) => e.value) === '2026-10' && await E.$eval('#ng-kenh', (e) => e.value) === 'mt'
+        check('[báo cáo 500] màn báo "Không tải được doanh số theo ngày" + câu tiếng Việt, không lộ lời của máy chủ; hai ô chọn còn (10/2026, MT); không pageerror', b.includes('Không tải được doanh số theo ngày')
+            && b.includes(CAU_500) && !b.includes('hỏng thử') && await E.$eval('#ng-thang', (e) => e.value) === '2026-10' && await E.$eval('#ng-kenh', (e) => e.value) === 'mt'
             && !(await E.$('#ng-kpi')) && !pe.length, `${b} ${pe.join(' | ')}`);
         await E.unroute(REPORT_GLOB, fail500);
         await E.selectOption('#ng-kenh', 'npp');
@@ -1343,12 +1350,18 @@ console.log('\n— API lỗi');
             && J(await onDays(E)) === J(['2026-10-27:true']) && (await txt(E, '#ng-orders-title')) === 'Chi tiết đơn hàng — ngày 27/10/2026'
             && (await hashOf(E)) === '#/ngay?m=2026-10&k=npp&d=2026-10-27' && !!(await E.$('#ng-orders-body tbody tr')), await hashOf(E));
         // Lỗi khi ĐỔI THÁNG sau một lượt tốt: báo lỗi của tháng vừa chọn, chọn lại tháng khác thì có số
+        await E.fill('#ng-q', 'pho');
         const only9 = (route) => (/(^|&)month=9(&|$)/.test(route.request().postData() || '') ? fail500(route) : route.continue());
         await E.route(REPORT_GLOB, only9);
         await E.selectOption('#ng-thang', '2026-09');
         await E.waitForFunction(() => document.querySelector('#ng-body .bc-empty') && !document.querySelector('.bc-main .bc-skeleton'), null, { timeout: 20000 });
         check('[báo cáo 500 khi đổi tháng] thân màn báo lỗi, ô Tháng ở 2026-09, URL m=2026-09, không còn số tháng 10', (await txt(E, '#ng-body')).includes('Không tải được doanh số theo ngày')
             && await E.$eval('#ng-thang', (e) => e.value) === '2026-09' && (await hashOf(E)) === '#/ngay?m=2026-09&k=npp' && !(await E.$('#ng-kpi')) && !pe.length, await hashOf(E));
+        await E.unroute(REPORT_GLOB, only9);
+        await E.click('#ng-body [data-thu-lai]');
+        await waitMonth(E, '2026-09');
+        check('[báo cáo 500 khi đổi tháng] bấm Thử lại → đúng tháng 9, kênh NPP; chữ đang tìm khách còn nguyên', !!(await E.$('#ng-kpi')) && (await hashOf(E)) === '#/ngay?m=2026-09&k=npp'
+            && await E.$eval('#ng-thang', (e) => e.value) === '2026-09' && await E.$eval('#ng-q', (e) => e.value) === 'pho', await hashOf(E));
         await E.selectOption('#ng-thang', '2026-10');
         await waitMonth(E, '2026-10');
         check('[báo cáo 500 khi đổi tháng] chọn lại tháng 10 → có số', !!(await E.$('#ng-kpi')) && (await hashOf(E)) === '#/ngay?m=2026-10&k=npp');
@@ -1357,7 +1370,7 @@ console.log('\n— API lỗi');
 }
 {
     const pe = [];
-    const { page: E } = await open(false, `${viewer}/bc#/ngay`, { before: async (p) => {
+    const { page: E, rec } = await open(false, `${viewer}/bc#/ngay`, { before: async (p) => {
         p.on('pageerror', (e) => pe.push(e.message));
         await p.route(ORDERS_GLOB, fail500);
     } });
@@ -1366,16 +1379,54 @@ console.log('\n— API lỗi');
         const d = await rep(E, viewer);
         await pick(E, '2026-10-26');
         const b = await txt(E, '#ng-orders-body');
-        check('[đơn hàng 500] thẻ đơn hàng báo "Không tải được đơn hàng của ngày" + lời lỗi; không pageerror', b.includes('Không tải được đơn hàng của ngày')
-            && b.includes('hỏng thử') && (await txt(E, '#ng-orders-title')) === 'Chi tiết đơn hàng — ngày 26/10/2026' && !pe.length, `${b} ${pe.join(' | ')}`);
+        check('[đơn hàng 500] thẻ đơn hàng báo "Không tải được đơn hàng của ngày" + câu tiếng Việt; không pageerror', b.includes('Không tải được đơn hàng của ngày')
+            && b.includes(CAU_500) && !b.includes('hỏng thử') && (await txt(E, '#ng-orders-title')) === 'Chi tiết đơn hàng — ngày 26/10/2026' && !pe.length, `${b} ${pe.join(' | ')}`);
         check('[đơn hàng 500] lỗi chỉ hỏng thẻ đơn hàng: ô số, biểu đồ, bảng ngày còn nguyên; bảng khách vẫn lọc theo ngày 26/10', J(await readKpi(E)) === J((await exp(E, d)).kpi)
             && (await readCharts(E)).n === 2 && J(await onDays(E)) === J(['2026-10-26:true']));
         await custChecks(E, d, '[đơn hàng 500]', '2026-10-26');
         await E.unroute(ORDERS_GLOB, fail500);
+        await E.fill('#ng-q', 'pho');
+        await E.evaluate(() => { window.__lich = document.querySelector('#ng-cal > *'); });
+        rec.clear();
+        await E.click('#ng-orders-body [data-thu-lai]');
+        await E.waitForFunction(() => document.querySelector('#ng-orders-body tbody tr'), null, { timeout: 15000 });
+        check('[đơn hàng 500] bấm Thử lại ở thẻ đơn hàng → chỉ tải lại đơn hàng ngày 26/10; lịch đứng yên, chữ đang tìm khách còn nguyên',
+            J(rec.log.map((x) => [x.method, x.body.date])) === J([[ORDERS, '2026-10-26']]) && await E.evaluate(() => window.__lich.isConnected && document.getElementById('ng-q').value === 'pho'), J(rec.log));
+        await E.fill('#ng-q', '');
         await pick(E, '2026-10-20');
         await orderChecks(E, viewer, d, '2026-10-20', '', '[đơn hàng 500 → hết lỗi]');
     } catch (e) { check('[đơn hàng 500] kịch bản chạy hết', false, e.message.split('\n')[0]); }
     await done(E, '[đơn hàng 500]');
+}
+
+{
+    const CDN = /cdn\.jsdelivr\.net/, trong = saoTrong();
+    const { page: E, rec } = await open(true, `${viewer}/bc#/ngay`, { before: (p) => p.route(CDN, (r) => r.abort()) });
+    const hong = (n) => E.waitForFunction((x) => document.querySelectorAll('#ng-stack-wrap [data-thu-lai], #ng-cum-wrap [data-thu-lai]').length === x, n, { timeout: 20000 });
+    try {
+        await hong(2);
+        await E.fill('#ng-q', 'pho');
+        rec.clear();
+        await E.click('#ng-cum-wrap [data-thu-lai]');
+        await hong(2);
+        await E.unroute(CDN);
+        await E.click('#ng-stack-wrap [data-thu-lai]');
+        await waitCharts(E);
+        const ch = await readCharts(E);
+        check('[thư viện biểu đồ hỏng] hai khung biểu đồ cùng báo; bấm Thử lại ở một khung là cả hai cùng vẽ, không tải lại số, chữ đang tìm khách còn nguyên',
+            ch.n === 2 && ch.stack?.w > 0 && ch.cum?.w > 0 && !rec.log.length && await E.$eval('#ng-q', (e) => e.value) === 'pho', J([ch.n, ch.stack?.w, ch.cum?.w, rec.log]));
+        // Tháng không có doanh số: khung cột chồng là lời nhắn, Thử lại không được biến nó thành khung trống
+        await E.route(REPORT_GLOB, trong);
+        await E.route(CDN, (r) => r.abort());
+        await E.reload();
+        await hong(2);
+        await E.unroute(CDN);
+        await E.click('#ng-cum-wrap [data-thu-lai]');
+        await E.waitForFunction(() => window.Chart?.getChart('ng-cum'), null, { timeout: 15000 });
+        check('[thư viện biểu đồ hỏng] tháng không có doanh số: Thử lại rồi khung cột chồng vẫn báo "Tháng này chưa có doanh số bán ra"',
+            (await txt(E, '#ng-stack-wrap')).includes('Tháng này chưa có doanh số bán ra') && !(await E.$('#ng-stack')), await txt(E, '#ng-stack-wrap'));
+    } catch (e) { check('[thư viện biểu đồ hỏng] kịch bản chạy hết', false, e.message.split('\n')[0]); }
+    await done(E, '[thư viện biểu đồ hỏng]');
 }
 
 // ── Phản hồi chậm về sau không được đè phản hồi mới ──

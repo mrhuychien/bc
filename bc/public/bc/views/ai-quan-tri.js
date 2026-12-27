@@ -12,6 +12,7 @@ import { showToast } from '../components/toast.js';
 import { skeleton } from '../components/skeleton.js';
 import { dataTable } from '../components/data-table.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { doiLoi, nutLoi } from '../lib/loi.js';
 
 const POLL_MS = 5000;
 const POLL_MAX_MS = 5 * 60 * 1000;
@@ -242,7 +243,9 @@ async function load(isCurrent) {
         paint(d);
         if (d.running && !st.polling) poll(isCurrent);
     } catch (err) {
-        if (isCurrent()) fill('ai-status', errorState(err));
+        if (!isCurrent()) return;
+        fill('ai-status', errorState(err));
+        document.querySelectorAll('#ai-root .bc-skeleton').forEach((e) => e.remove());   // mọi khối chung một lời gọi: không để khung chờ chạy mãi
     }
 }
 
@@ -253,9 +256,14 @@ function poll(isCurrent) {
     st.polling = true;
     const tick = async () => {
         if (my !== pollSeq || !isCurrent()) { if (my === pollSeq) st.polling = false; return; }
-        let d = null;
-        try { d = await api.ai.admin(); } catch { /* lỗi mạng tạm thời: hỏi lại lượt sau */ }
+        let d = null, loi = {};
+        try { d = await api.ai.admin(); } catch (err) { loi = doiLoi(err); }   // lỗi mạng tạm thời: hỏi lại lượt sau
         if (my !== pollSeq || !isCurrent()) { if (my === pollSeq) st.polling = false; return; }
+        if (loi.viec === 'tai-trang') {   // hết phiên: hỏi nữa cũng vậy
+            st.polling = false;
+            fill('ai-runbar', `<span class="bc-text-sm bc-txt-danger">${escapeHtml(loi.cau)}</span> ${nutLoi(loi.viec)}`);
+            return;
+        }
         if (d && !d.running) {
             st.polling = false;
             paint(d);
@@ -264,8 +272,9 @@ function poll(isCurrent) {
         }
         if (Date.now() - t0 >= POLL_MAX_MS) {
             st.polling = false;
-            if (d) paint(d);
-            showToast('Lượt chạy vẫn chưa xong sau 5 phút — bấm Làm mới để xem lại.', 'warning');
+            if (d) paint(d); else fill('ai-runbar', runBtnHtml({ ...st.d, running: false }));
+            showToast(d ? 'Lượt chạy vẫn chưa xong sau 5 phút — bấm Làm mới để xem lại.'
+                : 'Chưa hỏi được máy chủ xem lượt chạy đã xong chưa. Bấm Làm mới để xem lại.', 'warning');
             return;
         }
         setTimeout(tick, POLL_MS);
@@ -298,7 +307,8 @@ async function onTest(btn, provider = 'claude') {
             out.textContent = r.ok ? `Kết nối được (${r.model || ''})` : `Không được: ${r.error || 'không rõ lỗi'}${r.model ? ` (${r.model})` : ''}`;
         }
     } catch (err) {
-        if (out) { out.className = 'bc-ai-test-out bc-txt-danger'; out.textContent = err.message; }
+        const { cau, viec } = doiLoi(err);
+        if (out) { out.className = 'bc-ai-test-out bc-txt-danger'; out.innerHTML = `${escapeHtml(cau)}${viec === 'tai-trang' ? `<br>${nutLoi(viec)}` : ''}`; }
     } finally {
         btn.disabled = false;
     }

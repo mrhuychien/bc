@@ -1329,7 +1329,7 @@ async function kbMang(n) {
     await doiHash(P, '#/nap-lich-su');
     await P.waitForSelector('#nl-body .bc-empty');
     check(`${n} quay lại lúc vẫn mất mạng: nói không tải được`,
-        /Không tải được dữ liệu.*Mất kết nối tới máy chủ\./.test(squash(await P.textContent('#nl-body'))),
+        /Không tải được dữ liệu.*Không kết nối được máy chủ\. Kiểm tra mạng rồi thử lại\./.test(squash(await P.textContent('#nl-body'))),
         squash(await P.textContent('#nl-body')));
     await noi();
     await noi2();
@@ -1628,8 +1628,9 @@ async function kbDiVe(P, n) {
     await P.waitForSelector('#nl-tin-ghi .nl-cho');
     same(`${n} quay lại lúc đang nạp: vẫn thấy tiến độ, mọi nút tắt`, (await dieuKhien(P)).mo, []);
     await c.nha();
+    const nap = await tin(P, 'nap');   // nha() chỉ đợi lượt gửi đi, chưa đợi máy chủ ghi xong
     let t = await trangThai(P);
-    same(`${n} nạp xong sau khi quay lại`, [await tin(P, 'nap'), t.info.sha],
+    same(`${n} nạp xong sau khi quay lại`, [nap, t.info.sha],
         [choNapXong(napXongTu(t)), sha('ls_html.html').slice(0, 16)]);
 
     // Tên có HTML hiện thành chữ ở mọi nơi
@@ -1925,6 +1926,46 @@ async function kbHiemGap(n, t) {
         nuot(P, `${n} trạng thái 500`, /\b500\b/);
         await dong(P, `${n} trạng thái 500`);
     })());
+    viec.push((async () => {   // hết phiên đăng nhập giữa lúc làm: nói rõ, có nút Tải lại trang; chưa có gì được ghi
+        const HET = 'Phiên đăng nhập đã hết. Tải lại trang để vào lại.', P = await mo(admin);
+        const het = (ma) => (r) => r.fulfill({ status: ma, contentType: 'application/json', body: J(ma === 401
+            ? { session_expired: 1, exc_type: 'AuthenticationError' }
+            : { exc_type: 'PermissionError', _server_messages: J([J({ message: 'Function <strong>bc.api.ls_nap.thu</strong> is not whitelisted.' })]) }) });
+        await choMan(P, DU);
+        await chonFile(P, 'ls.html');
+        for (const ma of [401, 403]) {
+            await P.route(glob(`${LS}preview`), het(ma));
+            await nhay(P, nut('kiem-tra'));
+            same(`${n} hết phiên (${ma}) lúc kiểm tra file: nói rõ, có nút, file đã chọn còn đó`, [await tin(P, 'nap'), (await docMan(P)).tep.split(' ')[0]],
+                [`loi: ${HET}Tải lại trang`, 'ls.html']);
+            await P.unroute(glob(`${LS}preview`));
+        }
+        await P.route(glob(`${LS}set_kind`), het(403));
+        await P.selectOption('#nl-nhom-hang select[data-i="0"]', 'other');
+        same(`${n} hết phiên lúc đổi loại hàng: nói rõ, có nút`, await tin(P, 'nhom'), `loi: ${HET}Tải lại trang`);
+        await P.unroute(glob(`${LS}set_kind`));
+        await P.route(glob(`${LS}set_kind`), (r) => r.fulfill({ contentType: 'application/json', body: J({ message: { kind: 'tet', overridden: true } }) }));   // không ghi thật
+        await P.route(glob(`${LS}get_status`), het(403));
+        await P.selectOption('#nl-nhom-hang select[data-i="0"]', 'tet');
+        await P.waitForSelector('#nl-cu');
+        await nhay(P, nut('doc-lai'));
+        same(`${n} hết phiên lúc đọc lại trạng thái, bấm "Đọc lại": báo cạnh nút đó, đầu màn vẫn chỉ một nút Tải lại trang`,
+            [await tin(P, 'cu'), await P.$$eval('#nl-cu button', (l) => l.map((x) => x.textContent))], [`loi: ${HET}`, ['Tải lại trang', 'Đọc lại']]);
+        for (const m of ['set_kind', 'get_status']) await P.unroute(glob(LS + m));
+        await kiemTra(P, 'ls.html');
+        for (const m of ['commit', 'get_status']) await P.route(glob(LS + m), het(403));
+        await bamHoi(P, nut('nap'), true);
+        same(`${n} hết phiên lúc nạp: nói rõ, có nút; đầu màn cũng có nút`, [await tin(P, 'ghi'), (await cacKhoi(P))[0], await P.$$eval('#nl-cu button', (l) => l.map((x) => x.textContent))],
+            [`loi: ${HET}Tải lại trang`, 'nl-cu', ['Tải lại trang', 'Đọc lại']]);
+        await kiemBoCuc(P, `${n} hết phiên lúc nạp`);
+        await P.unrouteAll({ behavior: 'ignoreErrors' });
+        nuot(P, `${n} hết phiên`, /\b40[13]\b/);
+        await P.evaluate(() => { window.__cu = 1; });
+        await nhay(P, '#nl-tin-ghi [data-tai-trang]');
+        await P.waitForFunction(() => !window.__cu && document.getElementById('nl-nap'));
+        same(`${n} hết phiên, bấm Tải lại trang: màn mở lại đủ khối`, await cacKhoi(P), DU);
+        await dong(P, `${n} hết phiên`);
+    })());
     viec.push((async () => {   // tab mở từ trước deploy: lib/api.js trong tab chưa có nhóm lsNap
         const P = await mo(admin, { truoc: (p) => p.route('**/lib/api.js*', async (r) => {
             const g = await r.fetch();
@@ -1932,7 +1973,7 @@ async function kbHiemGap(n, t) {
         }) });
         await P.waitForSelector('#bc-view .bc-empty');
         check(`${n} tab mở trước deploy: nhắc tải lại trang, không vỡ màn`,
-            /Trang vừa có bản mới Tải lại trang rồi mở lại màn này\./.test(squash(await P.textContent('#bc-view'))) && !P.goi.length);
+            /Trang vừa có bản mới Tải lại trang để dùng màn này\. Tải lại trang/.test(squash(await P.textContent('#bc-view'))) && !!(await P.$('#bc-view [data-tai-trang]')) && !P.goi.length);
         await dong(P, `${n} tab mở trước deploy`);
     })());
     await Promise.all(viec);

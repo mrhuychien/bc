@@ -7,6 +7,7 @@
 import * as api from '../lib/api.js';
 import { fill, on } from '../lib/dom.js';
 import { debounce, escapeHtml, fmtDate, fmtMoney, fmtMoneyFull, fmtNum, fmtPct, isoOf } from '../lib/format.js';
+import { CHUA_CAP_NHAT, HET_PHIEN, doiLoi, loiMayChu, nutLoi } from '../lib/loi.js';
 import { reload } from '../lib/router.js';
 import { bindTabs, tabs } from './tabs.js';
 import { dataTable } from './data-table.js';
@@ -15,7 +16,6 @@ import { kpiGrid } from './kpi-grid.js';
 import { skeleton, skeletonGrid } from './skeleton.js';
 import { statCard } from './stat-card.js';
 
-const CHUA_CAP_NHAT = 'Máy chủ chưa cập nhật xong phần này. Thử lại sau ít phút.';
 const KENH = { npp: 'NPP', mt: 'MT', dulich: 'Du lịch', showroom: 'Showroom', khac: 'Khác' };
 const GACH = '<span class="bc-muted">–</span>';
 
@@ -36,27 +36,11 @@ const lien = (m, ma) => `#${m.route}?${m.khoa}=${encodeURIComponent(ma)}`;
 const nhan = (chu, mau) => `<span class="bc-badge bc-badge-${mau}">${chu}</span>`;
 const phu = (...cac) => { const c = cac.filter(Boolean).join(' '); return c ? `<div class="bc-cn-phu">${c}</div>` : ''; };
 
-const NUT_THU_LAI = '<button type="button" class="bc-btn bc-mt-2" data-thu-lai>Thử lại</button>';
-const NUT_TAI_TRANG = '<button type="button" class="bc-btn bc-btn-primary bc-mt-2" data-tai-trang>Tải lại trang</button>';
-
-/** Lỗi của máy chủ thành câu người xem hiểu được, kèm nút làm được việc (nut); hetPhien: vào lại mới xem được, màn khác cũng vậy. */
-function doiLoi(err) {
-    const { status, message } = err || {};
-    if (!status) return { cau: 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.', nut: NUT_THU_LAI };
-    const neuHam = /bc\.api\./.test(message);   // câu của Frappe theo ngôn ngữ của người xem, chỉ tên hàm là không đổi
-    // 403 nêu tên hàm: máy chủ coi là khách vãng lai, tức đã hết phiên. 403 khác là quản trị vừa ẩn phần này, câu đã nói rõ. 400: mã của phiên cũ.
-    if (status === 401 || status === 400 || (status === 403 && neuHam)) {
-        return { cau: 'Phiên đăng nhập đã hết. Tải lại trang để vào lại.', nut: NUT_TAI_TRANG, hetPhien: true };
-    }
-    if (neuHam) return { cau: CHUA_CAP_NHAT, nut: NUT_THU_LAI };   // máy chủ chưa có hàm này
-    return status >= 500 || status === 429 ? { cau: 'Máy chủ gặp lỗi. Thử lại sau ít phút.', nut: NUT_THU_LAI } : { cau: message, nut: '' };
-}
-
 /** Chỗ đang xem của trang đang mở (goc: khối của trang đó). cu: bản đã lưu, trang vừa mở thì rỗng. */
 function choXem(goc) {
-    const cu = history.state?.bcCn || {};
-    const cho = { ...cu };
-    let hash = location.hash, daCuon = null, theoDoi = false;
+    const cu = { ...history.state?.bcCn }, cho = { ...cu };
+    // daCuon: chỗ đã đưa người xem tới. Khung đang giữ chỗ (lib/cho-cuon.js) là đã đưa về đó rồi; tab mở từ trước lần cập nhật thì chưa.
+    let hash = location.hash, daCuon = document.querySelector('.bc-giu-cho') ? cu.y : null, theoDoi = false;
     /** Lùi, tiến giữa hai mục lịch sử cùng một đường dẫn: không có hashchange nên phải tự vẽ lại. */
     const ngheLui = () => {
         if (!goc.isConnected) window.removeEventListener('popstate', ngheLui);
@@ -71,14 +55,19 @@ function choXem(goc) {
         hash = location.hash;
     };
     /** Cất chỗ đang cuộn tới; chưa cuộn đi đâu thì thôi, khỏi ghi lại lịch sử trình duyệt ở mỗi cái bấm. */
-    const luuCho = () => { const y = Math.round(window.scrollY); if (y !== (cho.y || 0)) luu({ y }); };
+    const luuCho = () => {
+        const y = Math.round(window.scrollY);
+        // Phần sổ hỏng nên trang ngắn, không tới được chỗ cũ, người xem còn đứng ở cuối trang: vẫn nhớ chỗ cũ
+        const conThieu = cho.y === cu.y && y < cu.y && y + window.innerHeight > document.documentElement.scrollHeight - 2;
+        if (y !== (cho.y || 0) && !conThieu) luu({ y });
+    };
     const luuCuon = debounce(luuCho, 200);
     const nghe = () => { if (goc.isConnected) luuCuon(); else window.removeEventListener('scroll', nghe); };
     /** Bấm gì (Làm mới, một mục menu) ngay khi vừa cuộn: cất chỗ luôn, không đợi. */
     const ngheBam = () => { if (goc.isConnected) luuCho(); else document.removeEventListener('click', ngheBam, true); };
-    /** Gọi khi đã vẽ xong: cuộn về chỗ cũ. Gọi lại khi trang dài thêm (sổ tải xong): người xem chưa tự cuộn thì cuộn nốt. */
-    const veCho = () => {
-        if (cu.y && (daCuon === null || Math.abs(window.scrollY - daCuon) < 2)) { window.scrollTo(0, cu.y); daCuon = window.scrollY; }
+    /** Gọi khi đã vẽ xong: cuộn về chỗ cũ. Gọi lại khi trang dài thêm (sổ tải xong). Người xem đã tự cuộn trong lúc chờ thì thôi, cất chỗ đó; ep: cuộn luôn. */
+    const veCho = ({ ep } = {}) => {
+        if (cu.y && (ep || daCuon === null || Math.abs(window.scrollY - daCuon) < 2)) { window.scrollTo(0, cu.y); daCuon = window.scrollY; } else luuCho();
         if (theoDoi) return;
         theoDoi = true;
         window.addEventListener('scroll', nghe, { passive: true });
@@ -461,28 +450,28 @@ async function trangMotNguoi({ container, ma, isCurrent }, m, veThan) {
             <div class="bc-view-banner-sub" id="ct-phu"></div>
         </div></div>
         <div id="ct-than"></div></div>`;
-    const goc = container.firstElementChild, cho = choXem(goc), tai = () => taiTrang({ ma, isCurrent }, m, veThan, cho);
+    const goc = container.firstElementChild, cho = choXem(goc), tai = (ep) => taiTrang({ ma, isCurrent }, m, veThan, cho, ep);
     on(goc, 'click', '.bc-cn-ve', (e) => {
         if (bamThuong(e) && history.state?.bcCnVe) { e.preventDefault(); history.back(); }
     });
-    on(goc, 'click', '#ct-than > [data-loi] [data-thu-lai]', tai);
-    on(goc, 'click', '[data-tai-trang]', () => location.reload());
+    on(goc, 'click', '#ct-than > [data-loi] [data-thu-lai]', (e) => { e.preventDefault(); tai(true); });   // đã nhận: lib/loi.js không vẽ lại cả màn
     return tai();
 }
 
-async function taiTrang({ ma, isCurrent }, m, veThan, cho) {
+/** ep: thử lại sau khi cả trang hỏng, trang báo lỗi ngắn nên chỗ đang cuộn không nói lên gì: về chỗ cũ. */
+async function taiTrang({ ma, isCurrent }, m, veThan, cho, ep) {
     fill('ct-phu', 'Đang tải…');
     fill('ct-than', `${skeletonGrid(4, 104)}<div class="bc-mt-3">${skeleton(220)}</div>`);
     let d;
     try {
         d = await api.call(m.goi, { [m.thamSo]: ma });
-        if (!d) throw new Error('trống');   // wifi có trang đăng nhập riêng: mã 200 mà không phải câu trả lời của máy chủ
+        if (!d) throw loiMayChu(0);
     } catch (err) {
         if (!isCurrent()) return;
-        const { cau, nut, hetPhien } = doiLoi(err);
+        const { cau, viec } = doiLoi(err);
         fill('ct-phu', '');
-        fill('ct-than', `<div class="bc-card" data-loi>${emptyState({ icon: '⚠️', title: cau, action: nut
-            + (hetPhien ? '' : `<a class="bc-btn bc-btn-primary bc-mt-2" href="#${m.route}">Về ${escapeHtml(m.ve)}</a>`) })}</div>`);
+        fill('ct-than', `<div class="bc-card" data-loi>${emptyState({ icon: '⚠️', title: cau, action: nutLoi(viec)
+            + (cau === HET_PHIEN ? '' : `<a class="bc-btn bc-btn-primary bc-mt-2" href="#${m.route}">Về ${escapeHtml(m.ve)}</a>`) })}</div>`);
         return;
     }
     if (!isCurrent()) return;
@@ -502,7 +491,7 @@ async function taiTrang({ ma, isCurrent }, m, veThan, cho) {
         <div class="bc-card" id="ct-so"></div>`);
     coChu('ct-the');
     coChu('ct-tuoi');
-    cho.veCho();
+    cho.veCho({ ep });
     await soChiTiet(document.getElementById('ct-so'), m, d, cho);
     if (isCurrent()) cho.veCho();
 }
@@ -560,7 +549,7 @@ function veSo(r, m, trang, doiTrang) {
 /** d: số của trang. Tải riêng: hỏng thì chỉ khung này báo lỗi. Đổi kỳ liên tiếp thì chỉ nhận câu trả lời của lượt cuối. */
 function soChiTiet(el, m, d, cho) {
     const ma = m.ma(d.profile), homNay = d.meta.as_of, cu = cho.cu.ky || { key: '90' };
-    let ky = cu.key ? { key: cu.key, from: tuNgay(cu.key, homNay), to: '' } : cu, trang = cho.cu.soTrang || 0, luot = 0;
+    let ky = cu.key ? { key: cu.key, from: tuNgay(cu.key, homNay), to: '' } : cu, trang = cho.cu.soTrang || 0, luot = 0, daCo = false;
     el.innerHTML = `<div class="bc-cn-ky">${tabs(KY, ky.key, 'ct-ky')}
             <div class="bc-cn-ngay">
                 <label>Từ <input type="date" class="bc-input" data-ngay="from"></label>
@@ -592,11 +581,12 @@ function soChiTiet(el, m, d, cho) {
         let html, lech = 0;
         try {
             const r = await api.call(m.goiSo, { [m.thamSo]: ma, from_date: ky.from, to_date: ky.to });
+            daCo = true;
             html = veSo(r, m, trang, doiTrang);
             lech = ky.to ? 0 : Math.abs(r.closing - m.soDu(d));
         } catch (err) {
-            const { cau, nut } = doiLoi(err);
-            html = emptyState({ icon: '⚠️', title: 'Không tải được sổ chi tiết', message: cau, action: nut });
+            const { cau, viec } = doiLoi(err);
+            html = emptyState({ icon: '⚠️', title: 'Không tải được sổ chi tiết', message: cau, action: nutLoi(viec) });
         }
         if (l !== luot || !el.isConnected) return;
         // Từ lúc mở trang đã có chứng từ ghi thêm: vẽ lại cả trang, để phần trên và sổ không nói hai số nợ khác nhau.
@@ -609,7 +599,8 @@ function soChiTiet(el, m, d, cho) {
         trang = 0;
         sai.hidden = true;
         hienKy();
-        cho.luu({ ky, soTrang: 0 });
+        cho.cu.y = 0;   // kỳ khác là sổ khác: đang quay lại mà chưa tới được chỗ đọc dở thì thôi
+        cho.luu({ ky, soTrang: 0, y: Math.round(window.scrollY) });
         return tai(true);
     };
     bindTabs(el, 'ct-ky', (k) => doiKy({ key: k, from: tuNgay(k, homNay), to: '' }));
@@ -634,7 +625,12 @@ function soChiTiet(el, m, d, cho) {
         x.addEventListener('change', () => (Date.now() - luc < 1000 ? chut(500) : xetNgay()));
         x.addEventListener('blur', xetNgay);
     });
-    on(el, 'click', '[data-thu-lai]', tai);
+    on(el, 'click', '[data-thu-lai]', async (e) => {
+        e.preventDefault();
+        const chuaCo = !daCo, y = window.scrollY, ngan = cho.cu.y > document.documentElement.scrollHeight - window.innerHeight;   // chưa tới được chỗ cũ
+        await tai();
+        if (chuaCo && ngan && daCo && Math.abs(window.scrollY - y) < 2) cho.veCho({ ep: true });   // Quay lại đúng lúc sổ hỏng, nay mới đủ dài
+    });
     hienKy();
     return tai();
 }

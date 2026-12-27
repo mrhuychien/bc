@@ -2,10 +2,12 @@
 // Server chạy với BC_OLD_PUBLIC=<public/bc của bản cũ>. View phải hiện bình thường (không SyntaxError lúc link).
 // #/ngay (viết lại ở bc-p11-r1): lib/api.js cũ chưa có kd.dailyReport — view vẫn phải tải được báo cáo.
 // #/cong-no, #/phai-tra: components/data-table.js cũ chưa biết các tham số mới — danh sách từng khách / nhà cung cấp và trang một người vẫn phải chạy.
+// Lúc gặp lỗi: errorState() cũ in nguyên câu của lỗi, không kèm nút — hai màn trước đây tự lo phần đó thì vẫn phải lo được.
+//   node old_tab_check.mjs <máy chủ, vai người xem> [máy chủ, vai quản trị: thêm #/nap-lich-su]
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const base = process.argv[2] || 'http://127.0.0.1:8125';
+const base = process.argv[2] || 'http://127.0.0.1:8125', quanTri = process.argv[3];
 let bad = 0, n = 0;
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
@@ -69,6 +71,32 @@ for (const r of ['/tong-quan', '/thang', '/tet', '/ngay', '/san-pham', '/sx-tet'
             .then(() => true, () => false);
         ghi(`tab cũ mở ${r}: "←" về lại danh sách`, ve, await page.evaluate(() => location.hash));
     }
+}
+// Tab đang mở #/tet (mô-đun cũ đã nằm trong trang) thì hết phiên hay mất mạng, người xem bấm sang màn khác.
+async function gapLoi(goc, man, hong) {
+    const p = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
+    let loi = null;
+    await p.route('**/api/method/**', (r) => (loi ? loi(r) : r.continue()));
+    await p.goto(`${goc}/bc#/tet`);
+    await p.waitForSelector('#bc-view .bc-view-banner');
+    loi = hong;
+    await p.evaluate((d) => { location.hash = `#${d}`; }, man);
+    await p.waitForSelector('#bc-view .bc-empty');
+    await p.waitForTimeout(300);
+    return { p, chu: (await p.innerText('#bc-view')).replace(/\s+/g, ' '), nut: await p.$$eval('#bc-view button', (l) => l.map((x) => x.textContent.trim())),
+        thoi: () => { loi = null; } };
+}
+const cham = (ten, dat, chiTiet) => { n++; if (!dat) bad++; console.log(dat ? '  ✓' : '  ✗', ten, dat ? '' : JSON.stringify(chiTiet)); };
+const het = await gapLoi(base, '/hoat-dong', (r) => r.fulfill({ status: 401, json: { exc_type: 'SessionExpired', session_expired: 1 } }));
+cham('tab cũ, hết phiên, mở /hoat-dong: có nút Tải lại trang', het.nut.includes('Tải lại trang') && !het.nut.includes('Thử lại'), [het.chu.slice(0, 200), het.nut]);
+const mat = await gapLoi(base, '/hoat-dong', (r) => r.abort('internetdisconnected'));
+mat.thoi();
+await mat.p.click('#bc-view button:text-is("Thử lại")').catch(() => {});
+cham('tab cũ, mất mạng, mở /hoat-dong: có nút Thử lại, bấm khi có mạng thì ra số', mat.nut.filter((x) => x === 'Thử lại').length === 1
+    && await mat.p.waitForSelector('#hd-kpis .bc-stat', { timeout: 10000 }).then(() => true, () => false), [mat.chu.slice(0, 200), mat.nut]);
+if (quanTri) {
+    const nap = await gapLoi(quanTri, '/nap-lich-su', (r) => r.abort('internetdisconnected'));
+    cham('tab cũ, mất mạng, quản trị mở /nap-lich-su: câu tiếng Việt', nap.chu.includes('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.') && !/fetch/i.test(nap.chu), nap.chu.slice(0, 200));
 }
 await browser.close();
 console.log(`${n - bad} đạt, ${bad} trượt`);
