@@ -42,7 +42,7 @@ BUCKET_KEYS = ("current", "b1", "b2", "b3", "over", "unknown")
 BOOKED = "IF({0}.base_rounding_adjustment != 0 AND {0}.base_rounded_total != 0, {0}.base_rounded_total, {0}.base_grand_total)"
 # Phần còn nợ của một hoá đơn mua, bằng đồng: outstanding_amount ghi theo loại tiền của tài khoản phải trả.
 UNPAID = "outstanding_amount * IF(party_account_currency = currency, COALESCE(NULLIF(conversion_rate, 0), 1), 1)"
-MT_BASIS = ("Số còn nợ MT tính từ dòng thanh toán trên bảng kê chuỗi đã nạp (như màn Công nợ MT của Kế toán), "
+MT_BASIS = ("Số còn nợ MT tính từ dòng thanh toán trên bảng kê chuỗi đã nạp (như mục Kênh MT của app Kế toán), "
 	"không phải số dư TK 131 trên sổ cái.")
 
 
@@ -222,6 +222,46 @@ def _mt_gl_total(comp: str) -> float:
 		      AND {racc} AND c.customer_group = %(mt_group)s""", p)[0][0])
 
 
+def _ledger(comp: str, today, statement: bool) -> dict:
+	"""Vì sao Phải thu khác sổ cái: phải thu − khách trả trước − later + (mt − MT theo bảng kê) + no_customer = balance.
+	Nợ ở ô DSO = balance + later + mt_later − no_customer (khách đã xoá hồ sơ thì ô DSO vẫn tính).
+
+	{balance: số dư các tài khoản phải thu ĐẾN HÔM NAY, later: chứng từ ghi ngày sau hôm nay đang nằm trong phải thu / trả trước,
+	 mt, mt_later: phần của khách MT trong balance và phần ghi ngày sau hôm nay (bảng kê không lấy hoá đơn ghi sau hôm nay nên later không kể
+	 khách MT); null khi MT cũng tính theo sổ cái, no_customer: phần không gắn khách nào,
+	 accounts: [{account, balance, counted}] counted = False: tài khoản phải thu khác, còn số dư mà ở đây không tính vì Kế toán khai một tài khoản}
+	"""
+	rows = frappe.db.sql(
+		"""
+		SELECT gle.account, %(chosen)s = '' OR gle.account = %(chosen)s AS counted, gle.posting_date > %(today)s AS later,
+			SUM(gle.debit - gle.credit) AS bal, CASE WHEN c.name IS NULL THEN '' WHEN c.customer_group = %(mt_group)s THEN 'mt' ELSE 'gl' END AS who
+		FROM `tabAccount` acc
+		JOIN `tabGL Entry` gle ON gle.account = acc.name
+		LEFT JOIN `tabCustomer` c ON c.name = gle.party AND gle.party_type = 'Customer'
+		WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND (acc.account_type = 'Receivable' OR acc.name = %(chosen)s)
+		GROUP BY gle.account, counted, later, who
+		""",
+		{"company": comp, "today": today, "mt_group": mt_group(), "chosen": kt("receivable_account") or ""}, as_dict=True)
+	accounts: dict = {}
+	for r in rows:
+		if not r.later:
+			key = (r.account, bool(r.counted))
+			accounts[key] = accounts.get(key, 0.0) + flt(r.bal)
+
+	def total(later: int, *who) -> float:
+		return round(sum(flt(r.bal) for r in rows if r.counted and cint(r.later) == later and r.who in who), 2) + 0.0
+
+	return {
+		"balance": total(0, "gl", "mt", ""),
+		"later": total(1, "gl") if statement else total(1, "gl", "mt"),
+		"mt": total(0, "mt") if statement else None,
+		"mt_later": total(1, "mt") if statement else None,
+		"no_customer": total(0, ""),
+		"accounts": [{"account": a, "balance": round(b, 2) + 0.0, "counted": counted}
+			for (a, counted), b in sorted(accounts.items(), key=lambda x: (-abs(x[1]), x[0]))],
+	}
+
+
 def _dso(comp: str, today) -> dict:
 	"""ketoan.receivables.get_dso: nợ GL toàn công ty (gồm MT) / doanh thu gồm VAT trong cửa sổ."""
 	window = cint(kt("dso_window_days")) or 365
@@ -372,7 +412,8 @@ def get_receivables(refresh=0, detail=0):
 	detail=1 thêm:
 	 customers: [{customer_id, customer, channel (khoá), chain, closed, receivable, overdue, max_days, buckets{...}, credit_limit | null,
 	              over_limit, basis: gl | statement}] mọi khách đang nợ, nợ nhiều trước; cộng theo kênh = channels,
-	 advances: [{customer_id, customer, channel, closed, amount}] khách trả trước; cộng = kpis.advances (bỏ các khoản dưới 0,5đ).
+	 advances: [{customer_id, customer, channel, closed, amount}] khách trả trước; cộng = kpis.advances (bỏ các khoản dưới 0,5đ),
+	 ledger: {balance, later, mt, mt_later, no_customer, accounts[...]} để nói vì sao Phải thu khác sổ cái (_ledger).
 	 over_limit so số dư SỔ CÁI với hạn mức như kpis.over_limit; khách MT hết nợ theo bảng kê thì có trong kpi mà không có dòng.
 	"""
 	_guard("cong-no")
@@ -472,7 +513,7 @@ def get_receivables(refresh=0, detail=0):
 			for c, rows in by_customer.items():
 				customers.append(_customer_row(c, "mt", sum(flt(r["remaining"]) for r in rows), mt_spread(rows, limits), rows[0].get("chain") or ""))
 			_name_people(comp, customers, prepaid, over)
-			out.update(customers=customers, advances=prepaid)
+			out.update(customers=customers, advances=prepaid, ledger=_ledger(comp, today, mt is not None))
 		return out
 
 	return run_cached("cn.get_receivables", {"c": comp, "d": iso(today), **({"detail": 1} if detail else {})}, build, refresh)

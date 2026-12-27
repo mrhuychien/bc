@@ -43,6 +43,16 @@ def _customer(customer) -> dict:
 	return who
 
 
+def _later(comp: str, today, customer: str) -> float:
+	"""Phần của số dư sổ cái một khách do chứng từ ghi ngày sau hôm nay."""
+	p = {"company": comp, "customer": customer, "today": today}
+	racc = cn._racc(p)
+	return flt(frappe.db.sql(
+		f"""SELECT SUM(gle.debit - gle.credit) FROM `tabGL Entry` gle STRAIGHT_JOIN `tabAccount` acc ON acc.name = gle.account
+		    WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Customer' AND gle.party = %(customer)s
+		      AND gle.posting_date > %(today)s AND {racc}""", p)[0][0])
+
+
 def _statement(comp: str, today, customer: str):
 	"""Hoá đơn còn nợ theo bảng kê của chuỗi; None: khách này tính theo sổ cái, cùng điều kiện với get_receivables."""
 	md = cn._mt_debt()
@@ -64,6 +74,7 @@ def get_customer(customer, refresh=0):
 	{meta: {as_of, due_days, buckets[{key,label}], basis: gl | statement},
 	 profile: {customer_id, customer, channel_label, chain, closed},
 	 receivable, advance (khách trả trước), overdue, unknown, unallocated: tiền đã trả mà chưa gắn hoá đơn, gl_balance: số dư sổ cái,
+	 gl_later: phần của gl_balance ghi ngày sau hôm nay, chỉ có khi tính theo bảng kê (bảng kê không lấy hoá đơn ghi sau hôm nay),
 	 max_days, credit_limit | null, over_limit, buckets{...},
 	 bills: [{name, posting_date, due_date | null, days: số ngày quá hạn (≤ 0 = còn hạn, null = chưa khai hạn), total, owed,
 	   paid, returned: chỉ có khi tính theo bảng kê}]}
@@ -98,6 +109,7 @@ def get_customer(customer, refresh=0):
 			"closed": bool(cint(who["disabled"]))},
 		"receivable": _money(receivable), "advance": _money(advance), "overdue": _money(debt["overdue"]),
 		"unknown": _money(debt["buckets"]["unknown"]), "unallocated": _money(cn._unallocated(comp, c)), "gl_balance": _money(balance),
+		**({} if statement is None else {"gl_later": _money(_later(comp, today, c))}),
 		"max_days": debt["max_days"], "credit_limit": cn.credit_limits(comp, c).get(c), "over_limit": bool(cn._over_limit(comp, c)),
 		"buckets": cn._round(debt["buckets"]), "bills": bills,
 	}

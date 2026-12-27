@@ -68,7 +68,7 @@ export async function render({ container, query, isCurrent }) {
     try {
         const d = await api.call('bc.api.cn.get_payables', { detail: 1 });
         if (!isCurrent()) return;
-        fill('pt-sub', `Đến ${escapeHtml(fmtDate(d.meta.as_of))} · tiền gồm VAT · ${escapeHtml(d.meta.company)}`);
+        fill('pt-sub', `Số liệu ngày ${escapeHtml(fmtDate(d.meta.as_of))} · tiền gồm VAT · ${escapeHtml(d.meta.company)}`);
         fill('pt-kpis', kpisHtml(d));
         fill('pt-aging', agingHtml(d));
         fill('pt-top', dataTable({ rows: d.suppliers ? topNcc(d) : d.ap.top, sortKey: 'outstanding', emptyMessage: 'Không có công nợ phải trả',

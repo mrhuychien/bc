@@ -56,6 +56,7 @@ BANG = ("GL Entry", "Account", "Customer", "Customer Group", "Customer Credit Li
 # với hai mã ghi sẵn dưới đây: sha1 của chữ JSON mà bản cũ trả ở the_gioi().
 BLOB_CU = "6192c03cb5feb6429f7c46db2486b3b742f5625e"
 MA_CU = {"get_receivables": "3c924fa5e09c1ebb9e0e338bfffa56467501d48f", "get_payables": "e786617ea42789761cd204caa825962be11d2007"}
+TEN_MUC = ("như màn Công nợ MT của Kế toán", "như mục Kênh MT của app Kế toán")  # câu ghi chú từ đó đã gọi lại đúng tên mục; ngoài ra không khác một chữ
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -344,11 +345,12 @@ DANG = {  # hợp đồng (docstring của từng method): dict = đủ và ch�
 	"get_receivables": {"meta": dict, "kpis": dict, "channels": list, "top_overdue": list, "mt": (dict, None),
 		"customers": [{"customer_id": str, "customer": str, "channel": str, "chain": (str, None), "closed": bool, "receivable": float, "overdue": float,
 			"max_days": int, "buckets": TUOI, "credit_limit": (float, None), "over_limit": bool, "basis": ("gl", "statement")}],
-		"advances": [{"customer_id": str, "customer": str, "channel": str, "closed": bool, "amount": float}]},
+		"advances": [{"customer_id": str, "customer": str, "channel": str, "closed": bool, "amount": float}],
+		"ledger": {"balance": float, "later": float, "mt": (float, None), "mt_later": (float, None), "no_customer": float, "accounts": [{"account": str, "balance": float, "counted": bool}]}},
 	"get_payables": {"meta": dict, "ap": dict, "cash": dict,
 		"suppliers": [{"supplier_id": str, "supplier": str, "closed": bool, "outstanding": float, "overdue": float, "max_days": int, "buckets": TUOI}]},
 	"get_customer": ({**TRANG_KHACH, "meta": {**META, "due_days": int, "basis": "gl"}, "bills": [HOA_DON]},
-		{**TRANG_KHACH, "meta": {**META, "due_days": int, "basis": "statement"}, "bills": [{**HOA_DON, "paid": float, "returned": float}]}),
+		{**TRANG_KHACH, "gl_later": float, "meta": {**META, "due_days": int, "basis": "statement"}, "bills": [{**HOA_DON, "paid": float, "returned": float}]}),
 	"get_supplier": {"meta": META, "profile": {"supplier_id": str, "supplier": str, "closed": bool}, "outstanding": float, "overdue": float, "max_days": int,
 		"buckets": TUOI, "docs": [{"voucher": str, "kind": ("invoice", "advance", "refund", "entry"), "date": str, "due_date": (str, None), "days": int,
 			"total": (float, None), "owed": float}]},
@@ -472,11 +474,35 @@ def khop_khach(d):
 				("owed ngoài (0, total]", [], [b["name"] for b in hd if not 0 < b["owed"] <= b["total"]]),
 				("total ≠ owed + paid + returned", [], [b["name"] for b in hd if not gl and round(b["owed"] + b["paid"] + b["returned"], 2) != b["total"]]),
 				("dư cuối của sổ ≠ gl_balance", s["closing"], t["gl_balance"]),
+				("gl_later ≠ dư cuối của sổ − dư đến hôm nay (chỉ có khi tính theo bảng kê)", t.get("gl_later"),
+					None if gl else round(s["closing"] - so_khach(ma, None, str(utils.FAKE_TODAY))["closing"], 2)),
 				("gl_balance ≠ receivable − advance", t["gl_balance"], round(t["receivable"] - t["advance"], 2) if gl and abs(t["gl_balance"]) > 0.5 else t["gl_balance"]),
 				("sổ", "", so_dung(s, 1))):
 			if a != b:
 				sai.append((ma, cho, lech(a, b)))
 	return sai
+
+
+def khop_so_cai(d):
+	"""Khối ledger: số dư từng tài khoản phải thu cộng lại từ từng dòng sổ cái; đi từ Phải thu qua các khoản thì về đúng số dư đó, từ số dư thì ra nợ ở ô DSO."""
+	k, s, khai, du, sau_mt, ngoai = d["kpis"], d["ledger"], cn.kt("receivable_account"), {}, 0.0, 0.0
+	sieu_thi = {r.name for r in frappe.get_all("Customer", filters={"customer_group": cn.mt_group()}, fields=["name"])}
+	loai = {r.name: r.account_type for r in frappe.get_all("Account", fields=["name", "account_type"])}
+	for r in frappe.get_all("GL Entry", filters={"is_cancelled": 0, "company": cn.company()}, fields=["account", "posting_date", "debit", "credit", "party_type", "party"]):
+		no, tinh = flt(r.debit) - flt(r.credit), r.account == khai if khai else loai[r.account] == "Receivable"
+		if str(r.posting_date) > str(utils.FAKE_TODAY):
+			sau_mt += no if tinh and r.party_type == "Customer" and r.party in sieu_thi else 0
+		elif loai[r.account] == "Receivable" or r.account == khai:
+			du[r.account] = du.get(r.account, 0.0) + no
+			ngoai += no if tinh and r.party_type != "Customer" else 0
+	dung = {tk: (round(v, 2), not khai or tk == khai) for tk, v in du.items()}
+	di = k["receivable"] - k["advances"] - s["later"] + s["no_customer"] + (s["mt"] - d["mt"]["total"] if d["mt"] else 0)
+	return [x for x in (("tài khoản", lech({a["account"]: (a["balance"], a["counted"]) for a in s["accounts"]}, dung)),
+		("số dư ≠ Σ tài khoản được tính", lech(s["balance"], round(sum(v for v, tinh in dung.values() if tinh), 2))),
+		("mt chỉ có khi siêu thị theo bảng kê", lech(s["mt"] is None, d["mt"] is None)),
+		("mt_later ≠ phần ghi ngày sau của siêu thị", lech(s["mt_later"], round(sau_mt, 2) if d["mt"] else None)),
+		("ô DSO không ra từ số dư", "" if abs(s["balance"] + s["later"] + (s["mt_later"] or 0) - ngoai - k["dso"]["debt"]) < 1 else str(k["dso"]["debt"])),
+		("Phải thu không về được số dư sổ cái", "" if abs(di - s["balance"]) < 1 else f"{di} ≠ {s['balance']}")) if x[1]]   # < 1 đồng: khoản lẻ bị bỏ
 
 
 def khop_ncc(p):
@@ -524,7 +550,7 @@ def ban_cu():
 	if hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest() != BLOB_CU:
 		return None
 	# Hai dòng bằng nhau thì bản cũ để mặc MariaDB, mỗi lần một thứ tự, không so được: cho nó đúng các cột phá hoà của bản mới.
-	ma = raw.decode()
+	ma = raw.decode().replace(*TEN_MUC)
 	for xep, them in (("si.creation DESC", "si.name DESC"), ("SUM(gle.credit - gle.debit) DESC", "gle.party"), ("outstanding_amount DESC", "name"),
 			("SUM(gle.debit - gle.credit) DESC", "gle.account")):
 		assert ma.count(f"{xep}\n") == 1, xep
@@ -552,6 +578,8 @@ def moi_nguoi(c, o_dau, *ham):
 	d, p = ds_khach(), ds_ncc()
 	sai = khop_khach(d) + khop_ncc(p)
 	c(f"{o_dau}: mọi khách, mọi nhà cung cấp có dòng trong danh sách = trang = sổ chi tiết", not sai, sai[:4])
+	sai = khop_so_cai(d)
+	c(f"{o_dau}: từ Phải thu cộng trừ các khoản ra đúng số dư sổ cái đến hôm nay", not sai, sai)
 	nhu_cu(o_dau, *ham)
 	return d, p
 
@@ -628,6 +656,10 @@ def danh_sach_khach(c, d):
 		(k["advances"], round(sum(r["amount"] for r in d["advances"]), 2)) == (22_000_001.41, 22_000_000.51), k["advances"])
 	c("ba khách vượt hạn mức trong KPI, hai khách có dòng: siêu thị đã trả hết theo bảng kê vẫn nợ quá hạn mức trên sổ cái",
 		k["over_limit"] == 3 and sum(r["over_limit"] for r in d["customers"]) == 2, k["over_limit"])
+	# Sổ cái đến 27/10: 1.596 − 22 trả trước + 6 (phiếu thu ghi 05/11 bỏ ra) + 2 (siêu thị 121, bảng kê 119) + 683 (khách đã xoá 17, nhân viên 666) = 2.265
+	c("đối chiếu với sổ cái: số dư 2.265, chứng từ ghi ngày sau −6, của siêu thị 4 để riêng, siêu thị 121, không gắn khách 683, hai tài khoản 2.260 và 5",
+		d["ledger"] == {"balance": 2265.0 * M, "later": -6.0 * M, "mt": 121.0 * M, "mt_later": 4.0 * M, "no_customer": 683.0 * M, "accounts": [
+			{"account": THU, "balance": 2260.0 * M, "counted": True}, {"account": THU2, "balance": 5.0 * M, "counted": True}]}, d["ledger"])
 	gl = sorted((r for r in d["customers"] if r["basis"] == "gl" and r["overdue"] > 0.5), key=lambda r: (-r["overdue"], -r["receivable"]))
 	gl = [{"customer": r["customer"], "channel": NHAN[r["channel"]], "receivable": r["receivable"], "overdue": r["overdue"], "unknown": r["buckets"]["unknown"],
 		"max_days": r["max_days"]} for r in gl][:10]
@@ -748,6 +780,15 @@ def trang_khach(c):
 		ban("HD-S4-2", "2026-10-20", "KH-S4", 8, "2026-11-19")
 		co, dung = doc_trang(trang("KH-S4")), dung_trang((8, 0, 0, 0, 0, 20, 0), [("HD-S4-2", "2026-10-20", "2026-11-19", -23, 8, 8, 0, 0)])
 		c("siêu thị chỉ còn hoá đơn chưa tới hạn: số ngày quá hạn là 0, không âm", co == dung and not (sai := khop_khach(ds_khach())), lech(co, dung) or sai[:3])
+	with tam():
+		ghi("PT-S4-NAY", "2026-10-27", "KH-S4", (5, 0), loai=PHIEU)
+		ghi("PT-S4-MAI", "2026-10-28", "KH-S4", (0, 17), loai=PHIEU)
+		ghi("PT-S4-HUY", "2026-10-28", "KH-S4", (0, 99), loai=PHIEU, is_cancelled=1)
+		ghi("PT-S4-C2", "2026-10-28", "KH-S4", (0, 99), loai=PHIEU, company=C2)
+		ghi("BT-NCC-MAI", "2026-10-28", "COOP-1", (99, 0), party_type="Supplier")   # nhà cung cấp trùng mã, treo trên tài khoản phải thu
+		co = {ma: (t["gl_balance"], t["gl_later"]) for ma in ("KH-S4", "COOP-1", "KH-S2") for t in (trang(ma),)}
+		c("siêu thị theo bảng kê: phần dư sổ cái ghi từ ngày mai trở đi kể riêng, kể cả khi mọi ngày cộng lại bằng 0; hôm nay thì chưa phải ngày sau",
+			co == {"KH-S4": (0.0, -17.0 * M), "COOP-1": (65.0 * M, 4.0 * M), "KH-S2": (51.0 * M, 0.0)}, co)
 	c("meta: ngày, số ngày hạn mặc định, nhãn các ô", {k: t["meta"][k] for k in ("as_of", "due_days")} == {"as_of": "2026-10-27", "due_days": 20}
 		and [x["label"] for x in t["meta"]["buckets"]] == ["Trong hạn", "1–30 ngày", "31–60 ngày", "61–90 ngày", ">90 ngày", "Chưa rõ hạn"], t["meta"])
 
@@ -1102,6 +1143,31 @@ def cai_dat_khac(c):
 		dung_trang((5, 0, 5, 0, 0, 5, 104), [("HD-DL1-1", "2026-06-15", "2026-07-15", 104, 20, 5)]),
 		dung_so((0, 5, 0, 5), [("2026-07-01", "entry", "JV-DL1-1", 5, 0, 5)]), [])
 	c("tài khoản phải thu khai ở cài đặt: danh sách, trang, sổ, hạn mức đều chỉ đọc tài khoản đó; siêu thị theo bảng kê không đổi", co == dung, lech(co, dung))
+	c("… đối chiếu với sổ cái cũng chỉ tính tài khoản đó, tài khoản kia vẫn kể ra kèm số dư", d["ledger"] == {"balance": 5.0 * M, "later": 0.0, "mt": 0.0, "mt_later": 0.0,
+		"no_customer": 0.0, "accounts": [{"account": THU, "balance": 2260.0 * M, "counted": False}, {"account": THU2, "balance": 5.0 * M, "counted": True}]},
+		d["ledger"])
+	with tam():
+		cai_dat(receivable_account=TK_KHAC)
+		d = ds_khach()
+		co = (khop_so_cai(d), d["kpis"]["receivable"], d["ledger"]["no_customer"], [(a["account"], a["balance"], a["counted"]) for a in d["ledger"]["accounts"]])
+		c("… tài khoản khai không mang loại phải thu: vẫn đối chiếu được (khách 777, một nhà cung cấp −777)", co == ([], (777 + 119) * M, -777.0 * M,
+			[(THU, 2260.0 * M, False), (THU2, 5.0 * M, False), (TK_KHAC, 0.0, True)]), co)
+	cai_dat()
+	with tam():
+		insert("Account", name="1313 - HGC", account_name="1313", account_type="Receivable", company=C)
+		ghi("JV-LE-1", "2026-10-05", "KH-ADV", (0, 3000), account="1313 - HGC")
+		ghi("JV-LE-2", "2026-11-05", None, (9, 0), party_type=None)   # không gắn khách nào, ghi ngày sau
+		d = ds_khach()
+		co = (khop_so_cai(d), d["ledger"]["no_customer"], d["ledger"]["later"], [a["account"] for a in d["ledger"]["accounts"]])
+		c("đối chiếu với sổ cái: bút toán không gắn khách mà ghi ngày sau thì không vào khoản nào; tài khoản dư nhiều xếp trước, kể cả dư có",
+			co == ([], 683.0 * M, -6.0 * M, ["1313 - HGC", THU, THU2]), co)
+	with tam():
+		frappe.db.sql("UPDATE `tabCustomer` SET customer_group = 'Siêu thị' WHERE customer_group = 'MT'")
+		insert("Customer Group", name="Siêu thị", customer_group_name="Siêu thị")
+		cai_dat(mt_customer_group="Siêu thị")
+		d = ds_khach()
+		co = (khop_so_cai(d), d["ledger"]["mt"], d["mt"]["total"])
+		c("đối chiếu với sổ cái: nhóm siêu thị theo cài đặt của Kế toán, tên gì cũng được", co == ([], 121.0 * M, 119.0 * M), co)
 	cai_dat(aging_bucket_1=15, aging_bucket_2=45, aging_bucket_3=75, invoice_due_days=30)
 	t, r = trang("KH-N2"), next(r for r in ds_khach()["customers"] if r["customer_id"] == "KH-N2")
 	c("tuổi nợ 15 / 45 / 75, hạn mặc định 30 ngày: hoá đơn trống hạn 01/10 thành còn hạn 4 ngày và đứng đầu; trang và danh sách cùng chia lại",
@@ -1164,6 +1230,8 @@ def ve_so_cai(c, o_dau, loi=None):
 		[r["amount"] for r in d["advances"] if r["customer_id"] == "KH-S3"], trang("KH-S3")["advance"])
 	dung = (ra_dong(THEO_SO_CAI), None, "gl", loi, dung_trang(*COOP_SO_CAI), [3.0 * M], 3.0 * M)
 	c(f"{o_dau}: bốn siêu thị theo sổ cái ở danh sách (KH-S3 thành khách trả trước 3) và ở trang", co == dung, lech(co, dung))
+	c(f"{o_dau}: đối chiếu với sổ cái, không còn phần siêu thị, chứng từ ghi ngày sau −6 + 4 của siêu thị = −2",
+		(d["ledger"]["mt"], d["ledger"]["mt_later"], d["ledger"]["later"], d["ledger"]["balance"]) == (None, None, -2.0 * M, 2265.0 * M), d["ledger"])
 
 
 def bang_ke(c):
@@ -1466,7 +1534,7 @@ if __name__ == "__main__":
 	reset(only={*BANG, "BC Settings", "Ketoan Portal Settings", "Global Defaults", "PKD Settings"})
 	with mot_lan():
 		the_gioi()
-	ma = {t: hashlib.sha1(json.dumps(getattr(cn, t)(refresh=1), ensure_ascii=False).encode()).hexdigest() for t in MA_CU}
+	ma = {t: hashlib.sha1(json.dumps(getattr(cn, t)(refresh=1), ensure_ascii=False).replace(*reversed(TEN_MUC)).encode()).hexdigest() for t in MA_CU}
 	c("the_gioi(): get_receivables, get_payables không có detail ra đúng hai mã ghi sẵn của bản cũ", ma == MA_CU, ma)
 	d, p = moi_nguoi(c, "thế giới thử")
 	danh_sach_khach(c, d)

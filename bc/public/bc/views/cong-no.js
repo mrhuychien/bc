@@ -37,6 +37,35 @@ function kpisHtml(d) {
     </div>`;
 }
 
+const XEM_LECH = 'Xem từng khoản lệch: app Kế toán, mục Kênh MT, mở từng chuỗi, bấm Vì sao lệch. Khách chưa khai chuỗi thì không có ở đó.';
+
+/** Phải thu ở đây khác số dư sổ cái ở những khoản nào, cộng dần từng khoản ra đúng số dư. Máy chủ bản cũ không gửi d.ledger thì không có khối này. */
+function soCaiHtml(d) {
+    const s = d.ledger, k = d.kpis, ngay = fmtDate(d.meta.as_of);
+    if (!s) return '';
+    const mt = d.mt ? s.mt - d.mt.total : 0, lon = (v) => Math.abs(v) >= 1000;
+    const dong = [['Trừ tiền khách trả trước', -k.advances], [`Siêu thị: sổ cái ${mt > 0 ? 'cao' : 'thấp'} hơn bảng kê`, mt],
+        [`Không kể chứng từ ghi ngày sau ${ngay}`, -s.later], ['Bút toán không gắn với khách nào', s.no_customer]];
+    const conLai = s.balance - dong.reduce((a, [, v]) => a + v, k.receivable);
+    if (lon(conLai)) dong.push(['Khoản chưa rõ', conLai]);
+    const hang = (ten, v, dau = '') => `<tr><th scope="row">${escapeHtml(ten)}</th><td>${v > 0 ? dau : ''}${fmtMoneyFull(Math.round(v) || 0)}</td></tr>`;   // || 0: không ra "-0"
+    const tk = s.accounts.filter((a) => a.counted), ke = (ds) => ds.filter((a) => lon(a.balance)).map((a) => `${a.account} (${fmtMoney(a.balance)})`).join(', ');
+    const boQua = ke(s.accounts.filter((a) => !a.counted)), sauMt = s.mt_later || 0, sau = s.later + sauMt;
+    const khacDso = [lon(sau) && `gồm cả ${fmtMoneyFull(sau)} ghi ngày sau hôm nay${lon(sauMt) ? ` (siêu thị ${fmtMoneyFull(sauMt)})` : ''}`,
+        lon(s.no_customer) && 'không kể bút toán không gắn với khách nào'].filter(Boolean).join(', ');
+    const ghi = [
+        lon(mt) && `Nợ siêu thị ở trang này tính theo bảng kê thanh toán của chuỗi. ${XEM_LECH}`,
+        lon(s.later) && `Chứng từ ghi ngày sau hôm nay đã tính vào Phải thu hoặc Khách trả trước, như danh sách của Kế toán${lon(sauMt) ? '; của siêu thị thì chưa' : ''}.`,
+        lon(k.dso.debt - s.balance) && `Ô DSO lấy nợ sổ cái ${fmtMoneyFull(k.dso.debt)}${khacDso && `: ${khacDso}`}.`,
+        tk.length && `Sổ cái lấy tài khoản ${(tk.length > 1 && ke(tk)) || tk[0].account}.`,
+        boQua && `Chưa tính ${boQua}, vì cài đặt của app Kế toán chỉ khai một tài khoản phải thu.`];
+    return `<div class="bc-section-title">Đối chiếu với sổ cái</div>
+        <div class="bc-card"><table class="bc-cn-doi"><tbody>${hang('Phải thu ở trang này', k.receivable)}
+            ${dong.filter(([, v]) => Math.abs(v) >= 1).map(([ten, v]) => hang(ten, v, '+')).join('')}
+            ${hang(`Số dư sổ cái đến ${ngay}`, s.balance)}</tbody></table>
+            <div class="bc-cn-ghi">${ghi.filter(Boolean).map(escapeHtml).join('<br>')}</div></div>`;
+}
+
 function agingTable(d) {
     const B = d.meta.buckets;
     const cols = [
@@ -108,9 +137,10 @@ function mtHtml(d) {
     ];
     if (m.einv_known) cols.push({ key: 'einv_pending', label: 'Nợ trên HĐ chưa có số HĐĐT', render: (r) => (r.einv_pending ? money(r.einv_pending) : '–') });
     const notes = [escapeHtml(meta.basis || '')];
-    if (meta.gl_total !== null && meta.gl_total !== undefined) {
-        const diff = meta.gl_total - m.total;
-        notes.push(`Số dư sổ cái của khách MT: ${money(meta.gl_total)}${Math.abs(diff) >= 1000 ? ` (chênh ${money(diff)} — xem màn Đối chiếu MT của Kế toán)` : ''}.`);
+    const soCai = d.ledger ? d.ledger.mt : meta.gl_total;   // đến hôm nay như bảng kê; gl_total có cả chứng từ ghi ngày sau
+    if (soCai !== null && soCai !== undefined) {
+        const diff = soCai - m.total;
+        notes.push(`Số dư sổ cái của khách MT: ${money(soCai)}${Math.abs(diff) >= 1000 ? `, chênh ${money(diff)}. ${XEM_LECH}` : '.'}`);
     }
     const warn = [];
     if (m.orphan_return_count) warn.push(`${fmtNum(m.orphan_return_count)} hoá đơn trả hàng MT (${fmtMoney(m.orphan_return_amount)}) chưa gắn hoá đơn gốc — số còn nợ đang cao hơn thực tế chừng đó.`);
@@ -127,11 +157,12 @@ export async function render({ container, query, isCurrent }) {
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Phải thu khách hàng</div>
-                <div class="bc-view-banner-sub" id="cn-sub">Theo sổ cái như Kế toán · tiền gồm VAT</div>
+                <div class="bc-view-banner-sub" id="cn-sub">Tiền gồm VAT</div>
                 <button type="button" class="bc-btn bc-btn-sm bc-mt-2" id="cn-toi">Xem từng khách ↓</button></div>
             <span class="bc-view-banner-badge" id="cn-badge">💳 Công nợ</span>
         </div>
         <div id="cn-kpis">${skeletonGrid(4, 128)}</div>
+        <div id="cn-so-cai">${skeleton(260)}</div>
         <div class="bc-section-title">Tuổi nợ theo kênh</div>
         <div class="bc-card"><div class="bc-chart-wrap" id="cn-chart-wrap"><canvas id="cn-chart"></canvas></div>
             <div id="cn-aging" class="bc-mt-3">${skeleton(160)}</div></div>
@@ -147,8 +178,9 @@ export async function render({ container, query, isCurrent }) {
     try {
         const d = await api.call('bc.api.cn.get_receivables', { detail: 1 });
         if (!isCurrent()) return;
-        fill('cn-sub', `Đến ${escapeHtml(fmtDate(d.meta.as_of))} · tiền gồm VAT · ${escapeHtml(d.meta.company)}`);
+        fill('cn-sub', `Số liệu ngày ${escapeHtml(fmtDate(d.meta.as_of))} · tiền gồm VAT · ${escapeHtml(d.meta.company)}`);
         fill('cn-kpis', kpisHtml(d));
+        fill('cn-so-cai', soCaiHtml(d));
         fill('cn-aging', agingTable(d));
         fill('cn-top', topHtml(d));
         fill('cn-top-sub', d.mt ? ', chưa kể siêu thị tính theo bảng kê' : '');
@@ -169,6 +201,6 @@ export async function render({ container, query, isCurrent }) {
     } catch (err) {
         if (!isCurrent()) return;
         fill('cn-kpis', errorState(err));
-        ['cn-aging', 'cn-chart-wrap', 'cn-khach', 'cn-top', 'cn-mt'].forEach((id) => fill(id, ''));
+        ['cn-so-cai', 'cn-aging', 'cn-chart-wrap', 'cn-khach', 'cn-top', 'cn-mt'].forEach((id) => fill(id, ''));
     }
 }

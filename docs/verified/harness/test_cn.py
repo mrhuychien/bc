@@ -139,9 +139,13 @@ if __name__ == "__main__":
 		c(f"Che số TK viết theo nhóm: {raw!r}", cn.mask_account(raw) == want, cn.mask_account(raw))
 
 	print("\nA2. DSO như ketoan.get_dso: hoá đơn ghi ngày tương lai vẫn vào doanh thu (chỉ có cận dưới)")
-	si("INV-FUT", "NPP-A", "NPP", "2026-10-30", 10, due="2026-11-29")
+	si("INV-FUT", "NPP-A", "NPP", "2026-10-28", 10, due="2026-11-27")
 	k = cn.get_receivables(refresh=1)["kpis"]
 	c("DSO = 218 / 320 × 365 = 248,7", k["dso"]["dso"] == 248.7 and approx(k["dso"]["revenue"], 320 * M), k["dso"])
+	d = cn.get_receivables(refresh=1, detail=1)
+	k, s = d["kpis"], d["ledger"]
+	c("Đối chiếu với sổ cái: 230 − 10 trả trước − 10 hoá đơn ngày mai (28/10) + (38 − 40) siêu thị = 208 đến 27/10", [k["receivable"], k["advances"], s["later"], s["mt"],
+		s["no_customer"], s["balance"]] == [230 * M, 10 * M, 10 * M, 38 * M, 0, 208 * M], (k, s))
 
 	print("\nB. Site chưa có bảng kê MT → MT tính theo sổ cái")
 	reset(); seed(); drop_doctype("MT Payment Advice Line"); drop_doctype("MT Payment Advice")

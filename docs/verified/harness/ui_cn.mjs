@@ -3,7 +3,8 @@
 // node ui_cn.mjs <viewerBase> <adminBase> [khong_mt]
 //   CN_NHOM=ds,tim,giu,khach,so,ncc,loi,bam,cham,hinh,an — chỉ chạy các nhóm đó (dùng khi thử phá); CN_SONG: số nhóm chạy cùng lúc, mặc định 4.
 //   Mọi con số chờ dựng lại từ câu trả lời của API (gọi từ chính trang) bằng bộ định dạng viết riêng ở đây, không nhập hàm của app.
-//   ds     #/cong-no hai vai × 1366 / 390 px: các khối cũ (ô số, tuổi nợ theo kênh, biểu đồ, khách quá hạn nhiều nhất, MT theo chuỗi, ghi chú);
+//   ds     #/cong-no hai vai × 1366 / 390 px: các khối cũ (ô số, tuổi nợ theo kênh, biểu đồ, khách quá hạn nhiều nhất, MT theo chuỗi, ghi chú), khối
+//          đối chiếu với sổ cái;
 //          danh sách mỗi kênh một khối, mọi ô của mọi dòng ở mọi trang, dòng cộng = kênh ở bảng tuổi nợ, số đếm, từng bộ lọc, nhãn; số lượt gọi
 //   tim    tìm (không dấu, đ/Đ, mã, chuỗi, thừa dấu cách, không thấy), sắp xếp từng cột hai chiều, dòng bằng nhau, sang trang, các ca hiếm
 //   giu    chỗ đang xem: "←", Quay lại, F5, Làm mới, mở từ menu, đường dẫn sai / dán thẳng, con trỏ bàn phím, số lần ghi lịch sử trình duyệt
@@ -342,7 +343,7 @@ function choKhach(d, { loc = 'dang-no', kenh = '', khop } = {}) {
         const no1 = tong((r) => r.receivable), qua1 = tong((r) => r.overdue);
         return { kenh: k, ten, dau: [`Phải thu ${gon(no1)}`, doNeu(qua1, `Quá hạn ${gon(qua1)}${no1 > 0.5 ? ` (${ptram(qua1 / no1 * 100)})` : ''}`),
             tron ? `${so(c.overdue_customers)}/${so(c.customers)} khách quá hạn` : `${so(rows.length)} khách`],
-        ghi: k === 'mt' && d.mt ? ['Nợ siêu thị tính theo bảng kê của chuỗi, như màn Công nợ MT của Kế toán.'] : [],
+        ghi: k === 'mt' && d.mt ? ['Nợ siêu thị tính theo bảng kê của chuỗi, như mục Kênh MT của app Kế toán.'] : [],
         bang: { cot: ['Khách hàng', 'Phải thu', 'Quá hạn', 'Quá hạn xa nhất', ...cotTuoi(d), ...(hm ? ['Hạn mức'] : [])], sap: 'Phải thu ▼',
             dong: rows.map((r) => [noi(r.customer, kep(nhan(r), r.chain, r.closed && '[đã ngừng·muted]', r.over_limit && '[vượt hạn mức·danger]',
                 d.mt && k === 'mt' && r.basis === 'gl' && '[theo sổ cái·muted]')), tien(r.receivable), oQuaHan(r.overdue), soNgay(r.max_days),
@@ -427,8 +428,8 @@ function choTrangKhach(d, hepMay) {
             ['Chưa rõ hạn', dong(d.unknown), '', d.unknown > 0.5 ? [[ke ? 'Hoá đơn chưa khai hạn' : 'Không gắn được hoá đơn', '']] : []],
             ['Hạn mức', han ? dong(han) : 'Chưa đặt', d.over_limit ? 'danger' : '',
                 vuot > 0.5 ? [['Đang vượt', dong(vuot)]] : han ? [['Đã dùng', ptram(Math.max(d.gl_balance, 0) / han * 100)]] : []]],
-        ghi: [ke && `Nợ của khách này tính theo bảng kê thanh toán của chuỗi, như màn Công nợ MT của Kế toán. Số dư trên sổ cái: ${dong(d.gl_balance)}`
-            + `${co(lechSo) ? ` (${lechSo > 0 ? 'cao' : 'thấp'} hơn ${dong(Math.abs(lechSo))})` : ''}. `
+        ghi: [ke && `Nợ của khách này tính theo bảng kê thanh toán của chuỗi, như mục Kênh MT của app Kế toán. Số dư trên sổ cái: ${dong(d.gl_balance)}`
+            + `${co(lechSo) ? ` (${lechSo > 0 ? 'cao' : 'thấp'} hơn ${dong(Math.abs(lechSo))})` : ''}${co(d.gl_later) ? `, trong đó ${dong(d.gl_later)} ghi ngày sau hôm nay` : ''}. `
             + (han ? 'Sổ chi tiết ở cuối trang và hạn mức tính theo sổ cái.' : 'Sổ chi tiết ở cuối trang là sổ cái.'),
         d.unallocated > 0.5 && `Tiền khách đã trả mà chưa gắn vào hoá đơn nào: ${dong(d.unallocated)}`
             + `${ke ? '' : d.advance > 0.5 ? ', nằm trong số trả trước ở trên' : ', đã trừ vào số còn phải thu ở trên'}.`].filter(Boolean),
@@ -511,11 +512,21 @@ const lienKhach = (ma) => `#/cong-no?khach=${encodeURIComponent(ma)}`, lienNcc =
 const NHOM = {};
 
 // ─── ds: #/cong-no, các khối cũ + danh sách từng khách ───────────────────────
+const XEM_LECH = 'Xem từng khoản lệch: app Kế toán, mục Kênh MT, mở từng chuỗi, bấm Vì sao lệch. Khách chưa khai chuỗi thì không có ở đó.';
+/** Khối "Đối chiếu với sổ cái" đọc trên màn: { dong: [[chữ, số]], ghi: [câu] }; null: không có khối. */
+const docSoCai = (page) => page.evaluate(() => {
+    const o = document.getElementById('cn-so-cai'), g = (x) => x.replace(/\s+/g, ' ').trim();
+    return o.children.length ? { dong: [...o.querySelectorAll('tr')].map((r) => [...r.children].map((x) => g(x.textContent))),
+        ghi: o.querySelector('.bc-cn-ghi').innerText.split('\n').map(g).filter(Boolean) } : null;
+});
+/** Cộng các số trên màn từ trên xuống có ra dòng cuối không; mỗi số đã làm tròn đến đồng nên cho lệch chừng ấy. */
+const congRa = ({ dong: d }) => { const n = d.map(([, x]) => Number(x.replace(/[.₫+ ]/g, '')));
+    return Math.abs(n.slice(0, -1).reduce((a, b) => a + b, 0) - n[n.length - 1]) <= d.length; };
 async function kiemKhoiCu(M, d, ten, coDs = true) {
     const { K, page } = M, k = d.kpis, O = d.meta.buckets, hetNo = coDs ? k.over_limit - d.customers.filter((r) => r.over_limit).length : 0;
     K.bang(`${ten}: các mục đúng thứ tự`, await page.$$eval('#bc-view .bc-section-title', (e) => e.map((x) => x.textContent.trim())),
-        ['Tuổi nợ theo kênh', 'Công nợ từng khách hàng', `Khách quá hạn nhiều nhất${d.mt ? ', chưa kể siêu thị tính theo bảng kê' : ''}`, 'Siêu thị (MT) theo chuỗi']);
-    K.kiem(`${ten}: đầu trang ghi ngày, công ty`, (await page.textContent('#cn-sub')) === `Đến ${ngay(HOM_NAY)} · tiền gồm VAT · ${d.meta.company}`,
+        [...(d.ledger ? ['Đối chiếu với sổ cái'] : []), 'Tuổi nợ theo kênh', 'Công nợ từng khách hàng', `Khách quá hạn nhiều nhất${d.mt ? ', chưa kể siêu thị tính theo bảng kê' : ''}`, 'Siêu thị (MT) theo chuỗi']);
+    K.kiem(`${ten}: đầu trang ghi ngày, công ty`, (await page.textContent('#cn-sub')) === `Số liệu ngày ${ngay(HOM_NAY)} · tiền gồm VAT · ${d.meta.company}`,
         await page.textContent('#cn-sub'));
     K.bang(`${ten}: bốn ô số`, await page.evaluate(() => window.__cn.the(document.getElementById('cn-kpis'))), [
         ['Phải thu', gon(k.receivable), '', [['Khách trả trước', gon(k.advances)], ['Còn phải thu ròng', gon(k.net)]]],
@@ -525,6 +536,9 @@ async function kiemKhoiCu(M, d, ten, coDs = true) {
             [['Nợ trên sổ cái', gon(k.dso.debt)], ['Doanh thu gồm VAT', gon(k.dso.revenue)]]],
         ['Cần lưu ý', `${so(k.over_limit)} khách vượt hạn mức`, '', [...(hetNo ? [['Gồm siêu thị hết nợ theo bảng kê', so(hetNo)]] : []),
             ['Tiền trả chưa gắn HĐ', gon(k.unallocated)]]]]);
+    const sc = await docSoCai(page);
+    if (d.ledger) K.kiem(`${ten}: đối chiếu với sổ cái, cộng các số trên màn ra đúng số dư, không còn khoản chưa rõ`, congRa(sc) && !sc.dong.some(([t]) => t === 'Khoản chưa rõ'), J(sc));
+    else K.bang(`${ten}: máy chủ bản cũ thì không có khối đối chiếu với sổ cái`, sc, null);
     const tong = (b) => cong(d.channels, (c) => c.buckets[b]);
     const aging = await doc(M, 'bang', '#cn-aging .bc-table-wrap');
     K.bang(`${ten}: bảng tuổi nợ theo kênh`, { cot: aging.cot, dong: aging.dong, cong: aging.cong }, {
@@ -550,9 +564,9 @@ async function kiemKhoiCu(M, d, ten, coDs = true) {
             dong: d.mt.chains.map((c) => [c.chain, tien(c.amount), c.overdue ? `!${tien(c.overdue)}` : GACH, String(c.count),
                 c.unknown_term ? so(c.unknown_term) : GACH,
                 c.einv_pending ? tien(c.einv_pending) : GACH]) });
-        const chenh = d.meta.mt.gl_total - d.mt.total;
+        const soMt = d.ledger ? d.ledger.mt : d.meta.mt.gl_total, chenh = soMt - d.mt.total;
         K.kiem(`${ten}: ghi chú bảng kê + số dư sổ cái của MT`, (await page.textContent('#cn-mt .bc-note')).replace(/\s+/g, ' ').trim()
-            === `${d.meta.mt.basis} Số dư sổ cái của khách MT: ${gon(d.meta.mt.gl_total)} (chênh ${gon(chenh)} — xem màn Đối chiếu MT của Kế toán).`,
+            === `${d.meta.mt.basis} Số dư sổ cái của khách MT: ${gon(soMt)}, chênh ${gon(chenh)}. ${XEM_LECH}`,
                 await page.textContent('#cn-mt .bc-note'));
     } else {
         K.kiem(`${ten}: báo siêu thị đang tính theo sổ cái`, (await page.textContent('#cn-mt')).trim()
@@ -580,6 +594,13 @@ async function kiemDs(M, d, ten, chon = {}) {
         k.bang.trang === chuTrang(k.bang.dong.length)),
         J(s.khoi.map((k) => [k.bang.trang, k.bang.cacTrang])));
 }
+/** Chữ, số của khối đối chiếu lọt ra ngoài lòng thẻ, số bị bẻ làm nhiều dòng, hay nhãn bị bẻ giữa một từ vì số chiếm hết chỗ (beDuoc: thôi xét). */
+const khuatDoi = (M, beDuoc = false) => M.page.$$eval('.bc-cn-doi th, .bc-cn-doi td', (es, beDuoc) => es.filter((e) => {
+    const r = document.createRange(), o = e.closest('.bc-card').getBoundingClientRect();
+    r.selectNodeContents(e);
+    const k = r.getBoundingClientRect(), chu = e.firstChild, be = (m) => { r.setStart(chu, m.index); r.setEnd(chu, m.index + m[0].length); return r.getClientRects().length > 1; };
+    return k.left < o.left + 8 || k.right > o.right - 8 || (e.tagName === 'TD' ? r.getClientRects().length > 1 : !beDuoc && [...chu.data.matchAll(/\S+/g)].some(be));
+}).map((e) => e.textContent.trim()), beDuoc);
 NHOM.ds = async (K) => {
     const d = D.thu;
     K.kiem('hôm nay của máy chủ = 27/10/2026, seed đủ ca', HOM_NAY === '2026-10-27' && d.customers.length > 30 && (khongMt ? !d.mt : !!d.mt),
@@ -592,8 +613,64 @@ NHOM.ds = async (K) => {
         K.bang('ba khách vượt hạn mức, một siêu thị trong đó hết nợ theo bảng kê nên không có trong danh sách',
             [d.kpis.over_limit, d.customers.filter((r) => r.over_limit).map((r) => r.customer_id)], [3, ['ST-1', 'KH-N02']]);
     }
+    const TK = 'Sổ cái lấy tài khoản 131 - HGC.', CACH = `Nợ siêu thị ở trang này tính theo bảng kê thanh toán của chuỗi. ${XEM_LECH}`,
+        SAU = 'Chứng từ ghi ngày sau hôm nay đã tính vào Phải thu hoặc Khách trả trước, như danh sách của Kế toán.';
+    const soCai = async (nhan, sua, cho, rong = 390, chenhMt = null) => {
+        const M = await mo(K, { rong, ...(sua ? { truoc: suaApi(PHAI_THU, (t) => { sua(t); return t; }) } : {}) });
+        K.bang(`đối chiếu với sổ cái, ${nhan}`, await docSoCai(M.page), cho);
+        if (chenhMt) K.kiem(`đối chiếu với sổ cái, ${nhan}: ghi chú dưới bảng siêu thị nói cùng một số`,
+            (await M.page.$eval('#cn-mt .bc-note', (e) => e.textContent)).includes(`, chênh ${chenhMt}. ${XEM_LECH}`));
+        await dong2(M, `đối chiếu với sổ cái, ${nhan}`);
+    };
+    const PT = ['Phải thu ở trang này', khongMt ? '14.155.211.118 ₫' : '14.112.211.118 ₫'], TT = ['Trừ tiền khách trả trước', '-32.700.000 ₫'],
+        MT = ['Siêu thị: sổ cái cao hơn bảng kê', '+43.000.000 ₫'], SO = ['Số dư sổ cái đến 27/10/2026', '14.122.511.118 ₫'];
+    await soCai('số viết tay', null, khongMt ? { dong: [PT, TT, SO], ghi: [TK] } : { dong: [PT, TT, MT, SO], ghi: [CACH, TK] }, 1366);
+    if (!khongMt) {
+        await Promise.all([
+            soCai('đủ các khoản, ba tài khoản', (t) => {
+                t.meta.mt.gl_total = t.mt.total + 99_000_000;   // số mọi ngày: không phải số để so
+                Object.assign(t.ledger, { mt: t.mt.total - 7_000_000, later: 8_800_000, mt_later: 5_500_000, no_customer: 687_300, balance: t.kpis.net - 7_000_000 - 8_800_000 + 687_300,
+                    accounts: [{ account: '131 - HGC', balance: 14e9, counted: true }, { account: '1312 <b>x</b>', balance: -5_400_000, counted: true },
+                        { account: '1313 - HGC', balance: 400, counted: true }, { account: '1388 - HGC', balance: 25_000_000, counted: false },
+                        { account: '1389 - HGC', balance: 0, counted: false }] });
+                t.kpis.dso.debt = t.ledger.balance + 8_800_000 + 5_500_000 - 687_300;
+            }, { dong: [PT, TT, ['Siêu thị: sổ cái thấp hơn bảng kê', '-7.000.000 ₫'], ['Không kể chứng từ ghi ngày sau 27/10/2026', '-8.800.000 ₫'],
+                ['Bút toán không gắn với khách nào', '+687.300 ₫'], ['Số dư sổ cái đến 27/10/2026', '14.064.398.418 ₫']],
+            ghi: [CACH, `${SAU.slice(0, -1)}; của siêu thị thì chưa.`, 'Ô DSO lấy nợ sổ cái 14.078.011.118 ₫: gồm cả 14.300.000 ₫ ghi ngày sau hôm nay (siêu thị 5.500.000 ₫), không kể bút toán không gắn với khách nào.',
+                'Sổ cái lấy tài khoản 131 - HGC (14 tỷ), 1312 <b>x</b> (-5,4 tr).',
+                'Chưa tính 1388 - HGC (25 tr), vì cài đặt của app Kế toán chỉ khai một tài khoản phải thu.'] }, 390, '-7 tr'),
+            soCai('phiếu thu ghi ngày sau thì cộng lại, siêu thị khớp, lệch 900 đồng do bỏ số lẻ thì thôi', (t) => {
+                Object.assign(t.ledger, { mt: t.mt.total, later: -6_000_000, balance: t.kpis.net + 6_000_900 });
+                t.kpis.dso.debt = t.kpis.net;
+            }, { dong: [PT, TT, ['Không kể chứng từ ghi ngày sau 27/10/2026', '+6.000.000 ₫'], ['Số dư sổ cái đến 27/10/2026', '14.085.512.018 ₫']],
+            ghi: [SAU, 'Ô DSO lấy nợ sổ cái 14.079.511.118 ₫: gồm cả -6.000.000 ₫ ghi ngày sau hôm nay.', TK] }),
+            soCai('riêng siêu thị có chứng từ ghi ngày sau: không nằm trong Phải thu, chỉ nói ở câu về ô DSO', (t) => { t.ledger.mt_later = 50_000_000; t.kpis.dso.debt += 50_000_000; },
+                { dong: [PT, TT, MT, SO], ghi: [CACH, 'Ô DSO lấy nợ sổ cái 14.172.511.118 ₫: gồm cả 50.000.000 ₫ ghi ngày sau hôm nay (siêu thị 50.000.000 ₫).', TK] }),
+            (async () => {
+                const M = await mo(K, { rong: 390, truoc: suaApi(PHAI_THU, (t) => ({ ...t, channels: null })) });
+                K.bang('đối chiếu với sổ cái: đang vẽ dở mà hỏng thì chỉ còn câu báo lỗi', [await docSoCai(M.page), M.loi.splice(0).length], [null, 1]);
+                await dong2(M, 'đối chiếu với sổ cái: đang vẽ dở mà hỏng');
+            })(),
+            soCai('các khoản không cộng đủ thì nói là chưa rõ', (t) => { t.ledger.balance += 5_000_000; },
+                { dong: [PT, TT, MT, ['Khoản chưa rõ', '+5.000.000 ₫'], ['Số dư sổ cái đến 27/10/2026', '14.127.511.118 ₫']], ghi: [CACH, 'Ô DSO lấy nợ sổ cái 14.122.511.118 ₫.', TK] }),
+            soCai('… thiếu hay thừa cũng nói, ô DSO cùng số thì không nhắc', (t) => { t.ledger.balance -= 5_000_000; t.kpis.dso.debt -= 5_000_000; },
+                { dong: [PT, TT, MT, ['Khoản chưa rõ', '-5.000.000 ₫'], ['Số dư sổ cái đến 27/10/2026', '14.117.511.118 ₫']], ghi: [CACH, TK] }),
+            soCai('không khác khoản nào, chưa có tài khoản nào', (t) => {
+                t.kpis.receivable = 0; t.kpis.advances = 0.4; t.kpis.dso.debt = 900;
+                Object.assign(t.ledger, { mt: t.mt.total + 0.4, balance: -0.4, accounts: [] });
+            }, { dong: [['Phải thu ở trang này', '0 ₫'], ['Số dư sổ cái đến 27/10/2026', '0 ₫']], ghi: [] }),
+            soCai('máy chủ bản cũ', (t) => { delete t.ledger; }, null)]);
+    }
+    let tha;
+    const treo = new Promise((r) => { tha = r; }), C = await mo(K, { rong: 390, doi: false, truoc: (p) => p.route(duongApi(PHAI_THU), async (r) => { await treo; await r.fallback(); }) });
+    await C.page.waitForSelector('#cn-kpis .bc-skeleton');
+    const khungCho = await C.page.$eval('#cn-so-cai', (e) => [!!e.querySelector('.bc-skeleton'), e.offsetHeight > 200]);
+    tha();
+    await xong(C);
+    K.kiem('đối chiếu với sổ cái: đang tải thì có khung chờ, số về không đẩy phần dưới xuống', J(khungCho) === '[true,true]' && (await docSoCai(C.page)).dong.length > 2, J(khungCho));
+    await dong2(C, 'đối chiếu với sổ cái: khung chờ');
     for (const k of ['kpis', 'channels', 'top_overdue', 'mt']) K.bang(`không xin danh sách: ${k} như cũ`, D.thuCu[k], d[k]);
-    K.kiem('không xin danh sách thì không có danh sách', !('customers' in D.thuCu) && !('advances' in D.thuCu));
+    K.kiem('không xin danh sách thì không có danh sách', !['customers', 'advances', 'ledger'].some((k) => k in D.thuCu));
     await Promise.all([['xem', 1366], ['qt', 390], ['xem', 390], ['qt', 1366]].map(async ([vai, rong]) => {
         const ten = `${vai === 'qt' ? 'quản trị' : 'người xem'} ${rong}px`, M = await mo(K, { vai, rong });
         const goi = M.goi.filter(([m]) => m !== 'bc.api.ai.get_badge');
@@ -1291,6 +1368,13 @@ NHOM.khach = async (K) => {
     K.bang('số dư lẻ nửa đồng: thẻ và sổ cùng một số', [(await doc(L, 'nguoi')).the[0].slice(0, 2), (await doc(L, 'so')).dai[3]],
         [['Khách đang trả trước', '502 ₫'], '= còn nợ -502']);
     await dong2(L, 'lẻ nửa đồng');
+    // Siêu thị theo bảng kê (bảng kê chỉ đến hôm nay) có chứng từ ghi ngày sau; undefined: máy chủ bản cũ
+    if (!khongMt) await Promise.all([[250e6, ', trong đó 250.000.000 ₫ ghi ngày sau hôm nay'], [-12.5e6, ', trong đó -12.500.000 ₫ ghi ngày sau hôm nay'], [0.3, ''], [undefined, '']].map(async ([v, chu]) => {
+        const S = await mo(K, { rong: 390, duong: lienKhach('ST-1'), truoc: suaApi(MOT_KHACH, (d) => ({ ...d, gl_later: v })) }), [cau] = (await doc(S, 'nguoi')).ghi;
+        K.kiem(`siêu thị, phần sổ cái ghi ngày sau hôm nay là ${v}: ${chu ? 'nói ra' : 'không nói gì'}`,
+            cau.endsWith(`)${chu}. Sổ chi tiết ở cuối trang và hạn mức tính theo sổ cái.`), cau);
+        await dong2(S, `siêu thị, ghi ngày sau ${v}`);
+    }));
 };
 
 // ─── ncc: #/phai-tra ─────────────────────────────────────────────────────────
@@ -1342,6 +1426,7 @@ NHOM.ncc = async (K) => {
         const ten = `${vai === 'qt' ? 'quản trị' : 'người xem'} ${rong}px`, M = await mo(K, { vai, rong, duong: '#/phai-tra' }), { page } = M;
         K.bang(`${ten}: chỉ gọi máy chủ một lần, xin kèm danh sách`, M.goi.filter(([m]) => m !== 'bc.api.ai.get_badge'), [[PHAI_TRA, { detail: '1' }]]);
         await kiemPhaiTra(M, d, ten);
+        K.bang(`${ten}: đầu trang ghi ngày, công ty`, await page.textContent('#pt-sub'), `Số liệu ngày ${ngay(HOM_NAY)} · tiền gồm VAT · ${d.meta.company}`);
         M.quen();
         for (const loc of ['tat-ca', 'qua-han', 'tra-truoc']) {
             if (loc !== 'tat-ca') await nutLoc(M, loc);
@@ -2144,6 +2229,7 @@ NHOM.cham = async (K) => {
         const caoSau = await cao();
         K.kiem(`chữ ${phanTram}% ở ${rong}px: chữ thường có to lên (phép thử có thử)`, caoSau > caoTruoc * (1 + (phanTram - 100) / 200),
             `${caoTruoc} → ${caoSau}`);
+        K.bang(`chữ ${phanTram}% ở ${rong}px, đối chiếu với sổ cái: đủ chữ số`, [await M.page.$$eval('.bc-cn-doi td', (e) => e.length > 2), await khuatDoi(M)], [true, []]);
         for (const duong of [lienKhach('KH-N11'), lienKhach('KH-N01'), ...(khongMt ? [] : [lienKhach('ST-1')]), lienNcc('NCC-01')]) {
             await sang(M, duong);
             await M.page.waitForTimeout(60);
@@ -2269,6 +2355,7 @@ NHOM.hinh = async (K) => {
             r.fulfill({ contentType: 'text/css', body: (await layTep(r)).body.toString().replaceAll('cqi', 'zqi') })) : undefined });
         const o = await doHinh(M), ds = o.bang.filter((b) => b.lop.includes('bc-cn-bang'));
         choHinh(K, `${ten}, Phải thu`, o);
+        K.bang(`${ten}, Phải thu: khối đối chiếu nằm trọn trong thẻ, mỗi số một dòng`, await khuatDoi(M), []);
         if (!cu) {
             const meo = await M.page.isVisible('.bc-cn-vuot');
             K.kiem(`${ten}, Phải thu: thẻ "Cần lưu ý" đọc được trọn chữ`, o.luuY.length === 1 && o.luuY[0] < 0, `chữ dài quá mép thẻ ${o.luuY}px`);
@@ -2299,6 +2386,17 @@ NHOM.hinh = async (K) => {
         await dong2(M, `trình bày ${ten}`);
     };
     const viec = [...RONG.map((r) => () => motRong(r)), ...RONG.map((r) => () => motRong(r, { cu: true }))];
+    viec.push(async () => {
+        const M = await mo(K, { rong: 320, truoc: suaApi(PHAI_THU, (t) => {
+            Object.assign(t.kpis, { receivable: 9_876_543_210_987, advances: 8_765_432_109_876 });
+            Object.assign(t.ledger, { later: 7_654_321_098_765, no_customer: -6_543_210_987_654, balance: -1_111_111_111_111 });
+            return t; }) });
+        for (const rong of DIEN_THOAI) {
+            await doiRong(M, rong);
+            K.bang(`khối đối chiếu có số nghìn tỷ ở ${rong}px: nằm trọn trong thẻ, mỗi số một dòng`, await khuatDoi(M, rong < 360), []);
+        }
+        await dong2(M, 'khối đối chiếu có số nghìn tỷ');
+    });
     // Điện thoại: sổ hai hàng một chứng từ, bảng chứng từ ba cột
     viec.push(async () => {
         const M = await mo(K, { rong: 390 });

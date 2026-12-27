@@ -276,7 +276,7 @@ export function dsKhach(el, d, query) {
         khoi: (k, l, bang, rows, nguyen) => `<div class="bc-card bc-cn-khoi" data-kenh="${k.key}">
             <div class="bc-cn-dau"><div class="bc-card-title">${escapeHtml(k.label)}</div><div class="bc-cn-dau-so">${dau(k, l, rows, nguyen)}</div></div>
             ${bang}
-            ${k.key === 'mt' && d.mt && !l.bang ? '<div class="bc-cn-ghi">Nợ siêu thị tính theo bảng kê của chuỗi, như màn Công nợ MT của Kế toán.</div>' : ''}</div>`,
+            ${k.key === 'mt' && d.mt && !l.bang ? '<div class="bc-cn-ghi">Nợ siêu thị tính theo bảng kê của chuỗi, như mục Kênh MT của app Kế toán.</div>' : ''}</div>`,
     }, query);
 }
 
@@ -372,8 +372,9 @@ function thanKhach(d, cho) {
     const ghi = [];
     if (theoKe) {
         const lech = d.gl_balance - d.receivable;
-        ghi.push(`Nợ của khách này tính theo bảng kê thanh toán của chuỗi, như màn Công nợ MT của Kế toán. Số dư trên sổ cái:
-            <b>${dong(d.gl_balance)}</b>${co(lech) ? ` (${lech > 0 ? 'cao' : 'thấp'} hơn ${dong(Math.abs(lech))})` : ''}. Sổ chi tiết ở cuối trang${han ? ' và hạn mức tính theo' : ' là'} sổ cái.`);
+        ghi.push(`Nợ của khách này tính theo bảng kê thanh toán của chuỗi, như mục Kênh MT của app Kế toán. Số dư trên sổ cái:
+            <b>${dong(d.gl_balance)}</b>${co(lech) ? ` (${lech > 0 ? 'cao' : 'thấp'} hơn ${dong(Math.abs(lech))})` : ''}${co(d.gl_later || 0)
+            ? `, trong đó <b>${dong(d.gl_later)}</b> ghi ngày sau hôm nay` : ''}. Sổ chi tiết ở cuối trang${han ? ' và hạn mức tính theo' : ' là'} sổ cái.`);
     }
     if (quaHan(d.unallocated)) {
         ghi.push(`Tiền khách đã trả mà chưa gắn vào hoá đơn nào: <b>${dong(d.unallocated)}</b>${theoKe ? ''
