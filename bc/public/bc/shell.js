@@ -7,7 +7,7 @@ import { errorState } from './components/empty-state.js';
 import { NAV_GROUPS as REPORT_GROUPS, sectionOf } from './lib/nav.js';
 
 // Dấu vết build — PHẢI khớp SHELL_BUILD trong www/bc.py. Gõ `BC.build` trong Console.
-const BUILD = 'bc-p12-r7';
+const BUILD = 'bc-p12-r8';
 const CTX = window.BC_CONTEXT || {};
 if (!window.BC_CONTEXT) console.error('[BC] window.BC_CONTEXT missing — kiểm tra www/bc.html');
 console.log(`[BC] shell build=${BUILD} · assetVersion=${CTX.assetVersion || '?'}`);

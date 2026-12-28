@@ -20,6 +20,8 @@ const BUCKET_COLORS = { current: '#10b981', b1: '#facc15', b2: '#f59e0b', b3: '#
 
 function money(v) { return `<span title="${fmtMoneyFull(v)}">${fmtMoney(v)}</span>`; }
 const lon = (v) => Math.abs(v) >= 1000;   // chênh dưới một nghìn đồng là số lẻ do làm tròn
+/** Dòng tiền khách trả chưa gắn hoá đơn, máy chủ đã trừ tiền trả lại khách. Trả lại nhiều hơn thu thì số âm: đổi nhãn, ghi phần nhiều hơn. */
+const chuaGan = (v) => (Math.round(v) < 0 ? ['Trả lại khách nhiều hơn thu, chưa gắn HĐ', money(-v)] : ['Tiền trả chưa gắn HĐ', money(Math.max(v, 0))]);
 
 function kpisHtml(d) {
     const k = d.kpis, dso = k.dso || {};
@@ -37,7 +39,7 @@ function kpisHtml(d) {
             rows: [['Nợ trên sổ cái', money(dso.debt)], ['Doanh thu gồm VAT', money(dso.revenue)]] })}
         ${statCard({ label: 'Cần lưu ý', icon: '⚠️',
             value: `${fmtNum(k.over_limit)} <span class="bc-text-sm">khách vượt hạn mức</span>`,
-            rows: [...(hetNo > 0 ? [['Gồm siêu thị hết nợ theo bảng kê', fmtNum(hetNo)]] : []), ['Tiền trả chưa gắn HĐ', money(k.unallocated)]] })}
+            rows: [...(hetNo > 0 ? [['Gồm siêu thị hết nợ theo bảng kê', fmtNum(hetNo)]] : []), chuaGan(k.unallocated)] })}
     </div>`;
 }
 

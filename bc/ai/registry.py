@@ -500,7 +500,7 @@ KPIS: list = [
 	("cong-no.receivables.kpis.overdue_pct", "pct", "Tỷ lệ nợ quá hạn"),
 	("cong-no.receivables.kpis.overdue_customers", "so", "Số khách quá hạn"),
 	("cong-no.receivables.kpis.dso.dso", "so", "Số ngày thu tiền bình quân"),
-	("cong-no.receivables.kpis.unallocated", "tien", "Tiền khách trả chưa gắn hoá đơn"),
+	("cong-no.receivables.kpis.unallocated", "tien", "Tiền khách trả chưa gắn hoá đơn (đã trừ tiền trả lại khách)"),
 	("cong-no.receivables.kpis.over_limit", "so", "Khách vượt hạn mức"),
 	("cong-no.receivables.kpis.net", "tien", "Phải thu ròng"),
 	("phai-tra.payables.ap.total", "tien", "Tổng phải trả nhà cung cấp"),
@@ -550,9 +550,10 @@ KPI_TICH_LUY: frozenset = frozenset({
 
 
 # KPI vừa đổi cách tính → đuôi của khoá trong ảnh chụp, để số tính theo hai cách không bao giờ nằm chung một dãy so sánh.
-# Phải thu: siêu thị tính theo sổ cái, trước đó theo bảng kê của chuỗi (cn.get_receivables). Đổi cách tính lần nữa → đuôi mới.
-KPI_DOI_CACH: dict = {f"cong-no.receivables.kpis.{k}": "@so-cai"
-	for k in ("receivable", "net", "overdue", "overdue_pct", "overdue_customers")}
+# Phải thu: siêu thị tính theo sổ cái, trước đó theo bảng kê của chuỗi (cn.get_receivables). Tiền chưa gắn hoá đơn: trừ tiền trả lại khách, trước đó
+# cộng (cn._unallocated). Đổi cách tính lần nữa → đuôi mới.
+KPI_DOI_CACH: dict = {**{f"cong-no.receivables.kpis.{k}": "@so-cai" for k in ("receivable", "net", "overdue", "overdue_pct", "overdue_customers")},
+	"cong-no.receivables.kpis.unallocated": "@tru-tra-lai"}
 # Hôm nào không đọc được bảng kê của chuỗi thì hạn trả của siêu thị chỉ là tạm tính: không lưu ba số này.
 KPI_THEO_BANG_KE: frozenset = frozenset(f"cong-no.receivables.kpis.{k}" for k in ("overdue", "overdue_pct", "overdue_customers"))
 

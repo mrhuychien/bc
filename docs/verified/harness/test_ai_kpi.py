@@ -91,18 +91,19 @@ eq("docs/ai-rules-audit.md ghi phân loại của ĐỦ 70 path", sorted(p for p
 eq("NO_SEND có (tro-ly, kpi)", (T, "kpi") in registry.NO_SEND, True)
 DOI = {f"cong-no.receivables.kpis.{k}": f"cong-no.receivables.kpis.{k}@so-cai"
 	for k in ("receivable", "net", "overdue", "overdue_pct", "overdue_customers")}
-eq("khoá ảnh chụp: năm KPI phải thu có đuôi @so-cai, 65 KPI còn lại = path", {p: registry.khoa_anh(p) for p in P_KPI
-	if registry.khoa_anh(p) != p}, DOI)
+DOI["cong-no.receivables.kpis.unallocated"] = "cong-no.receivables.kpis.unallocated@tru-tra-lai"
+eq("khoá ảnh chụp: năm KPI phải thu có đuôi @so-cai, tiền chưa gắn hoá đơn có đuôi @tru-tra-lai, 64 KPI còn lại = path", {p: registry.khoa_anh(p)
+	for p in P_KPI if registry.khoa_anh(p) != p}, DOI)
 eq("khoá ảnh chụp không trùng nhau, không trùng path nào", (len({registry.khoa_anh(p) for p in P_KPI}),
 	set(DOI.values()) & P_KPI), (70, set()))
-_kn = {"receivable": 218, "net": 208, "overdue": 120, "overdue_pct": 55.0, "overdue_customers": 4, "over_limit": 1}
+_kn = {"receivable": 218, "net": 208, "overdue": 120, "overdue_pct": 55.0, "overdue_customers": 4, "over_limit": 1, "unallocated": -7}
 _anh = lambda mt: registry.snapshot_kpis({"cong-no": {"receivables": {"kpis": _kn, "meta": {"mt": mt}}}})  # noqa: E731
 _K = "cong-no.receivables.kpis."
 eq("snapshot_kpis ghi theo khoá mới, không ghi path cũ", _anh({"error": None}), {_K + "receivable@so-cai": 218,
 	_K + "net@so-cai": 208, _K + "overdue@so-cai": 120, _K + "overdue_pct@so-cai": 55.0,
-	_K + "overdue_customers@so-cai": 4, _K + "over_limit": 1})
-eq("không đọc được bảng kê chuỗi (meta.mt.error) → không lưu ba số quá hạn; phải thu / ròng / vượt hạn mức vẫn lưu",
-	_anh({"error": "error"}), {_K + "receivable@so-cai": 218, _K + "net@so-cai": 208, _K + "over_limit": 1})
+	_K + "overdue_customers@so-cai": 4, _K + "over_limit": 1, _K + "unallocated@tru-tra-lai": -7})
+eq("không đọc được bảng kê chuỗi (meta.mt.error) → không lưu ba số quá hạn; phải thu / ròng / vượt hạn mức / chưa gắn hoá đơn vẫn lưu",
+	_anh({"error": "error"}), {_K + "receivable@so-cai": 218, _K + "net@so-cai": 208, _K + "over_limit": 1, _K + "unallocated@tru-tra-lai": -7})
 eq("KPI_THEO_BANG_KE nằm trong KPI_DOI_CACH", registry.KPI_THEO_BANG_KE - set(registry.KPI_DOI_CACH), set())
 
 # ═══ B. Detector ═════════════════════════════════════════════════════════════

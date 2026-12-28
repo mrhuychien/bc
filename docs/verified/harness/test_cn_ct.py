@@ -52,7 +52,7 @@ XEM, LA = "viewer@example.com", "nguoi-la@example.com"
 HOM_NAY = date(2026, 10, 27)
 KHONG_KHACH, KHONG_NCC = ("ValidationError", "Không tìm thấy khách này."), ("ValidationError", "Không tìm thấy nhà cung cấp này.")
 BANG = ("GL Entry", "Account", "Customer", "Customer Group", "Customer Credit Limit", "Supplier", HDB, HDM, PHIEU, "MT Payment Advice",
-	"MT Payment Advice Line", "BC Tet Date", "Payment Ledger Entry")
+	"MT Payment Advice Line", "BC Tet Date", "Payment Ledger Entry", "Payment Entry Reference", "Journal Entry Account")
 
 # cn.py khi nợ siêu thị còn tính theo bảng kê của chuỗi (git rev-parse bd4233d:bc/api/cn.py), đọc thẳng từ git. Bản sao nông không còn lịch sử tới đó
 # thì chỉ còn get_payables so được, với mã ghi sẵn: sha1 của chữ JSON mà bản cũ trả ở the_gioi().
@@ -934,7 +934,7 @@ def trang_khach(c):
 		for ten, chieu, tien in (("PT-LT", "Receive", 10), ("PC-LT", "Pay", 4)):
 			insert(PHIEU, name=ten, docstatus=1, company=C, payment_type=chieu, party_type="Customer", party="KH-LT", unallocated_amount=tien * M)
 		co = trang("KH-LT")["unallocated"], round(ds_khach()["kpis"]["unallocated"] - truoc, 2)
-		c("tiền chưa gắn vào hoá đơn: trang của khách trừ đi phần mình trả lại khách; số tổng vẫn như Kế toán", co == (6.0 * M, 14.0 * M), co)
+		c("tiền chưa gắn vào hoá đơn: thu 10, trả lại 4 thì trang của khách còn 6, số cả công ty cũng chỉ thêm 6", co == (6.0 * M, 6.0 * M), co)
 		insert("Customer", name="KH-HOA", customer_name="KH-HOA", customer_group="NPP")
 		insert("Customer Credit Limit", parent="KH-HOA", parenttype="Customer", parentfield="credit_limits", company=C, credit_limit=4 * M)
 		ghi("JV-HOA", "2026-10-02", "kh-hoa", (5, 0))                                     # dòng sổ cái ghi mã khác kiểu chữ

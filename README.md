@@ -270,6 +270,11 @@ nhận từ client; cache dùng chung theo ngày.
   cái đến hôm nay. Khách còn nợ mà có tiền chưa gắn hoá đơn thì tiền đó đã trừ vào nợ của khách ấy; chỉ khách trả nhiều hơn nợ mới nằm
   ở Khách trả trước. Khoản bằng 0 thì không hiện, cộng không đủ thì có dòng "Khoản chưa rõ". Kế toán khai một TK phải thu thì chỉ tính TK
   đó, TK phải thu khác còn số dư được kể tên ở ghi chú.
+- **Tiền trả chưa gắn HĐ** (ô Cần lưu ý, trang từng khách, quy tắc `cn.chua_phan_bo` của Trợ lý AI): tiền trên phiếu thu chưa gắn vào
+  chứng từ nào, trừ tiền trên phiếu chi trả lại khách mà cũng chưa gắn. Thu trước 10 triệu rồi trả lại đủ 10 triệu thì ra 0, dù Kế toán đã
+  đối trừ hai phiếu trên ERPNext hay chưa (đối trừ xong ERPNext chỉ hạ "Unallocated Amount" của phiếu thu, phiếu chi vẫn ghi 10 triệu, nên
+  cộng trừ thẳng ô đó trên các phiếu sẽ ra số khác). Trả lại nhiều hơn thu thì màn ghi "Trả lại khách nhiều hơn thu, chưa gắn HĐ". App Kế
+  toán (`ketoan.api.receivables.unallocated_total`) tính cùng một cách: sửa một bên thì sửa cả bên kia.
 - **Tự so với ERPNext**: mở General Ledger, ngày cuối là hôm nay, đúng các tài khoản ghi trong khối, xem dòng Closing. Accounts Receivable
   cùng ngày thì phải cộng thêm dòng "Bút toán không gắn với khách nào". Cây tài khoản lấy mọi ngày, Trial Balance mặc định lấy đến hết
   năm tài chính, nên cả hai có chứng từ ghi ngày sau hôm nay. Tài khoản con của 131 không mang loại Receivable thì bc không tính. Ô DSO
@@ -305,6 +310,8 @@ nhận từ client; cache dùng chung theo ngày.
   khai mà hạn trên hoá đơn không sau ngày hoá đơn thì vào "Chưa rõ hạn".
 - **Trước `bc-p12-r6`** nợ siêu thị ở trang này là số trên bảng kê của chuỗi. Trợ lý AI không so tổng phải thu, phải thu ròng, nợ quá
   hạn, tỷ lệ và số khách quá hạn với những ngày tính theo cách cũ (`registry.KPI_DOI_CACH`).
+- **Trước `bc-p12-r7`** ô Tiền trả chưa gắn HĐ cộng cả phiếu chi trả lại khách (thu 10, trả lại 10 ra 20). Trợ lý AI cũng không so số này
+  với những ngày tính theo cách cũ. Cập nhật app Kế toán cùng lúc để hai app ra một số.
 
 ## ATTP (`#/attp`)
 
@@ -870,7 +877,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r7` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r8` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -906,8 +913,8 @@ hình giả), chưa chạy tài khoản chỉ đọc trên MariaDB của bench t
 ## Kiểm thử
 
 Bộ thử chạy SQL thật trên MariaDB với schema sinh từ DocType JSON của ERPNext v16 + các app (không cần
-bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 31 và từng khách / từng nhà cung cấp 234 (code ketoan thật
-cho MT) + giao diện 3.744 (+ 801 lượt site không có bảng kê chuỗi), ATTP 15 (so vi sai với `tong_quan`
+bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 43 và từng khách / từng nhà cung cấp 234 (code ketoan thật
+cho MT) + giao diện 3.773 (+ 822 lượt site không có bảng kê chuỗi), ATTP 15 (so vi sai với `tong_quan`
 / `so_lieu` của sx thật), ngày Tết 6 + 58 (bảng ngày Tết mặc định 2023–2045 và bảng các năm trước đó dùng cho số cũ: liền một dãy, khớp âm lịch
 Việt Nam từng năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 23,
 vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
@@ -934,9 +941,10 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r7`** (bảng ở màn Vận chuyển vuốt ngang được trên điện thoại; công tắc bật / tắt hiện đúng hình, không còn là ô vuông của
+Dấu build hiện tại **`bc-p12-r8`** (bảng ở màn Vận chuyển vuốt ngang được trên điện thoại; công tắc bật / tắt hiện đúng hình, không còn là ô vuông của
 stylesheet Frappe; người xem mở mảng đang ẩn rồi đã sang màn khác thì không bị kéo về trang đầu; hộp thoại nhận tiêu điểm bàn phím lúc mở, trả về nút đã
-bấm lúc đóng — không cần migrate; `bc-p12-r6`: Phải thu tính nợ siêu thị theo số dư sổ cái như mọi khách, ở cả danh sách, trang từng khách và Trợ lý AI;
+bấm lúc đóng — không cần migrate; `bc-p12-r7`: Tiền trả chưa gắn HĐ ở Phải thu trừ phiếu chi trả lại tiền khách thay vì cộng, cùng số với app Kế toán —
+không cần migrate; `bc-p12-r6`: Phải thu tính nợ siêu thị theo số dư sổ cái như mọi khách, ở cả danh sách, trang từng khách và Trợ lý AI;
 bảng Siêu thị theo chuỗi đặt số sổ cái cạnh số trên bảng kê — không cần migrate; `bc-p12-r5`: mở màn khác thì màn mới bắt đầu từ đầu trang, Quay lại / Tiến / F5 về đúng chỗ đang xem: `lib/cho-cuon.js`; hết phiên,
 mất mạng, máy chủ bận, máy chủ chưa cập nhật xong đều báo bằng một câu tiếng Việt kèm nút Tải lại trang hoặc Thử lại: `lib/loi.js`; màn Phải thu có
 khối đối chiếu với sổ cái — không cần migrate; iPhone dưới iOS 16.4 nhận bản mới từ lần mở thứ hai; `bc-p12-r4`: Lịch sử bán hàng: khách, mã cũ

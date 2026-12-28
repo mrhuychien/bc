@@ -45,7 +45,8 @@ def get_customer(customer, refresh=0, v=1):
 	{meta: {as_of, due_days, buckets[{key,label}], basis: gl | statement: khách siêu thị, hoá đơn nào còn nợ lấy theo bảng kê của chuỗi,
 	  mt_error: khách siêu thị mà hôm nay không đọc được bảng kê nên đang rải như khách khác},
 	 profile: {customer_id, customer, channel_label, chain, closed},
-	 receivable, advance (khách trả trước), overdue, unknown, unallocated: tiền đã trả mà chưa gắn hoá đơn, gl_balance: số dư sổ cái,
+	 receivable, advance (khách trả trước), overdue, unknown, gl_balance: số dư sổ cái,
+	 unallocated: tiền đã trả mà chưa gắn hoá đơn, đã trừ tiền mình trả lại khách; âm = trả lại nhiều hơn (cn._unallocated),
 	 max_days, credit_limit | null, over_limit, buckets{...},
 	 bills: [{name, posting_date, due_date | null, days: số ngày quá hạn (≤ 0 = còn hạn, null = chưa khai hạn), total, owed}]}
 	receivable = Σ bills.owed; basis = gl thì cộng thêm unknown (phần nợ không có hoá đơn nào ứng với).
