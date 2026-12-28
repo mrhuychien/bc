@@ -1,4 +1,4 @@
-// Kiểm màn #/ton-kho thật (import map + view thật + API Python thật trên MariaDB) ở desktop 1366px và điện thoại 390px.
+// Kiểm màn #/ton-kho thật (trang + view thật + API Python thật trên MariaDB) ở desktop 1366px và điện thoại 390px.
 // node ui_kho_ton.mjs <baseUrl>
 // Số trên màn so với CHÍNH payload API gọi trong trang (định dạng bằng lib/format.js thật) — không cố định số của seed,
 // để chạy được trên seed gộp của cả nhóm Kho. Bắt pageerror, console error, response >= 400, cuộn ngang ở 390px.
@@ -22,7 +22,7 @@ async function api(page, fn) {
         .then((r) => r.json()).then((j) => j.message), fn);
 }
 
-/** Định dạng bằng lib/format.js THẬT trong trang (qua import map) — cùng hàm view dùng. */
+/** Định dạng bằng lib/format.js THẬT, tải lại trong trang — cùng hàm view dùng. */
 async function fmt(page, kind, values) {
     return page.evaluate(async ([k, vs]) => {
         const f = await import('/assets/bc/bc/lib/format.js');

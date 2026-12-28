@@ -1,4 +1,6 @@
 # RVHG factory explorer
+> Changed for bc: three.js is imported by relative path (`app.js`, `bridge.js`, `vendor/OrbitControls.js`, `vendor/BufferGeometryUtils.js`) instead of an import map, and the code avoids `inset`, bare `dvh`, `??=`, top-level `await` and `ctx.roundRect`, so iOS 15 can run it. Keep this when copying in a newer build; `docs/verified/harness/test_may_cu.py` fails otherwise.
+
 A private, static WebGL scene using Three.js 0.180.0 (vendored with MIT license).
 
 Open `dist/index.html` via an HTTP server. All runtime assets are local. Room topology and equipment arrangement were transcribed from the owner's original 2D plan and selected navy/teal/copper reference. Coordinates are relative illustration units, not surveyed physical dimensions.

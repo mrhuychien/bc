@@ -251,7 +251,7 @@ async function drawYears(ov, id, series, live) {
                 } } },
             scales: {
                 [cat]: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0, font: { size: 11 } } },
-                [val]: { stacked: true, beginAtZero: true, suggestedMax: 1000000, border: { display: false }, grid: { color: '#efecf9' },
+                [val]: { stacked: true, beginAtZero: true, suggestedMax: 1000000, border: { display: false }, grid: { color: '#efecf9', drawBorder: false },
                     ticks: { maxTicksLimit: wide ? 6 : 4, font: { size: 10.5 }, callback: (v) => fmtMoney(v) } },
             },
         },

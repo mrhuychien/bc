@@ -185,6 +185,12 @@ def get_installed_apps(*a, **k):
 	return list(INSTALLED_APPS)
 
 
+def get_hooks(hook, default=None, app_name=None):
+	"""Chỉ hook của bc, đọc từ bc/hooks.py thật."""
+	import importlib
+	return getattr(importlib.import_module("bc.hooks"), hook, [] if default is None else default)
+
+
 # ─── DB ────────────────────────────────────────────────────────────────────
 _KHONG_TRUYEN = object()  # như EmptyQueryValues của Frappe
 
@@ -706,8 +712,9 @@ class _Cache:
 			if k.startswith(prefix):
 				del self.store[k]
 
-	def delete_value(self, key):
-		self.store.pop(key, None)
+	def delete_value(self, keys):  # như v16: một khoá hoặc danh sách khoá
+		for k in keys if isinstance(keys, (list, tuple)) else (keys,):
+			self.store.pop(k, None)
 
 	# Lệnh Redis thô (RedisWrapper v16 kế thừa redis.Redis): make_key như v16 chỉ thêm tiền tố site — bộ thử để nguyên khoá
 	def make_key(self, key, user=None, shared=False):

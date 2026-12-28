@@ -1,5 +1,6 @@
 // Tab mở TRƯỚC deploy: lib/format.js + lib/lunar.js là bản cũ (chưa có salesBasisNote / isTetDay), view là bản mới.
-// Server chạy với BC_OLD_PUBLIC=<public/bc của bản cũ>. View phải hiện bình thường (không SyntaxError lúc link).
+// Máy chủ chạy với BC_OLD_PUBLIC=<public/bc của bản cũ> (chỉ lib/, components/ là bản cũ), hoặc BC_OLD_APP=<gốc app bản cũ> (cả trang, shell.js, shell.css
+// cũng là bản cũ: tab mở từ hồi trang còn dùng import map). View phải hiện bình thường (không SyntaxError lúc link).
 // #/ngay (viết lại ở bc-p11-r1): lib/api.js cũ chưa có kd.dailyReport — view vẫn phải tải được báo cáo.
 // #/cong-no, #/phai-tra: components/data-table.js cũ chưa biết các tham số mới — danh sách từng khách / nhà cung cấp và trang một người vẫn phải chạy.
 // Lúc gặp lỗi: errorState() cũ in nguyên câu của lỗi, không kèm nút — hai màn trước đây tự lo phần đó thì vẫn phải lo được.

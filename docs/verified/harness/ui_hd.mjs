@@ -1,4 +1,4 @@
-// Kiểm màn #/hoat-dong (Hoạt động nhân viên) và khối "👥 Nhân viên trên ERPNext" của #/thoi-gian-thuc thật: import map +
+// Kiểm màn #/hoat-dong (Hoạt động nhân viên) và khối "👥 Nhân viên trên ERPNext" của #/thoi-gian-thuc thật: trang +
 // view thật + bc.api.hoat_dong.get_day / get_live thật trên MariaDB (seed_ui_hd.py). Hai server cùng DB: vai người xem
 // (BC Viewer) và vai quản trị (BC_UI_USER=Administrator).
 // node ui_hd.mjs <viewerBase> <adminBase>        (HD_WIDTHS=1366,390 mặc định: các bề rộng màn cho phần chính;

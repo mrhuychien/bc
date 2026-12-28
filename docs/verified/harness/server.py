@@ -1,8 +1,14 @@
-"""Server thử SPA /bc: trang dựng từ CHÍNH www/bc.html (import map thật), /assets/bc/bc/* → public/,
-POST /api/method/<dotted> → gọi hàm Python thật của bc trên Frappe giả + MariaDB.
+"""Server thử SPA /bc: trang dựng từ CHÍNH www/bc.html, /bc-assets/<phiên bản>/* → renderer thật của app khai ở hooks.py
+(bc.asset_renderer), /assets/bc/bc/* → public/ như nginx, POST /api/method/<dotted> → gọi hàm Python thật của bc trên
+Frappe giả + MariaDB.
 
 python3 server.py <port>   (BC_APP_ROOT đổi được gốc app để thử phá; BC_UI_USER=Administrator → vai quản trị;
-                            BC_TEST_TX=1 → chế độ giao dịch thật của frappe.db, xem serve())
+                            BC_TEST_TX=1 → chế độ giao dịch thật của frappe.db, xem serve();
+                            BC_OLD_APP=<gốc bản cũ> → tab mở TRƯỚC lần cập nhật: trang, shell, lib/, components/ là bản cũ,
+                            tệp của các màn là bản mới; BC_OLD_PUBLIC=<bc/public/bc bản cũ> → chỉ lib/ và components/ là
+                            bản cũ, trang và shell vẫn mới. Xem _tep_cu();
+                            BC_UI_3D=1 → /bc_xuong là trang xưởng 3D thật, không đặt thì là một trang rỗng cho nhẹ;
+                            BC_UI_KHONG_MAP=1 → trình duyệt không hiểu import map, như Safari dưới 16.4)
 
 Mỗi lời gọi API là một request như trên site thật (frappe/app.py: application, sync_database):
 - thân urlencoded (lib/api.js) → tham số của hàm, như trước giờ; thân multipart/form-data (FormData) → ô thường là
@@ -43,7 +49,6 @@ PUBLIC = os.path.join(ROOT, "bc", "public", "bc")
 import frappe  # noqa: E402  (fake)
 from frappe._werkzeug import HTTPException, Request, RequestEntityTooLarge, encode_body  # noqa: E402
 
-V = "test-v1"
 # Thân request lớn hơn mức này → 413. Frappe thật: werkzeug chặn theo max_content_length = conf max_file_size, mặc định
 # 25 MB với mọi đường dẫn khác /api/method/upload_file (frappe/app.py: init_request).
 MAX_BODY = 40 * 1024 * 1024
@@ -64,21 +69,60 @@ input[type=checkbox]:disabled:checked { background-color: #7c7c7c; background-im
 """
 
 
+def _doc(*phan) -> str:
+	with open(os.path.join(*phan), encoding="utf-8") as f:
+		return f.read()
+
+
+def _tep_cu(rel):
+	"""Tab mở TRƯỚC lần cập nhật đã nạp shell, lib/ và components/ nên giữ bản cũ của chúng mãi; chỉ tệp của màn nào chưa từng mở mới tải về, nên
+	là bản MỚI. Trả nội dung cũ của tệp mà tab đó đang giữ, tệp khác thì None."""
+	goc_app, public = os.environ.get("BC_OLD_APP"), os.environ.get("BC_OLD_PUBLIC")
+	for goc, giu in ((goc_app and os.path.join(goc_app, "bc", "public", "bc"), ("shell.js", "shell.css", "lib/", "components/")), (public, ("lib/", "components/"))):
+		if goc and rel.startswith(giu) and os.path.isfile(os.path.join(goc, rel)):
+			with open(os.path.join(goc, rel), "rb") as f:
+				return f.read()
+	return None
+
+
+def _gio() -> str:
+	"""?v= của trang bản cũ, còn dùng import map: giờ mở trang."""
+	return f"{time.strftime('%Y-%m-%dT%H-%M-%S')}.{time.time_ns() % 10 ** 9 // 1000:06d}"
+
+
+def phien_ban() -> tuple:
+	"""(asset_base, assetVersion) mà get_context của www/bc.py đưa cho trang. Trang của bản cũ thì mang phiên bản cũ."""
+	if os.environ.get("BC_OLD_APP"):
+		return "/bc-assets/ban-cu", _gio()
+	try:
+		from bc.asset_renderer import asset_base, asset_version
+	except ImportError:  # BC_APP_ROOT trỏ bản còn dùng import map (chạy để thấy phép kiểm đỏ)
+		return "/assets/bc/bc", _gio()
+	return asset_base(), asset_version()
+
+
+def jinja(s, **bien) -> str:
+	"""Đủ cho hai trang của app: lời ghi, if … else … endif của một cờ quyền, vài biến. Còn sót gì của Jinja thì báo lỗi."""
+	s = re.sub(r"{#.*?#}", "", s, flags=re.S)
+	s = re.sub(r"{%\s*set bc_v[^%]*%}", "", s)
+	s = re.sub(r"{%\s*if not no_access\s*%}(.*?){%\s*endif\s*%}", r"\1", s, flags=re.S)
+	s = re.sub(r"{%\s*if (?:no_access|not authorized)\s*%}.*?{%\s*else\s*%}(.*?){%\s*endif\s*%}", r"\1", s, flags=re.S)
+	s = re.sub(r"{{\s*(?:bc_v|v|frappe\.utils\.now\(\)[^}]*)\s*}}", _gio(), s)
+	s = re.sub(r"{{\s*asset_base or '/assets/bc/bc'\s*}}", phien_ban()[0], s)
+	con = [x for x in re.findall(r"{{.*?}}|{%.*?%}", s) if x not in bien]
+	if con:
+		raise ValueError(f"máy chủ thử chưa biết dựng {con}")
+	for ten, gia_tri in bien.items():
+		s = s.replace(ten, gia_tri)
+	return s.replace('type="importmap"', 'type="importmap-khong-hieu"') if os.environ.get("BC_UI_KHONG_MAP") == "1" else s
+
+
 def page_html() -> str:
-	src = open(os.path.join(ROOT, "bc", "www", "bc.html"), encoding="utf-8").read()
+	goc_app = os.environ.get("BC_OLD_APP") or ROOT
+	src = _doc(goc_app, "bc", "www", "bc.html")
 	head = re.search(r"{% block head_include %}(.*?){% endblock %}", src, re.S).group(1)
 	body = re.search(r"{% block page_content %}(.*?){% endblock %}", src, re.S).group(1)
-
-	def jinja(s):
-		s = re.sub(r"{%\s*set bc_v[^%]*%}", "", s)
-		s = re.sub(r"{%\s*if not no_access\s*%}(.*?){%\s*endif\s*%}", r"\1", s, flags=re.S)
-		s = re.sub(r"{%\s*if no_access\s*%}.*?{%\s*else\s*%}(.*?){%\s*endif\s*%}", r"\1", s, flags=re.S)
-		s = s.replace("{{ bc_v }}", V)
-		s = re.sub(r"{{\s*frappe\.utils\.now\(\)[^}]*}}", V, s)
-		ctx = json.dumps(context())
-		s = s.replace("{{ bc_context | tojson }}", ctx)
-		s = s.replace("{{ shell_build | tojson }}", json.dumps(shell_build()))
-		return s
+	bien = {"{{ bc_context | tojson }}": json.dumps(context(goc_app)), "{{ shell_build | tojson }}": json.dumps(shell_build(goc_app))}
 
 	# Trang thật kế thừa templates/web.html của Frappe: website.bundle.css (dựng từ Bootstrap 4.6.2) đứng trước CSS của bc, nội dung nằm trong
 	# các lớp bọc dưới đây. Các luật của nó đổi được cách trang chạy: [hidden] thắng mọi CSS thiếu !important (phần tử mang thuộc tính hidden
@@ -87,19 +131,19 @@ def page_html() -> str:
 	goc = ("<style>[hidden] { display: none !important; } html, body { height: 100%; } body { margin: 0; display: flex; flex-direction: column; letter-spacing: .02em; }"
 		f"{O_CHECKBOX}</style>")
 	khung = '<div><div class="page-content-wrapper"><main class=""><div class="page_content">{}</div></main></div></div>'
-	return f"<!doctype html><html><head><meta charset='utf-8'>{goc}{jinja(head)}</head><body>{khung.format(jinja(body))}</body></html>"
+	head, body = jinja(head, **bien), khung.replace("{}", jinja(body, **bien))
+	return f"<!doctype html><html><head><meta charset='utf-8'>{goc}{head}</head><body>{body}</body></html>"
 
 
-def shell_build():
-	src = open(os.path.join(ROOT, "bc", "www", "bc.py"), encoding="utf-8").read()
-	return re.search(r'SHELL_BUILD = "([^"]+)"', src).group(1)
+def shell_build(goc_app=None):
+	return re.search(r'SHELL_BUILD = "([^"]+)"', _doc(goc_app or ROOT, "bc", "www", "bc.py")).group(1)
 
 
-def context():
+def context(goc_app=None):
 	from bc.api.common import build_context_meta
 	c = build_context_meta()
 	c.update({"user": frappe.session.user, "fullName": "Lãnh đạo thử", "isSysManager": "System Manager" in frappe.get_roles(),
-		"assetVersion": V, "csrfToken": "x", "shellBuild": shell_build()})
+		"assetVersion": phien_ban()[1], "csrfToken": "x", "shellBuild": shell_build(goc_app)})
 	return c
 
 
@@ -116,48 +160,75 @@ def _ket_noi_moi():
 
 
 class H(BaseHTTPRequestHandler):
+	timeout = 2  # một luồng: kết nối trình duyệt mở sẵn rồi để không chẳng được giữ máy chủ mãi
+
 	def log_message(self, *a):
 		pass
 
-	def _send(self, code, body, ctype="application/json"):
+	def _send(self, code, body, ctype="application/json", headers=None):
 		b = body.encode() if isinstance(body, str) else body
 		self.send_response(code)
-		self.send_header("Content-Type", ctype)
+		if ctype:
+			self.send_header("Content-Type", ctype)
 		self.send_header("Content-Length", str(len(b)))
+		for k, v in (headers or {}).items():
+			self.send_header(k, v)
 		self.end_headers()
 		self.wfile.write(b)
+
+	def _tep_co_phien_ban(self, path):
+		"""/bc-assets/<phiên bản>/<tệp>: như website/path_resolver.py của Frappe v16, hỏi lần lượt các renderer khai ở hooks.py."""
+		frappe.set_request(Request(self.command, self.path, self.headers.items()))
+		try:
+			for ten in frappe.get_hooks("page_renderer"):
+				r = frappe.get_attr(ten)(path)
+				if r.can_render():
+					tl = r.render()
+					cu = _tep_cu(path.split("/", 3)[-1]) if tl.status_code == 200 else None
+					ctype = tl.headers.pop("Content-Type", None)
+					return self._send(tl.status_code, tl.data if cu is None else cu, ctype, tl.headers)
+		finally:
+			frappe.clear_request()
+		return self._send(404, "not found", "text/plain")
+
+	def _trang(self, dung):
+		"""Một trang www: request riêng, xong thì rollback (sync_database() của app.py: trang chỉ đọc)."""
+		_ket_noi_moi()
+		frappe.set_request(Request("GET", self.path, self.headers.items()))
+		try:
+			out = 200, dung(), "text/html; charset=utf-8"
+		except Exception:
+			out = 500, traceback.format_exc(), "text/plain"
+		finally:
+			try:
+				frappe.db.rollback()
+			finally:
+				frappe.clear_request()
+		return self._send(*out)
 
 	def do_GET(self):
 		path = urllib.parse.urlparse(self.path).path
 		if path in ("/bc", "/"):
-			_ket_noi_moi()
-			frappe.set_request(Request("GET", self.path, self.headers.items()))
-			try:
-				out = 200, page_html(), "text/html; charset=utf-8"
-			except Exception:
-				out = 500, traceback.format_exc(), "text/plain"
-			finally:
-				try:
-					frappe.db.rollback()  # hết request GET: sync_database() của app.py rollback (trang chỉ đọc)
-				finally:
-					frappe.clear_request()
-			return self._send(*out)
+			return self._trang(page_html)
+		if path.startswith("/bc-assets/"):
+			return self._tep_co_phien_ban(path)
 		if path.startswith("/assets/bc/bc/"):
 			rel = path[len("/assets/bc/bc/"):]
 			full = os.path.normpath(os.path.join(PUBLIC, rel))
 			if not full.startswith(PUBLIC) or not os.path.isfile(full):
 				return self._send(404, "not found", "text/plain")
-			# Mô phỏng tab mở TRƯỚC deploy: lib/ và components/ (import map ?v= cũ) vẫn là bản cũ trong module map của tab.
-			old = os.environ.get("BC_OLD_PUBLIC")
-			if old and rel.startswith(("lib/", "components/")) and os.path.isfile(os.path.join(old, rel)):
-				full = os.path.join(old, rel)
 			ctype = {"js": "text/javascript", "css": "text/css", "html": "text/html", "png": "image/png",
 				"svg": "image/svg+xml"}.get(full.rsplit(".", 1)[-1], "application/octet-stream")
-			return self._send(200, open(full, "rb").read(), ctype)
+			with open(full, "rb") as f:
+				tep = f.read()
+			# nginx của bench cho trình duyệt giữ mọi thứ ở /assets một năm
+			return self._send(200, _tep_cu(rel) or tep, ctype, {"Cache-Control": "max-age=31536000"})
 		if path.startswith("/files/"):  # ảnh Item của Frappe — bộ thử trả PNG 1x1
 			import base64
 			return self._send(200, base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), "image/png")
-		if path.startswith("/bc_xuong"):
+		if path == "/bc_xuong":
+			if os.environ.get("BC_UI_3D") == "1":
+				return self._trang(lambda: jinja(_doc(ROOT, "bc", "www", "bc_xuong.html")))
 			return self._send(200, "<html><body>3d</body></html>", "text/html")
 		return self._send(404, "not found", "text/plain")
 

@@ -1,4 +1,4 @@
-// Kiểm màn #/nhap-tp thật (import map + view thật + API Python thật trên MariaDB) ở desktop 1366px và điện thoại 390px.
+// Kiểm màn #/nhap-tp thật (trang + view thật + API Python thật trên MariaDB) ở desktop 1366px và điện thoại 390px.
 // node ui_kho_nhap.mjs <baseUrl> [moc]
 // Số trên màn so với CHÍNH payload API gọi trong trang (định dạng bằng lib/format.js thật + đúng Intl view dùng) — không cố
 // định số của seed, để chạy được trên seed gộp của cả nhóm Kho. Bắt pageerror, console error, response >= 400, cuộn ngang
@@ -30,7 +30,7 @@ async function api(page, thang) {
         body: new URLSearchParams(t ? { thang: t } : {}) }).then((r) => r.json()).then((j) => j.message), thang);
 }
 
-/** Định dạng như view: tiền bằng lib/format.js THẬT (qua import map), số lượng Intl tối đa 2 số lẻ, thùng 1 số lẻ. */
+/** Định dạng như view: tiền bằng lib/format.js THẬT, số lượng Intl tối đa 2 số lẻ, thùng 1 số lẻ. */
 async function fmt(page, kind, values) {
     return page.evaluate(async ([k, vs]) => {
         const f = await import('/assets/bc/bc/lib/format.js');

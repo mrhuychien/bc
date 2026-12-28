@@ -420,7 +420,7 @@ scheduler dùng (mục tiêu 05:30 giờ Việt Nam).
   Chấm đỏ cạnh mục Trợ lý AI khi `get_badge().do > 0` (gọi 1 lần sau `buildNav`, lỗi thì bỏ qua).
 - `lib/api.js`: `export const ai = { feed, badge, admin, runNow, setStatus, setRule, test }`.
 - Đổi `BUILD` (`shell.js`) và `SHELL_BUILD` (`www/bc.py`) thành `bc-p7-r1`. File mới trong `lib/` hoặc `components/`
-  (nếu có) → thêm dòng import map trong `www/bc.html`.
+  (nếu có) → chỉ cần `import` bằng đường dẫn tương đối (`bc/asset_renderer.py` lo phần phiên bản).
 
 **`#/tro-ly`**
 

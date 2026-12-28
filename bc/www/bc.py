@@ -2,7 +2,7 @@
 """Route handler cho www page /bc — vỏ SPA Báo cáo Ban lãnh đạo.
 
 Guest → /login. Đăng nhập nhưng không có BC Viewer/System Manager → trang
-"Không có quyền" (không render shell, không lộ import map/context).
+"Không có quyền" (không render shell, không lộ context).
 """
 
 from __future__ import annotations
@@ -13,11 +13,12 @@ import frappe
 from frappe import _
 
 from bc.api._common import has_access
+from bc.asset_renderer import asset_base, asset_version
 
 no_cache = 1
 
 # PHẢI khớp BUILD trong public/bc/shell.js (phát hiện shell cũ do cache CDN).
-SHELL_BUILD = "bc-p12-r8"
+SHELL_BUILD = "bc-p12-r9"
 
 
 def get_context(context):
@@ -51,7 +52,7 @@ def get_context(context):
 			"user": frappe.session.user,
 			"fullName": full_name,
 			"isSysManager": "System Manager" in roles,
-			"assetVersion": frappe.utils.now().replace(" ", "T").replace(":", "-"),
+			"assetVersion": asset_version(),
 			"csrfToken": frappe.sessions.get_csrf_token(),
 			"shellBuild": SHELL_BUILD,
 		}
@@ -59,4 +60,5 @@ def get_context(context):
 	context.no_access = False
 	context.bc_context = bc_context
 	context.shell_build = SHELL_BUILD
+	context.asset_base = asset_base()
 	return context

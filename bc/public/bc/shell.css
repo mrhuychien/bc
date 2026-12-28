@@ -53,7 +53,7 @@
     overflow-x: hidden;
 }
 .bc-app::before {
-    content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    content: ''; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; pointer-events: none;
     background:
         radial-gradient(circle at 8% 0%, var(--bc-accent-glow), transparent 42%),
         radial-gradient(circle at 100% 100%, rgba(192, 132, 252, 0.14), transparent 45%);
@@ -256,7 +256,7 @@
 .bc-table th, .bc-table td { padding: .55rem .65rem; text-align: right; border-bottom: 1px solid var(--bc-border); white-space: nowrap; background: var(--bc-surface); }
 .bc-table th { background: var(--bc-surface-2); font-size: .72rem; font-weight: 800; color: var(--bc-text-2); text-transform: uppercase;
     letter-spacing: .4px; position: sticky; top: 0; z-index: 2; }
-.bc-table th.bc-sortable { cursor: pointer; user-select: none; }
+.bc-table th.bc-sortable { cursor: pointer; -webkit-user-select: none; user-select: none; }
 .bc-table th.bc-sorted { color: var(--bc-accent-1); }
 .bc-table th .bc-sort-ico { margin-left: 3px; opacity: .6; }
 .bc-table .bc-left { text-align: left; }
@@ -401,7 +401,7 @@
     background-size: 200% 100%; animation: bcSkeleton 1.4s ease-in-out infinite; border-radius: var(--bc-radius-sm); }
 
 /* Modal: bottom-sheet (mobile) → hộp giữa (desktop). Vuốt xuống / ESC / click nền để đóng. */
-.bc-modal-mount { position: fixed; inset: 0; background: rgba(30, 27, 75, .5); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+.bc-modal-mount { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(30, 27, 75, .5); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
     z-index: 9999; display: none; align-items: flex-end; justify-content: center; font-family: 'Inter', -apple-system, sans-serif; color: var(--bc-text); }
 .bc-modal-mount.bc-show { display: flex; }
 .bc-modal-content { background: var(--bc-surface); border-radius: var(--bc-radius-xl) var(--bc-radius-xl) 0 0; width: 100%; max-height: 88vh;
@@ -496,7 +496,7 @@
 .bc-hide-btn:hover { color: var(--bc-danger); border-color: #fecaca; background: #fef2f2; }
 .bc-pc { position: relative; }
 .bc-pc > .bc-pc-head > .bc-hide-btn { position: absolute; top: .7rem; right: .7rem; }
-.bc-pc-head:has(.bc-hide-btn) { padding-right: 2.2rem; }
+.bc-pc > .bc-pc-head > .bc-hide-btn + div { margin-right: 2.2rem; }
 .bc-an-results { display: flex; flex-direction: column; gap: .4rem; max-height: 360px; overflow-y: auto; }
 .bc-an-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .5rem .7rem;
     background: var(--bc-surface-2); border-radius: var(--bc-radius-sm); }
@@ -528,7 +528,7 @@
 @media (min-width: 1280px) { .bc-lv-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .bc-lv-kpi { container-type: inline-size; background: var(--lv-card); border: 1px solid var(--lv-line); border-radius: 14px; padding: .75rem .8rem;
     position: relative; overflow: hidden; min-width: 0; }
-.bc-lv-kpi::after { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, #22d3ee, #fbbf24); opacity: .8; }
+.bc-lv-kpi::after { content: ''; position: absolute; top: 0; right: 0; left: 0; height: 3px; background: linear-gradient(90deg, #22d3ee, #fbbf24); opacity: .8; }
 .bc-lv-kpi-label { font-size: .74rem; color: var(--lv-muted); display: flex; gap: .35rem; align-items: center; }
 .bc-lv-kpi-value { font-size: 1.3rem; font-size: clamp(1.05rem, 13cqi, 1.8rem); font-weight: 800; margin-top: 3px; white-space: nowrap;
     font-variant-numeric: tabular-nums; color: #fff; }
@@ -709,7 +709,7 @@
 .bc-ai-qa-item[data-state="loi"], .bc-ai-qa-item[data-state="het-gio"] { border-left-color: var(--bc-warning); }
 .bc-ai-qa-qtext { white-space: pre-wrap; font-weight: 600; font-size: .9rem; color: var(--bc-text); margin: .15rem 0 .55rem; }
 .bc-ai-qa-a { white-space: pre-wrap; font-size: .9rem; line-height: 1.5; color: var(--bc-text); margin-top: .15rem; }
-.bc-ai-qa-unv { text-decoration: underline dotted; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: #b45309; cursor: help; }
+.bc-ai-qa-unv { text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: #b45309; cursor: help; }
 .bc-ai-qa-unv-note { font-size: .76rem; color: #92400e; margin-top: .45rem; }
 .bc-ai-qa-none { color: var(--bc-text-3); }
 .bc-ai-qa-src { font-size: .8rem; color: var(--bc-text-2); margin-top: .45rem; }
@@ -728,7 +728,7 @@
 .bc-ai-qa-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; margin-top: .6rem; }
 .bc-ai-qa-actions .bc-btn { text-decoration: none; }
 @media (min-width: 900px) {
-    .bc-ai-rule-form { grid-template-columns: 10rem 10rem auto; justify-content: start; }
+    .bc-ai-rule-form { grid-template-columns: 10rem 10rem auto; justify-content: flex-start; }
     .bc-ai-pbriefs { grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); }
 }
 
@@ -843,7 +843,7 @@ a.sh-now-tile:hover { box-shadow: var(--bc-shadow-md); }
 .ng-ctx b, .ng-so-cu b { color: var(--bc-text); }
 .ng-so-cu { font-size: .82rem; line-height: 1.5; color: var(--bc-text-2); border-left: 4px solid var(--bc-accent-2); background: var(--bc-surface-2);
     border-radius: var(--bc-radius-sm); padding: .55rem .8rem; margin-bottom: .75rem; }
-#ng-so-cu :is(b, .bc-up, .bc-down) { white-space: nowrap; }   /* máy hẹp: không tách số khỏi đơn vị, mũi tên khỏi phần trăm */
+#ng-so-cu b, #ng-so-cu .bc-up, #ng-so-cu .bc-down { white-space: nowrap; }   /* máy hẹp: không tách số khỏi đơn vị, mũi tên khỏi phần trăm */
 .ng-best { font-size: .86rem; color: var(--bc-text-2); margin: .75rem 0 .9rem; }
 .ng-best b { color: var(--bc-text); }
 .ng-card { scroll-margin-top: calc(var(--bc-header-h) + 10px); }
@@ -1144,7 +1144,7 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 /* ── Số hệ thống cũ trong các báo cáo ── */
 .cu-nho { font-size: .7rem; font-weight: 500; }   /* chú thích dưới tên khách / mã hàng, dưới số tăng trưởng */
 .cu-tang { text-align: center; }
-:is(#tet-growth, #tet-npp, #tet-mt) .bc-row-total td:first-child { white-space: normal; }   /* "Tổng (4 + 3 chưa khớp)": máy hẹp xuống dòng */
+#tet-growth .bc-row-total td:first-child, #tet-npp .bc-row-total td:first-child, #tet-mt .bc-row-total td:first-child { white-space: normal; }   /* "Tổng (4 + 3 chưa khớp)": máy hẹp xuống dòng */
 #tq-summary .bc-stat-row b, #tq-channels .bc-stat-row b { margin-left: auto; }   /* thẻ hẹp: số xuống dòng vẫn nằm bên phải */
 
 /* ── Nạp số hệ thống cũ (nl-) ── */
@@ -1351,4 +1351,44 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .bc-cn-hd .bc-table th, .bc-cn-hd .bc-table td { padding-left: .18rem; padding-right: .18rem; letter-spacing: -.02em; }
     .bc-cn-hd .bc-table td:first-child { min-width: 4.2rem; }
     .bc-cn-hd .bc-cn-phu { font-size: .64rem; }
+}
+
+/* Safari dưới 15.4 chưa hiểu overflow-wrap: anywhere: chữ dài không có chỗ ngắt thì vẫn phải xuống dòng, không tràn ra ngoài khung. */
+@supports not (overflow-wrap: anywhere) { .bc-app { overflow-wrap: break-word; } }
+
+/* ─── Safari dưới 14.5 (iPhone iOS 13 đến 14.4) chưa hiểu gap trong khung flex: các ô dính liền nhau ─────────
+   Thay bằng lề của từng ô con; khe hẹp hơn 4px thì thôi. Không hỏi thẳng được (gap của lưới thì các máy đó có), nên hỏi
+   margin-inline: Safari có hai thứ đó từ cùng một bản. Thêm khung flex có gap thì thêm vào đây (test_may_cu.py canh). */
+@supports not (margin-inline: 0) {
+    /* hàng ngang */
+    .bc-header-inner > * + *, .bc-brand > * + *, .bc-header-actions > * + *, .bc-side-link > * + *,
+    .bc-scroll-btns > * + *, .bc-pager > * + *, .bc-cal-nav > * + *, .bc-modal-header > * + *, .bc-gap-2 > * + *,
+    .bc-share-link > * + *, .bc-an-row > * + *, .bc-lv-refresh > * + *, .bc-lv-3d-head > * + *, .bc-attp-head > * + *,
+    .bc-am-row > * + *, .bc-ai-pbrief-head > * + *, .bc-ai-toggle > * + *, .bc-ai-kv > div > * + *, .bc-ai-rule-head > * + *,
+    .bc-ai-item > * + *, .bc-ai-qa-formbar > * + *, .sh-switch > * + *, .sh-dt-row > * + *, .bc-hd-pcell > * + *,
+    .bc-hd-todos li > * + *, .ls-switch > * + *, .nl-ben-dau > * + *, .bc-cn-dau > * + *, .bc-cn-dau-so > * + *,
+    .bc-cn-ky > * + *, .bc-cn-ngay > * + *, .bc-prod-line > * + * { margin-left: .5rem; }
+    /* biểu tượng và chữ liền nhau */
+    .bc-btn > i, .bc-stat-label > span, .bc-lv-kpi-label > span, .bc-lv-eyebrow > span, .bc-ai-qa-wait > .bc-ai-qa-spin, .nl-cho::before,
+    .bc-am-row > .bc-am-state { margin-right: .4rem; }
+    .sh-switch > .bc-btn > i { margin-right: 0; }
+    .bc-ai-qa-wait > .bc-ai-qa-sec, .bc-filter-bar .ls-channel > .bc-input { margin-left: .4rem; }
+    .bc-stat-row > span { margin-right: .4rem; }
+    .bc-am-name > i { margin: .2rem .4rem .2rem 0; }  /* máy hẹp: tên xuống dòng dưới biểu tượng */
+    .bc-menu-tile > i:first-child { margin-bottom: .35rem; }
+    /* cột */
+    .bc-empty > * + *, .bc-rank-list > * + *, .bc-toast-mount > * + *, .bc-share-qr-wrap > * + *, .bc-an-results > * + *,
+    .bc-lv-feed > * + *, .bc-lv-top > * + *, .bc-ai-brief-list > * + *, .bc-ai-list > * + *, .bc-ai-admin > * + *,
+    .bc-ai-qa-form > * + *, .bc-ai-qa-list > * + *, .sh-detail > * + *, .bc-hd-feed > * + *, .bc-hd-todos > * + *,
+    .bc-hd-plist > * + *, .nl-trong > * + *, .bc-ai-list > .bc-card + .bc-card { margin-top: .45rem; }
+    /* hàng tự xuống dòng */
+    .bc-view-banner > *, .bc-card-head > *, .bc-tabs > *, .bc-filter-bar > *, .bc-gap-2.bc-wrap > *, .bc-map-tools > *,
+    .bc-legend > *, .bc-lv-hero > *, .bc-ai-briefbar > *, .bc-ai-badges > *, .bc-ai-actions > *, .bc-ai-qa-actions > *,
+    .sh-filter > *, .sh-dt-head > *, .ng-chips > *, .bc-hd-daynav > *, .bc-hd-chips > *, .bc-hd-feed-foot > *, .bc-hd-counts > *,
+    .bc-hd-live-head > *, .nl-dau-phai > *, .nl-hang > *, .bc-cn-dai > *, .bc-prod-meta > * { margin-right: .5rem !important; margin-bottom: .35rem !important; }
+    @media (min-width: 768px) { .bc-cn-ngay label > .bc-input { margin-left: .4rem; } }
+    @media (min-width: 900px) { #vc-xe .bc-grid-split > div { margin: 0 .75rem .75rem 0; } }
+    /* bảng thành thẻ trên điện thoại */
+    @media (max-width: 640px) { .sh-cmp-days tr td + td { margin-right: .45rem; } }
+    @media (max-width: 599px) { #hd-people-table .bc-table tr td { margin-right: .7rem; margin-bottom: .2rem; } }
 }

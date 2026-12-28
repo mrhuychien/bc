@@ -15,6 +15,7 @@ import io
 import json
 import os
 import random
+import re
 import select
 import shutil
 import signal
@@ -926,7 +927,7 @@ def muc_h(M):
 
 # ─── I ─────────────────────────────────────────────────────────────────────
 def muc_i(M):
-	print("\nI. GET /bc, tệp tĩnh, BC_OLD_PUBLIC")
+	print("\nI. GET /bc, tệp tĩnh, BC_OLD_PUBLIC, BC_OLD_APP")
 	goc_old = os.environ.pop("BC_OLD_PUBLIC", None)
 	cu = tempfile.mkdtemp(prefix="bc-old-public-")
 	try:
@@ -938,8 +939,9 @@ def muc_i(M):
 		frappe.db.sql("SELECT 1")
 		giu = frappe.db.conn
 		st, ct, than = goi("GET", "/bc?x=1")
-		c("GET /bc vẫn 200: trang dựng từ www/bc.html", st == 200 and ct.startswith("text/html") and b"importmap" in than
-			and b"/assets/bc/bc/lib/api.js" in than, (st, than[:300]))
+		goc_tep = server.phien_ban()[0]
+		c("GET /bc vẫn 200: trang dựng từ www/bc.html, tệp giao diện ở địa chỉ mang phiên bản", st == 200 and ct.startswith("text/html")
+			and re.fullmatch(r"/bc-assets/[0-9a-f]{12}", goc_tep) and f'src="{goc_tep}/shell.js"'.encode() in than and b"{{" not in than, (st, goc_tep, than[:300]))
 		c("… chế độ giao dịch: request GET mở kết nối mới (kết nối cũ của bộ thử đã đóng), kết thúc bằng rollback, "
 			"frappe.request về None", not giu.open and frappe.db.rollbacks == r0 + 1 and frappe.request is None
 			and frappe.form_dict == {})
@@ -957,6 +959,9 @@ def muc_i(M):
 		st, ct, than = lay("lib/api.js")
 		c("tệp tĩnh: /assets/bc/bc/lib/api.js đúng nội dung, đúng kiểu", st == 200 and ct == "text/javascript"
 			and than == moi("lib/api.js"), (st, ct))
+		st, ct, than = goi("GET", f"{goc_tep}/lib/api.js")
+		c("… {asset_base}/lib/api.js: cùng tệp đó, qua renderer thật khai ở hooks.py", st == 200 and "javascript" in ct
+			and than == moi("lib/api.js"), (st, ct))
 		c("tệp không có / thoát khỏi thư mục public → 404", lay("lib/khong-co.js")[0] == 404
 			and goi("GET", "/assets/bc/bc/../../hooks.py")[0] == 404)
 		for rel in ("lib/api.js", "components/calendar.js", view, "shell.js"):
@@ -965,7 +970,8 @@ def muc_i(M):
 				f.write(f"// BẢN CŨ (thử) {rel}\n")
 		os.environ["BC_OLD_PUBLIC"] = cu
 		dau = lambda rel: f"// BẢN CŨ (thử) {rel}\n".encode()  # noqa: E731
-		c("BC_OLD_PUBLIC: lib/* lấy bản CŨ", lay("lib/api.js")[2] == dau("lib/api.js"))
+		c("BC_OLD_PUBLIC: lib/* lấy bản CŨ, ở cả hai địa chỉ", lay("lib/api.js")[2] == dau("lib/api.js")
+			and goi("GET", f"{goc_tep}/lib/api.js")[2] == dau("lib/api.js"))
 		c("… components/* cũng lấy bản CŨ (tab cũ giữ cả hai trong module map)",
 			lay("components/calendar.js")[2] == dau("components/calendar.js"))
 		c("… views/* và shell.js vẫn là bản MỚI dù bản cũ có tệp cùng tên",
@@ -975,8 +981,29 @@ def muc_i(M):
 		del os.environ["BC_OLD_PUBLIC"]
 		c("bỏ BC_OLD_PUBLIC: mọi thứ lại là bản mới", lay("lib/api.js")[2] == moi("lib/api.js")
 			and lay("components/calendar.js")[2] == moi("components/calendar.js"))
+
+		# Cả trang là bản cũ, như tab thật mở từ trước lần cập nhật
+		app_cu = os.path.join(cu, "app")
+		for rel in ("lib/api.js", "components/calendar.js", view, "shell.js"):
+			tep = os.path.join(app_cu, "bc", "public", "bc", rel)
+			os.makedirs(os.path.dirname(tep), exist_ok=True)
+			with open(tep, "w", encoding="utf-8") as f:
+				f.write(dau(rel).decode())
+		os.makedirs(os.path.join(app_cu, "bc", "www"))
+		with open(os.path.join(app_cu, "bc", "www", "bc.html"), "w", encoding="utf-8") as f:
+			f.write("{% block head_include %}{% set bc_v = 1 %}<i>TRANG CŨ</i>{% endblock %}{% block page_content %}{% if no_access %}cấm{% else %}"
+				'<script src="/assets/bc/bc/shell.js?v={{ frappe.utils.now() }}"></script>{{ shell_build | tojson }}{% endif %}{% endblock %}')
+		with open(os.path.join(app_cu, "bc", "www", "bc.py"), "w", encoding="utf-8") as f:
+			f.write('SHELL_BUILD = "bc-cu"\n')
+		os.environ["BC_OLD_APP"] = app_cu
+		st, _ct, than = goi("GET", "/bc")
+		c("BC_OLD_APP: trang, dấu bản lấy ở bản CŨ", st == 200 and "TRANG CŨ".encode() in than and re.search(rb'/assets/bc/bc/shell.js\?v=\d', than)
+			and b'"bc-cu"' in than and "cấm".encode() not in than, (st, than[-300:]))
+		c("… shell, lib/, components/ là bản CŨ, tệp của màn là bản MỚI", all(lay(x)[2] == dau(x) for x in ("shell.js", "lib/api.js", "components/calendar.js"))
+			and lay(view)[2] == moi(view))
 	finally:
 		os.environ.pop("BC_OLD_PUBLIC", None)
+		os.environ.pop("BC_OLD_APP", None)
 		if goc_old is not None:
 			os.environ["BC_OLD_PUBLIC"] = goc_old
 		shutil.rmtree(cu, ignore_errors=True)

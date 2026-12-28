@@ -9,6 +9,7 @@ chỉ đọc được ở frappe.request.files (MultiDict tên ô → FileStorag
                mọi thuộc tính lạ chuyển sang .stream
 - MultiDict    [] và .get lấy giá trị ĐẦU, .getlist lấy hết, `in`, len; [] thiếu khoá → BadRequestKeyError (một
                KeyError: Frappe thật trả trang lỗi HTML 400, server.py của bộ thử cũng vậy)
+- Response     .status_code .data .headers, set_etag, make_conditional (If-None-Match → 304): đủ cho bc.asset_renderer
 - encode_multipart / parse_multipart: thân multipart/form-data đúng dạng trình duyệt gửi FormData (Python 3.13 không
   còn module cgi); encode_body: multipart khi có tệp, không thì urlencoded. server.py và frappe.fake_request dựng
   Request qua CÙNG một đường nên hai lối thử cho một kết quả.
@@ -421,6 +422,26 @@ class Request:
 
 	def __repr__(self):
 		return f"<Request {self.method} {self.path!r}>"
+
+
+class Response:
+	"""werkzeug.wrappers.Response: thân là bytes / str; mimetype chữ thì kèm charset utf-8."""
+
+	def __init__(self, response=b"", status=200, headers=None, mimetype=None):
+		self.data, self.status_code, self.headers = _noi_dung(response), status, dict(headers or {})
+		if mimetype and "Content-Type" not in self.headers:
+			self.headers["Content-Type"] = f"{mimetype}; charset=utf-8" if mimetype.startswith("text/") else mimetype
+
+	def set_etag(self, etag, weak=False):
+		self.headers["ETag"] = f'{"W/" if weak else ""}"{etag}"'
+
+	def make_conditional(self, request):
+		"""Máy khách đang giữ đúng bản này (so yếu: nginx nén gzip thì đổi ETag thành W/"…") → 304, bỏ thân, cỡ và kiểu."""
+		giu = [x.strip().removeprefix("W/") for x in (request.headers.get("If-None-Match") or "").split(",")]
+		if request.method in ("GET", "HEAD") and self.headers.get("ETag", "-").removeprefix("W/") in giu:
+			self.status_code, self.data = 304, b""
+			self.headers.pop("Content-Type", None)
+		return self
 
 
 def encode_body(fields=None, files=None):

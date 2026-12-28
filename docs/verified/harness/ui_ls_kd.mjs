@@ -606,8 +606,9 @@ async function trang(base, { rong = 0, cu = null } = {}) {
     await ctx.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, ngoaiMang);
     const page = await ctx.newPage(), loi = [], goi = [], tepCu = new Set();
     if (cu) {
-        await ctx.route(/\/assets\/bc\/bc\//, (route) => {
-            const ten = /\/assets\/bc\/bc\/([^?]+)/.exec(route.request().url())[1];
+        const TEN = /\/(?:bc-assets\/[^/]+|assets\/bc\/bc)\/([^?]+)/;
+        await ctx.route(TEN, (route) => {
+            const ten = TEN.exec(route.request().url())[1];
             const tep = path.join(cu[0], 'bc', 'public', 'bc', ten);
             if (!cu[1].test(ten) || !fs.existsSync(tep)) return route.continue();
             tepCu.add(ten);
@@ -624,8 +625,8 @@ async function trang(base, { rong = 0, cu = null } = {}) {
     page.on('request', (r) => {
         const m = /\/api\/method\/(bc\.api\.[\w.]+)/.exec(r.url());
         if (m) goi.push([m[1], Object.fromEntries(new URLSearchParams(r.postData() || ''))]);
-        // Thiếu ở import map của www/bc.html thì trình duyệt / CDN giữ mãi bản cũ của tệp đó sau deploy
-        if (/\/assets\/bc\/bc\/.+\.(js|css)$/.test(r.url())) loi.push(`tệp nạp không kèm ?v=: ${r.url()}`);
+        // Tệp ở /assets được giữ cả năm: địa chỉ không mang phiên bản thì sau lần cập nhật trình duyệt / CDN vẫn đưa bản cũ
+        if (/\/assets\/bc\/bc\/.+\.(js|css)$/.test(r.url())) loi.push(`tệp nạp không mang phiên bản: ${r.url()}`);
     });
     return { page, base, loi, goi, tepCu };
 }
@@ -642,7 +643,7 @@ async function xem(P, man, query = '') {
 const veXong = (page, timeout = 30000) => page.waitForFunction(
     () => [...document.querySelectorAll('#bc-view canvas')].every((c) => window.Chart?.getChart(c)), null, { timeout });
 async function dong(P, tag) {
-    check(`${tag} không lỗi JS / console / HTTP, tệp giao diện nào cũng kèm ?v=`, !P.loi.length, P.loi.slice(0, 5).join(' | '));
+    check(`${tag} không lỗi JS / console / HTTP, tệp giao diện nào cũng mang phiên bản`, !P.loi.length, P.loi.slice(0, 5).join(' | '));
     await P.page.context().close();
 }
 async function goi(base, method, args = {}) {
@@ -1925,7 +1926,7 @@ async function kbLoiTrong(base) {
     check(`${tag} Tỉnh thành: màn đang xem có bản đồ và bảng`, moi[4] > 0 && moi[1][0].length > 100, J(moi).slice(0, 200));
     await thoi(API_TINH);
     // Trang mới (thư viện chưa nạp) mà không tải được Leaflet: bảng so với năm trước vẫn đủ
-    await page.route('**/leaflet.js', (r) => r.abort());
+    await page.route('**/dist/leaflet.js', (r) => r.abort());   // chỉ thư viện ngoài, không phải lib/leaflet.js của app
     await page.reload();
     await xem(P, 'tinh-thanh', 'ban-do=0');
     const w = choTinh(await goi(base, API_TINH, { hist: 1 }), LAN['2026-12-15 mốc 2026-04']);

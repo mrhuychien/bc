@@ -1,5 +1,5 @@
 // Kiểm màn #/ngay (Kinh doanh › Theo ngày — cùng số và cùng khối với tab "Theo ngày" của app kd, giữ lịch tháng và thẻ
-// "Chi tiết đơn hàng" của bc) thật: import map + view thật + bc.api.kd.get_daily_report / get_orders thật trên MariaDB (seed_ui_ngay.py).
+// "Chi tiết đơn hàng" của bc) thật: trang + view thật + bc.api.kd.get_daily_report / get_orders thật trên MariaDB (seed_ui_ngay.py).
 // Hai server cùng DB: vai người xem (BC Viewer) và vai quản trị.
 // node ui_ngay.mjs <viewerBase> <adminBase>
 //   Mỗi vai × desktop 1366px + điện thoại 390px: mọi số trên màn = payload API (định dạng bằng lib/format.js thật) — dòng
@@ -492,7 +492,7 @@ async function scenario(page, base, mobile, role) {
         banner === 'Doanh số theo ngày Bán ra · trả về · thực bán từng ngày — theo kênh & khách hàng' && (await page.title()).startsWith('Theo ngày')
         && squash(await page.$eval('#bc-sidebar a[data-route="/ngay"]', (e) => e.textContent).catch(() => '')) === 'Theo ngày', banner);
     const build = await page.evaluate(() => window.BC?.build);
-    check(`${tag} dấu build shell = www/bc.py = bc-p12-r8`, SHELL_BUILD === 'bc-p12-r8' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
+    check(`${tag} dấu build shell = www/bc.py = bc-p12-r9`, SHELL_BUILD === 'bc-p12-r9' && build === SHELL_BUILD, `${build} / ${SHELL_BUILD}`);
     const first = rec.of(REPORT);
     check(`${tag} mở #/ngay: MỘT lượt get_daily_report không tham số (máy chủ chọn tháng hiện tại), chưa gọi get_orders, không gọi get_daily của màn cũ`,
         first.length === 1 && !Object.keys(first[0]).length && !rec.of(ORDERS).length && !rec.of('bc.api.kd.get_daily').length, J(rec.log));

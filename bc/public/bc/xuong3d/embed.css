@@ -6,12 +6,12 @@ body.bc-embed header { position: absolute; top: 10px; left: 10px; right: auto; h
 body.bc-embed .brand, body.bc-embed .header-middle, body.bc-embed #help { display: none !important; }
 body.bc-embed .header-right { pointer-events: auto; gap: 6px; }
 body.bc-embed .motion-toggle { min-height: 32px; padding: 6px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(16, 43, 56, .18); }
-body.bc-embed main { height: 100dvh; }
+body.bc-embed main { height: 100vh; height: 100dvh; }
 body.bc-embed aside, body.bc-embed #open-list, body.bc-embed .gesture-hint, body.bc-embed .view-tag,
 body.bc-embed #panels-toggle { display: none !important; }
 @media (max-width: 760px) {
     body.bc-embed header { height: auto; padding: 0; }
-    body.bc-embed main { height: 100dvh; }
+    body.bc-embed main { height: 100vh; height: 100dvh; }
     body.bc-embed .motion-label { display: none; }
 }
 

@@ -1,4 +1,4 @@
-// Kiểm màn /bc thật (import map + view thật + API Python thật trên MariaDB).
+// Kiểm màn /bc thật (trang + view thật + API Python thật trên MariaDB).
 // node ui_check.mjs <baseUrl> [routes...]   — bắt pageerror, console error, response >= 400.
 // Có [routes...] (route chỉ định): sau khi tải, location.hash phải vẫn là route đã xin — shell chuyển đi màn khác
 // (route chưa đăng ký với vai của server, mảng đang ẩn…) thì TRƯỢT, không "đạt" nhờ kịch bản mặc định trên màn khác.

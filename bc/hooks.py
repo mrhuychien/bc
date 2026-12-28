@@ -10,11 +10,14 @@ app_description = "Báo cáo điều hành cho Ban lãnh đạo RVHG (chỉ đ�
 app_email = "chien@1nguoi.com"
 app_license = "MIT"
 
-# Assets của SPA nạp riêng trong www/bc.html (import map) — không nhồi vào desk/web.
+# Assets của SPA nạp riêng trong www/bc.html — không nhồi vào desk/web.
 app_include_css = []
 app_include_js = []
 web_include_css = []
 web_include_js = []
+
+# Tệp giao diện của /bc và /bc_xuong theo đường dẫn mang phiên bản /bc-assets/<phiên bản>/… (bc/asset_renderer.py)
+page_renderer = ["bc.asset_renderer.BCAssetRenderer"]
 
 # Fixtures: chỉ Role "BC Viewer". Quyền BC Settings nằm trong DocPerm chuẩn của
 # DocType JSON (System Manager đọc/ghi, BC Viewer đọc) — không Custom DocPerm.

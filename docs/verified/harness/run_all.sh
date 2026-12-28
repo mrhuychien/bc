@@ -26,6 +26,9 @@ for t in harness_ls ls_doc ls_tinh ls_nap ls ls_bc ls_app ls_ai ls_kd; do
 	echo "═══ test_$t.py"; out=$(BC_TEST_DB=bc_test_$t python3 -B "test_$t.py" 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 done
+# iPhone cũ: CSS, JS của app không dùng thứ iOS 13.4 – 15 chưa hiểu; tệp giao diện theo đường dẫn mang phiên bản (bc/asset_renderer.py)
+echo "═══ test_may_cu.py"; out=$(BC_TEST_DB=bc_test_may_cu python3 -B test_may_cu.py 2>&1); rc=$?
+echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Hoạt động nhân viên: bc.api.hoat_dong.get_live / get_day trên MariaDB thật, DB riêng
 echo "═══ test_hoat_dong.py"; out=$(BC_TEST_DB=bc_test_hd python3 -B test_hoat_dong.py 2>&1); rc=$?
 echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
@@ -148,11 +151,19 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "═══ ui_qa.mjs"; out=$(node ui_qa.mjs http://127.0.0.1:8150 http://127.0.0.1:8151 /tmp/bc-ui-qa-mode.json 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'seed_ui_qa.py serve 815[01]' || true
+	# Cổng trên iPhone cũ, kể cả cập nhật bản mới khi trình duyệt không có import map: bộ này tự seed, tự mở máy chủ trên bản chép của app
+	echo "═══ ui_may_cu.mjs"; out=$(BC_TEST_DB=bc_test_may_cu_ui node ui_may_cu.mjs 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	if [ -n "${BC_OLD_PUBLIC:-}" ]; then  # public/bc của bản đang chạy trên site trước deploy
-		(BC_OLD_PUBLIC="$BC_OLD_PUBLIC" python3 -B server.py 8125 > /tmp/bc-ui-server-old.log 2>&1 &)
-		(BC_OLD_PUBLIC="$BC_OLD_PUBLIC" BC_UI_USER=Administrator python3 -B server.py 8130 > /tmp/bc-ui-server-old-admin.log 2>&1 &) && sleep 1
-		echo "═══ old_tab_check.mjs"; node old_tab_check.mjs http://127.0.0.1:8125 http://127.0.0.1:8130 | tail -1 || fail=1
-		pkill -f '^python3 -B server.py 81(25|30)' || true
+		# Hai kiểu tab mở từ trước: chỉ lib/, components/ là bản cũ; và cả trang, shell cũng là bản cũ (khi thư mục đó nằm trong cả cây mã bản cũ)
+		cu="$(cd "$BC_OLD_PUBLIC/../../.." && pwd)"
+		for kieu in "BC_OLD_PUBLIC=$BC_OLD_PUBLIC" "BC_OLD_APP=$cu"; do
+			[ "${kieu%%=*}" = BC_OLD_PUBLIC ] || [ -f "$cu/bc/www/bc.html" ] || { echo "BỎ QUA old_tab_check.mjs BC_OLD_APP: không có $cu/bc/www/bc.html"; continue; }
+			(env -u BC_OLD_PUBLIC "$kieu" python3 -B server.py 8125 > /tmp/bc-ui-server-old.log 2>&1 &)
+			(env -u BC_OLD_PUBLIC "$kieu" BC_UI_USER=Administrator python3 -B server.py 8130 > /tmp/bc-ui-server-old-admin.log 2>&1 &) && sleep 1
+			echo "═══ old_tab_check.mjs ${kieu%%=*}"; node old_tab_check.mjs http://127.0.0.1:8125 http://127.0.0.1:8130 | tail -1 || fail=1
+			pkill -f '^python3 -B server.py 81(25|30)' || true; sleep 0.5
+		done
 	fi
 else
 	echo "BỎ QUA giao diện: không có playwright"

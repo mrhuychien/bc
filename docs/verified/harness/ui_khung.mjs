@@ -67,7 +67,7 @@ async function mo({ vai = 'qt', rong = 1366, cao = 620, duong = '#/tong-quan', t
                 await route.fulfill(ten === 'bc.api.share.list_leaders' ? { json: { message: { leaders: LANH_DAO } } } : await lay(route));
                 return;
             }
-            const r = url.startsWith(M.goc) && !url.includes('/assets/') ? await lay(route) : await layTep(route);
+            const r = url.startsWith(M.goc) && !/\/(bc-)?assets\//.test(url) ? await lay(route) : await layTep(route);
             await (r ? route.fulfill(r) : route.abort());
         } catch { await route.abort().catch(() => {}); }   // trang đã đóng hay đã rời đi
     });
@@ -2052,21 +2052,6 @@ async function nhomNhap() {
     await dong(M, 'màn có ô nhập');
 }
 
-/** Safari dưới 16.4 không hiểu import map nên giữ tệp chung bản cũ tới 1 năm: mở trang xong phải hỏi lại máy chủ từng tệp. Trình duyệt khác thì thôi. */
-async function nhomMayCu() {
-    for (const hieu of [false, true]) {
-        const M = await mo({ truoc: (p) => p.addInitScript((h) => {
-            const goc = window.fetch, xin = window.__xin = [];
-            if (!h) delete HTMLScriptElement.supports;
-            window.fetch = (u, o) => { if (String(u).includes('/assets/')) xin.push([u, o?.cache]); return goc(u, o); };
-        }, hieu) });
-        const [xin, map] = await trang(M, () => [window.__xin, JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports]);
-        kiem(hieu ? 'Trình duyệt hiểu import map: không xin lại tệp nào' : `Trình duyệt không hiểu import map: mở trang xong thì hỏi lại máy chủ cả ${Object.keys(map).length} tệp chung`,
-            J(xin.sort()) === J(hieu ? [] : Object.keys(map).sort().map((u) => [u, 'no-cache'])), J(xin));
-        await dong(M, `trình duyệt ${hieu ? '' : 'không '}hiểu import map`);
-    }
-}
-
 /** Màn tự làm mới; câu báo nổi; lỗi nguyên bản của lib/api.js cũ. */
 async function nhomTuMoi() {
     const M = await mo({ duong: '#/thoi-gian-thuc', truoc: (p) => p.clock.install({ time: new Date() }) });
@@ -2208,7 +2193,9 @@ async function nhomTuMoi() {
     await xong(N);
     await N.page.click('#bc-btn-refresh');
     await xong(N);
-    const chong = await trang(N, () => { const l = [...document.querySelectorAll('.bc-toast')], b = l[l.length - 1].getBoundingClientRect(); return [l.length, l[l.length - 1].contains(document.elementFromPoint(b.left + 12, b.top + 12))]; });
+    const chong = await trang(N, async () => { const l = [...document.querySelectorAll('.bc-toast')];
+        await Promise.all(l[l.length - 1].getAnimations().map((a) => a.finished));   // câu trượt từ ngoài mép phải vào: đo lúc nó đã đứng yên
+        const b = l[l.length - 1].getBoundingClientRect(); return [l.length, l[l.length - 1].contains(document.elementFromPoint(b.left + 12, b.top + 12))]; });
     kiem('hết phiên mà bấm liên tiếp: chỉ một câu báo nổi, chạm vào câu thì không bấm nhầm thứ nằm dưới', J(chong) === J([1, true]), J(chong));
     N.hong = frappe(403, 'PermissionError', 'Not permitted');
     const tu = await noi(() => N.page.click('#bc-btn-refresh'));
@@ -2239,7 +2226,7 @@ async function nhomTuMoi() {
 
     // Tab mở từ trước lần cập nhật: lib/api.js bản cũ ném nguyên câu của máy chủ, của trình duyệt
     const cu = await trang(N, async (ds) => {
-        const { doiLoi } = await import('/assets/bc/bc/lib/loi.js');
+        const { doiLoi } = await import(new URL('lib/loi.js', document.querySelector('script[src*="/shell.js"]').src).href);
         const e = (chu, them) => Object.assign(them === 'mang' ? new TypeError(chu) : new Error(chu), typeof them === 'object' ? them : {});
         return ds.map(([chu, them]) => Object.values(doiLoi(e(chu, them))));
     }, [['Lỗi máy chủ (401)', { status: 401 }], ['Function bc.api.kd.get_summary is not whitelisted.', { status: 403 }], ['Invalid Request', { status: 400 }],
@@ -2412,7 +2399,7 @@ const KHUC = 3, NHOM = [
     ...[1366, 390].flatMap((r) => [['cham', () => nhomCham(r)], ['cham', () => nhomKhoiTren(r)], ['cham', () => nhomTreo(r)], ['giu', () => nhomGiu(r)], ...[0, 1].map((i) => ['giu', () => nhomThuLai(r, i, 2)]), ['giu', () => nhomTruot(r)], ['giu', () => nhomNen(r)], ['giu', () => nhomDocDo(r)], ['muc', () => nhomMuc(r)]]),
     ...[1366, 390].flatMap((r) => [['doc', () => nhomDungYen(r)], ['doc', () => nhomDoiThang(r)], ['doc', () => nhomBam(r)]]), ['giu', nhomVuot], ['giu', nhomNgang], ...Array.from({ length: 4 }, (_, i) => ['nut', () => nhomNut(i, 4)]), ['nut', nhomTep],
     ...[1366, 390].flatMap((r) => Array.from({ length: 2 }, (_, i) => ['loi', () => nhomLoi(r, i, 2)])), ['loi', () => nhomLoi(390, 0, 1, 'xem')], ...[0, 1].map((i) => ['loi', () => nhomVeMuon(i, 2)]),
-    ['rieng', () => nhomRieng(1366)], ['rieng', () => nhomRieng(390)], ['rieng', nhomNhap], ['rieng', nhomTuMoi], ['rieng', nhomMayCu],
+    ['rieng', () => nhomRieng(1366)], ['rieng', () => nhomRieng(390)], ['rieng', nhomNhap], ['rieng', nhomTuMoi],
     ...[320, 390, 1366].map((r) => ['hinh', () => nhomHinh(r)]), ['hinh', nhomMayBang],
 ].filter(([t]) => !CHON.size || CHON.has(t));
 const kq = [];

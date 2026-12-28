@@ -7,12 +7,36 @@ import { errorState } from './components/empty-state.js';
 import { NAV_GROUPS as REPORT_GROUPS, sectionOf } from './lib/nav.js';
 
 // Dấu vết build — PHẢI khớp SHELL_BUILD trong www/bc.py. Gõ `BC.build` trong Console.
-const BUILD = 'bc-p12-r8';
+const BUILD = 'bc-p12-r9';
 const CTX = window.BC_CONTEXT || {};
 if (!window.BC_CONTEXT) console.error('[BC] window.BC_CONTEXT missing — kiểm tra www/bc.html');
 console.log(`[BC] shell build=${BUILD} · assetVersion=${CTX.assetVersion || '?'}`);
 
-// ─── Views: 1 file = 1 route, code-split + cache-bust theo assetVersion ─────
+// ─── Safari cũ: hai việc trình duyệt chưa làm được thì làm thay ở đây, các màn cứ viết như thường ───────────
+// Dưới 14.5 chưa có scroll-margin-top: nhảy tới khối nào thì đầu khối đó nằm khuất sau thanh tiêu đề.
+if (!('scrollMarginTop' in document.documentElement.style)) {
+    const goc = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...a) {
+        goc.apply(this, a);
+        const dau = this.getBoundingClientRect().top, thanh = document.querySelector('.bc-header').getBoundingClientRect().bottom;
+        if (dau > -2 && dau < thanh) window.scrollBy(0, dau - thanh - 42);   // 42: chừa cho tiêu đề khối, như 2.6rem trong shell.css
+    };
+}
+// Dưới 15.5 chưa hiểu preventScroll: trả con trỏ về nút nào là trang bị kéo theo về nút đó.
+let hieuPreventScroll = false;
+document.createElement('i').focus({ get preventScroll() { hieuPreventScroll = true; return true; } });
+if (!hieuPreventScroll) {
+    const goc = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (o) {
+        const { scrollX: x, scrollY: y } = window;
+        goc.call(this, o);
+        if (o?.preventScroll) window.scrollTo(x, y);
+    };
+}
+
+// ─── Views: 1 file = 1 route, chỉ tải khi mở màn đó ─────────────────────────
+// Tệp này nạp từ /bc-assets/<phiên bản>/ (bc/asset_renderer.py) nên './views/x.js' và mọi import tương đối tự mang phiên bản.
+// ?v= chỉ còn việc ở lượt trang nạp từ /assets/bc/bc/ (vừa kéo mã mới, máy chủ chưa khởi động lại).
 const ASSET_V = encodeURIComponent(CTX.assetVersion || '');
 const withV = (p) => (ASSET_V ? `${p}?v=${ASSET_V}` : p);
 const ALL_VIEWS = {

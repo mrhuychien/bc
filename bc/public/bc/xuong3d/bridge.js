@@ -9,18 +9,12 @@
 // - Mọi chuỗi từ SPA được gắn bằng textContent (không innerHTML) — trừ dòng tin chạy (ticker)
 //   là HTML đã escape ở SPA.
 
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.js';
+import { roundRect } from './app.js';   // app.js chạy xong mới tới tệp này, nên window.__RVHG đã có
 
 const COLORS = { hot: '#f59e0b', ok: '#10b981', warn: '#ef4444', idle: '#94a3b8' };
 const S = { zones: {}, stamp: '', pins: [], rings: [], labels: [], showLabels: false, ticker: [], tIdx: 0, got: false };
 const $ = (id) => document.getElementById(id);
-
-function waitScene() {
-    return new Promise((resolve) => {
-        const tick = () => (window.__RVHG?.scene && window.__RVHG?.renderer ? resolve(window.__RVHG) : setTimeout(tick, 120));
-        tick();
-    });
-}
 
 // ─── Đồ hoạ: chấm sáng, vòng sáng, khung nổi (khi bật "Số liệu") ─────────────
 function canvasSprite(draw, w, h, scale, order) {
@@ -52,7 +46,7 @@ function labelSprite(title, value, level) {
     const c = COLORS[level] || COLORS.hot;
     return canvasSprite((ctx) => {
         ctx.fillStyle = 'rgba(16,43,56,.95)';
-        ctx.beginPath(); ctx.roundRect(4, 4, 504, 142, 18); ctx.fill();
+        ctx.beginPath(); roundRect(ctx, 4, 4, 504, 142, 18); ctx.fill();
         ctx.lineWidth = 6; ctx.strokeStyle = c; ctx.stroke();
         ctx.fillStyle = c; ctx.beginPath(); ctx.arc(40, 46, 12, 0, Math.PI * 2); ctx.fill();
         ctx.textBaseline = 'middle';
@@ -212,7 +206,7 @@ function rotateTicker() {
 }
 
 // ─── Khởi động ──────────────────────────────────────────────────────────────
-const api = await waitScene();
+const api = window.__RVHG;
 // Bỏ "khung trong khung": card chi tiết chỉ hiện khi người xem chạm vào một khu.
 if (!api.selected) $('selection-card')?.setAttribute('hidden', '');
 addControls(api);

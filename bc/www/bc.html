@@ -3,7 +3,6 @@
 {% block title %}Báo cáo điều hành{% endblock %}
 
 {% block head_include %}
-{% set bc_v = (frappe.utils.now() | replace(" ", "T") | replace(":", "-")) %}
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#4c1d95">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,44 +17,9 @@ body main.container, body .page-content-wrapper, body .page_content, body .page-
 </style>
 {% if not no_access %}
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-<link rel="stylesheet" href="/assets/bc/bc/shell.css?v={{ bc_v }}">
-
-<!-- Import map: cache-bust MỌI shared module (lib/ + components/). ES static import
-     KHÔNG kế thừa ?v= của module cha; /assets bị cache immutable 1 năm → thiếu map là
-     chạy bản cũ ("does not provide an export named"). PHẢI đứng trước mọi
-     <script type="module">. View modules tự bust qua assetVersion (withV) trong shell.js.
-     Thêm file mới vào lib/ hoặc components/ → THÊM dòng vào đây. -->
-<script type="importmap">
-{
-  "imports": {
-    "/assets/bc/bc/lib/api.js": "/assets/bc/bc/lib/api.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/chart.js": "/assets/bc/bc/lib/chart.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/cho-cuon.js": "/assets/bc/bc/lib/cho-cuon.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/dom.js": "/assets/bc/bc/lib/dom.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/format.js": "/assets/bc/bc/lib/format.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/leaflet.js": "/assets/bc/bc/lib/leaflet.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/loi.js": "/assets/bc/bc/lib/loi.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/lunar.js": "/assets/bc/bc/lib/lunar.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/nav.js": "/assets/bc/bc/lib/nav.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/provinces.js": "/assets/bc/bc/lib/provinces.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/qrcode.js": "/assets/bc/bc/lib/qrcode.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/router.js": "/assets/bc/bc/lib/router.js?v={{ bc_v }}",
-    "/assets/bc/bc/lib/so-cu.js": "/assets/bc/bc/lib/so-cu.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/calendar.js": "/assets/bc/bc/components/calendar.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/cong-no-ct.js": "/assets/bc/bc/components/cong-no-ct.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/data-table.js": "/assets/bc/bc/components/data-table.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/empty-state.js": "/assets/bc/bc/components/empty-state.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/hide-item.js": "/assets/bc/bc/components/hide-item.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/kpi-grid.js": "/assets/bc/bc/components/kpi-grid.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/modal.js": "/assets/bc/bc/components/modal.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/skeleton.js": "/assets/bc/bc/components/skeleton.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/so-nam-truoc.js": "/assets/bc/bc/components/so-nam-truoc.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/stat-card.js": "/assets/bc/bc/components/stat-card.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/tabs.js": "/assets/bc/bc/components/tabs.js?v={{ bc_v }}",
-    "/assets/bc/bc/components/toast.js": "/assets/bc/bc/components/toast.js?v={{ bc_v }}"
-  }
-}
-</script>
+{# asset_base = /bc-assets/<phiên bản> (bc/asset_renderer.py): phiên bản nằm trong đường dẫn nên mọi import tương đối trong JS tự mang theo,
+   không cần ?v= hay import map. Vế sau chỉ dùng lúc vừa kéo mã mới mà chưa khởi động lại: bc.py đang chạy là bản cũ, chưa đưa asset_base. #}
+<link rel="stylesheet" href="{{ asset_base or '/assets/bc/bc' }}/shell.css">
 <script>
     // Context server-side: mốc năm TC / mùa Tết / nhóm hàng / mục tiêu đều từ BC Settings.
     window.BC_CONTEXT = {{ bc_context | tojson }};
@@ -99,25 +63,21 @@ body main.container, body .page-content-wrapper, body .page_content, body .page-
     <div id="bc-modal-mount" class="bc-modal-mount"></div>
 </div>
 
-<script type="module" src="/assets/bc/bc/shell.js?v={{ frappe.utils.now() | replace(' ', 'T') | replace(':', '-') }}"></script>
+<script type="module" src="{{ asset_base or '/assets/bc/bc' }}/shell.js"></script>
 <script>
-// Safari dưới 16.4 không hiểu import map nên xin lib/, components/ không kèm ?v=, mà /assets được giữ 1 năm: cập nhật xong máy đó
-// vẫn chạy tệp cũ. Trang mở xong thì hỏi lại máy chủ từng tệp (chưa đổi thì chỉ là một câu 304), lần mở sau là bản mới.
-window.addEventListener('load', function () {
-    if (HTMLScriptElement.supports && HTMLScriptElement.supports('importmap')) return;
-    Object.keys(JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports).forEach(function (tep) {
-        fetch(tep, { cache: 'no-cache' }).catch(function () {});
-    });
-});
 // Shell cũ do cache CDN/proxy: so BUILD server kỳ vọng vs BC.build đang chạy → banner đỏ.
 window.addEventListener('load', function () {
     setTimeout(function () {
         var expected = {{ shell_build | tojson }};
         var got = (window.BC && window.BC.build) || null;
         if (got === expected) return;
+        // iPhone dưới iOS 13.4 không đọc được ?. và ?? trong mã của cổng: xoá cache cũng không mở được, phải nói đúng lý do.
+        var quaCu = false;
+        try { new Function('a?.b ?? c'); } catch (e) { quaCu = e instanceof SyntaxError; }
         var el = document.createElement('div');
         el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#b91c1c;color:#fff;padding:10px 14px;font:600 13px Inter,sans-serif;text-align:center;';
-        el.textContent = '⚠️ Giao diện đang chạy bản CŨ do cache (' + (got || 'không rõ') + ' ≠ ' + expected + '). Xoá cache CDN hoặc Ctrl+Shift+R.';
+        el.textContent = quaCu ? '⚠️ Máy này quá cũ nên không mở được cổng báo cáo (iPhone cần iOS 13.4 trở lên). Cập nhật phần mềm của máy hoặc mở bằng máy khác.'
+            : '⚠️ Giao diện đang chạy bản CŨ do cache (' + (got || 'không rõ') + ' ≠ ' + expected + '). Xoá cache CDN hoặc Ctrl+Shift+R.';
         document.body.appendChild(el);
         console.error('[BC] SHELL BUILD MISMATCH — expected', expected, 'got', got);
     }, 3000);

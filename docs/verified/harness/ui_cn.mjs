@@ -1,4 +1,4 @@
-// Kiểm công nợ TỪNG khách (#/cong-no, trang ?khach=<mã>) và TỪNG nhà cung cấp (#/phai-tra, trang ?ncc=<mã>) thật: import map + view thật +
+// Kiểm công nợ TỪNG khách (#/cong-no, trang ?khach=<mã>) và TỪNG nhà cung cấp (#/phai-tra, trang ?ncc=<mã>) thật: trang + view thật +
 // bc.api.cn / bc.api.cn_ct thật trên MariaDB (seed_ui_cn.py). Hai server cùng DB: vai người xem (BC Viewer) và vai quản trị.
 // node ui_cn.mjs <viewerBase> <adminBase> [khong_mt]
 //   CN_NHOM=ds,tim,giu,khach,so,ncc,loi,bam,cham,hinh,an — chỉ chạy các nhóm đó (dùng khi thử phá); CN_SONG: số nhóm chạy cùng lúc, mặc định 4.
@@ -226,7 +226,7 @@ async function chanChung(ctx) {
     await ctx.route(/^http:\/\/127\.0\.0\.1[:/]/, async (route) => {
         try { await route.fulfill(await lay(route)); } catch { await route.abort().catch(() => {}); }   // trang đã đóng
     });
-    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1[:/])|^http:\/\/127\.0\.0\.1(:\d+)?\/assets\//, async (route) => {
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1[:/])|^http:\/\/127\.0\.0\.1(:\d+)?\/(bc-)?assets\//, async (route) => {
         const r = await layTep(route);
         await (r ? route.fulfill(r) : route.abort()).catch(() => {});
     });
