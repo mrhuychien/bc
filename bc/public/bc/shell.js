@@ -7,7 +7,7 @@ import { errorState } from './components/empty-state.js';
 import { NAV_GROUPS as REPORT_GROUPS, sectionOf } from './lib/nav.js';
 
 // Dấu vết build — PHẢI khớp SHELL_BUILD trong www/bc.py. Gõ `BC.build` trong Console.
-const BUILD = 'bc-p12-r6';
+const BUILD = 'bc-p12-r7';
 const CTX = window.BC_CONTEXT || {};
 if (!window.BC_CONTEXT) console.error('[BC] window.BC_CONTEXT missing — kiểm tra www/bc.html');
 console.log(`[BC] shell build=${BUILD} · assetVersion=${CTX.assetVersion || '?'}`);
@@ -200,8 +200,8 @@ let renderSeq = 0;
 async function renderRoute(route, query) {
     const seq = ++renderSeq;
     const view = document.getElementById('bc-view');
-    closeModal();   // bấm Quay lại lúc đang mở hộp thoại: hộp thuộc về màn đang rời
     view.innerHTML = '<div class="bc-skeleton" style="height:120px;margin-bottom:12px"></div><div class="bc-skeleton" style="height:260px"></div>';
+    closeModal();   // bấm Quay lại lúc đang mở hộp thoại: hộp thuộc về màn đang rời. Màn đó phải đi trước, kẻo tiêu điểm về một nút sắp mất
     document.getElementById('bc-header-title').textContent = TITLES[route] || 'Báo cáo';
     document.title = `${TITLES[route] || 'Báo cáo'} · BC`;
     highlight(route);
@@ -231,10 +231,12 @@ Object.keys(VIEW_MODULES).forEach((r) => {
 });
 // Người xem mở đường dẫn mảng đang ẩn → về trang đầu. Tab mở TỪ TRƯỚC khi quản trị mở lại mảng thì danh sách
 // trong tab đã cũ: hỏi máy chủ, mảng đã mở thì tải lại trang ĐÚNG 1 lần (cờ sessionStorage chống lặp).
+// Máy chủ chậm, trong lúc chờ họ đã sang màn khác thì thôi: không báo, không chuyển, không tải lại màn họ đang xem.
 Object.keys(ALL_VIEWS).filter((r) => !VIEW_MODULES[r]).forEach((r) => router.add(r, async () => {
-    const flag = 'bc_hidden_reload:' + r;
+    const flag = 'bc_hidden_reload:' + r, daRoi = () => router.currentRoute().path !== r;
     try {
         const meta = await api.common.contextMeta();
+        if (daRoi()) return;
         if (!(meta?.hiddenSections || []).includes(sectionOf(r)) && !sessionStorage.getItem(flag)) {
             sessionStorage.setItem(flag, '1');
             location.reload();
@@ -242,6 +244,7 @@ Object.keys(ALL_VIEWS).filter((r) => !VIEW_MODULES[r]).forEach((r) => router.add
         }
         sessionStorage.removeItem(flag);
     } catch { /* mạng lỗi / sessionStorage bị chặn → coi như vẫn ẩn */ }
+    if (daRoi()) return;
     showToast('Mảng báo cáo này đang được quản trị ẩn.', 'info');
     router.navigate(HOME || '/', true);
 }));

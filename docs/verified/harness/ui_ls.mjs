@@ -570,8 +570,16 @@ async function soHop(page, tag, o, mt, dim, m, list, n) {
         }
         await page.keyboard.press('Escape');
         if (await page.$('#bc-modal-mount.bc-show')) loi.push('ESC không đóng hộp');
+        if (await tenDangChon(page) !== i) loi.push(`đóng hộp, tiêu điểm không về tên vừa bấm: ${await tenDangChon(page)} ≠ ${i}`);
     }
-    check(`${tag} hộp chi tiết của ${Math.min(n, list.length)} dòng đầu: đủ mọi năm, tổng, tăng trưởng, không tràn`, !loi.length, loi[0]);
+    check(`${tag} hộp chi tiết của ${Math.min(n, list.length)} dòng đầu: đủ mọi năm, tổng, tăng trưởng, không tràn; đóng thì về tên vừa bấm`, !loi.length, loi[0]);
+}
+/** Tiêu điểm bàn phím đang ở tên của dòng thứ mấy; -1 = không ở tên nào. */
+const tenDangChon = (page) => page.evaluate(() => [...document.querySelectorAll('#ls-table tbody tr .ls-name')].indexOf(document.activeElement));
+/** Công tắc phải giữ hình của nó dù trang có luật ô checkbox của Frappe (server.py). */
+async function soCongTac(page, tag) {
+    const g = await page.$eval('#ls-recent', (e) => { const k = getComputedStyle(e); return [`${e.offsetWidth}×${e.offsetHeight}`, k.margin, k.borderWidth, k.boxShadow, k.backgroundImage.split('(')[0], k.backgroundSize]; });
+    same(`${tag} công tắc giữ đúng hình, không thành ô checkbox của Frappe`, g, ['42×24', '0px', '1px', 'none', 'linear-gradient', 'auto']);
 }
 
 const chonTab = (page, t) => page.click(`#ls-bar [data-tab-key="${t}"]`);
@@ -803,6 +811,7 @@ them('Bảng khách', async (d, tag, errors) => {
     const go = async (loc, ten) => soBang(page, `${tag} ${ten}:`, o, mt, 'khach', loc, true);
     check(`${tag} công tắc bật sẵn, nhãn ghi rõ từ năm nào`, await page.isChecked('#ls-recent')
         && await txt(page, '.ls-switch') === 'Chỉ khách có phát sinh từ NTC 2024–25', await txt(page, '.ls-switch'));
+    await soCongTac(page, tag);
     const bat = choBang(o, mt, 'khach', {}, true), tat = choBang(o, mt, 'khach', { gan: false }, true);
     await page.uncheck('#ls-recent');
     await go({ gan: false }, 'tắt công tắc');
@@ -858,12 +867,18 @@ them('Bảng khách', async (d, tag, errors) => {
     thay.push(await hop());
     await page.keyboard.press('Escape');
     same(`${tag} bôi đen một số: thả chuột không mở hộp; bấm tên khách, Enter ở tên khách thì mở`, thay, [true, false, true, true]);
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await page.click('#ls-table tbody tr:nth-child(3) td:nth-child(2)');
+    const bam = [await hop(), await page.evaluate(() => !!document.activeElement.closest('.bc-modal-content'))];
+    await page.keyboard.press('Escape');
+    same(`${tag} bấm vào một số trong dòng: tiêu điểm vào hộp, đóng thì về tên khách của dòng đó`, [...bam, await tenDangChon(page)], [true, true, 2]);
     return page;
 });
 
 them('Sản phẩm', async (d, tag, errors) => {
     const o = d.o[''], mt = d.mt['hang|'], page = await mo(admin, 't=hang', { errors, mobile: true });
     await xong(page, 'hang');
+    await soCongTac(page, tag);
     same(`${tag} số đo + nhóm hàng`, await page.evaluate(() => ['ls-m', 'ls-kind'].map((i) => [...document.getElementById(i).options].map((x) => x.textContent))),
         [['Hộp', 'Bán ra', 'Thực bán'], ['Tất cả', 'Hàng Tết', 'Truyền thống', 'Khác']]);
     for (const kind of ['tet', 'traditional', 'other']) {

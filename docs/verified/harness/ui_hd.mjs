@@ -1015,6 +1015,24 @@ if (on('auto')) {
         await P.fill('#hd-q', '');
         await P.evaluate(() => document.activeElement?.blur());
         await P.unroute(`**/api/method/${DAY}`);
+        // Khung chi tiết đang mở mà màn tự làm mới, số lại đổi: nút tên đã bấm không còn, thay bằng nút mới giống hệt. Một người có nhiều nút như thế (bảng
+        // nhân viên, từng dòng sự kiện) nên phải về đúng chỗ đã bấm
+        const veNut = [], TEN = '.bc-hd-pbtn', DONG = '#hd-people-table tbody tr:nth-child(2)', SU_KIEN = '#hd-feed-list > li:nth-child(6)';
+        for (const [cho, o, them] of [[DONG, 'td:nth-child(2)', 0], [SU_KIEN, TEN, 100]]) {
+            if (them) await P.route(`**/api/method/${DAY}`, async (route) => { const j = await (await route.fetch()).json(); j.message.summary.actions += them; await route.fulfill({ json: j }); });
+            const y0 = await P.evaluate((s) => { const e = document.querySelector(s); e.scrollIntoView({ block: 'center' }); e.__cu = 1; return Math.round(window.scrollY); }, `${cho} ${TEN}`);
+            await P.click(`${cho} ${o}`);
+            await until(P, () => document.querySelector('#bc-modal-mount.bc-show .bc-hd-panel'), null, 5000, 'khung chi tiết');
+            const trong = () => P.evaluate(() => !!document.activeElement.closest('.bc-modal-content')), luc = [await trong()];
+            await P.clock.runFor(60_000);
+            await until(P, (v) => document.querySelectorAll('#hd-kpis .bc-stat-value')[2]?.textContent.trim() === v, N(d0.summary.actions + them), 8000, 'số mới');
+            luc.push(await trong());
+            await P.keyboard.press('Escape');
+            veNut.push([...luc, ...await P.evaluate(([s, y]) => { const e = document.querySelector(s); return [e.__cu === undefined, document.activeElement === e, Math.round(window.scrollY) === y]; }, [`${cho} ${TEN}`, y0])]);
+        }
+        await P.unroute(`**/api/method/${DAY}`);
+        check(`${tag} đang mở khung chi tiết thì màn vẽ lại: tiêu điểm vẫn trong khung; đóng khung thì về nút tên mới ở đúng chỗ đã bấm (dòng của bảng, dòng sự kiện), trang đứng yên`,
+            J(veNut) === J([1, 2].map(() => [true, true, true, true, true])), J(veNut));
         // Lỗi khi tự làm mới → giữ số, báo ở dòng cập nhật
         await P.route(`**/api/method/${DAY}`, fail500);
         rec.clear();

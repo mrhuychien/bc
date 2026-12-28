@@ -870,7 +870,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r6` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r7` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -934,7 +934,9 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r6`** (Phải thu tính nợ siêu thị theo số dư sổ cái như mọi khách, ở cả danh sách, trang từng khách và Trợ lý AI;
+Dấu build hiện tại **`bc-p12-r7`** (bảng ở màn Vận chuyển vuốt ngang được trên điện thoại; công tắc bật / tắt hiện đúng hình, không còn là ô vuông của
+stylesheet Frappe; người xem mở mảng đang ẩn rồi đã sang màn khác thì không bị kéo về trang đầu; hộp thoại nhận tiêu điểm bàn phím lúc mở, trả về nút đã
+bấm lúc đóng — không cần migrate; `bc-p12-r6`: Phải thu tính nợ siêu thị theo số dư sổ cái như mọi khách, ở cả danh sách, trang từng khách và Trợ lý AI;
 bảng Siêu thị theo chuỗi đặt số sổ cái cạnh số trên bảng kê — không cần migrate; `bc-p12-r5`: mở màn khác thì màn mới bắt đầu từ đầu trang, Quay lại / Tiến / F5 về đúng chỗ đang xem: `lib/cho-cuon.js`; hết phiên,
 mất mạng, máy chủ bận, máy chủ chưa cập nhật xong đều báo bằng một câu tiếng Việt kèm nút Tải lại trang hoặc Thử lại: `lib/loi.js`; màn Phải thu có
 khối đối chiếu với sổ cái — không cần migrate; iPhone dưới iOS 16.4 nhận bản mới từ lần mở thứ hai; `bc-p12-r4`: Lịch sử bán hàng: khách, mã cũ

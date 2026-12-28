@@ -50,6 +50,20 @@ MAX_BODY = 40 * 1024 * 1024
 XA_TOI_DA = 15  # giây: sau khi trả 413, chờ client gửi nốt thân lâu nhất chừng này
 
 
+# Luật ô checkbox của Frappe v16 (frappe/public/scss/element/checkbox.scss), biến đã thay bằng giá trị trên trang www. Dấu tích ở đây là một ô vuông trắng.
+O_CHECKBOX = """
+input[type=checkbox] { position: relative; width: 14px !important; height: 14px; margin-right: 5px !important; background-repeat: no-repeat;
+	background-position: center; border: 1px solid #999; box-sizing: border-box; border-radius: 4px; -webkit-appearance: none; appearance: none; }
+@media (max-width: 991.98px) { input[type=checkbox] { width: 18px !important; height: 18px; } }
+input[type=checkbox]:checked { background-color: #171717; background-image: linear-gradient(#fff, #fff), linear-gradient(#171717, #171717);
+	background-size: 57%, 100%; box-shadow: none; border: none; }
+input[type=checkbox]:focus { outline: none; box-shadow: 0 0 0 2px #c7c7c7; }
+input[type=checkbox]:disabled { background-color: #f3f3f3; box-shadow: inset 0 1px 7px rgba(0, 0, 0, .1); border: .5px solid #ededed; pointer-events: none; }
+input[type=checkbox]:disabled:checked { background-color: #7c7c7c; background-image: linear-gradient(#fff, #fff); background-size: 57%;
+	box-shadow: inset 0 1px 3px rgba(0, 0, 0, .1); border: none; pointer-events: none; }
+"""
+
+
 def page_html() -> str:
 	src = open(os.path.join(ROOT, "bc", "www", "bc.html"), encoding="utf-8").read()
 	head = re.search(r"{% block head_include %}(.*?){% endblock %}", src, re.S).group(1)
@@ -69,8 +83,9 @@ def page_html() -> str:
 	# Trang thật kế thừa templates/web.html của Frappe: website.bundle.css (dựng từ Bootstrap 4.6.2) đứng trước CSS của bc, nội dung nằm trong
 	# các lớp bọc dưới đây. Các luật của nó đổi được cách trang chạy: [hidden] thắng mọi CSS thiếu !important (phần tử mang thuộc tính hidden
 	# không hiện lên được); body cao đúng màn hình và là khung flex (khung nào là con trực tiếp của body thì tự cuộn thay cho trang); chữ giãn
-	# thêm 2% nên bề rộng chữ đo ở đây mới đúng bằng trang thật
-	goc = "<style>[hidden] { display: none !important; } html, body { height: 100%; } body { margin: 0; display: flex; flex-direction: column; letter-spacing: .02em; }</style>"
+	# thêm 2% nên bề rộng chữ đo ở đây mới đúng bằng trang thật; ô checkbox có hình riêng, mà công tắc của bc cũng là một ô checkbox
+	goc = ("<style>[hidden] { display: none !important; } html, body { height: 100%; } body { margin: 0; display: flex; flex-direction: column; letter-spacing: .02em; }"
+		f"{O_CHECKBOX}</style>")
 	khung = '<div><div class="page-content-wrapper"><main class=""><div class="page_content">{}</div></main></div></div>'
 	return f"<!doctype html><html><head><meta charset='utf-8'>{goc}{jinja(head)}</head><body>{khung.format(jinja(body))}</body></html>"
 

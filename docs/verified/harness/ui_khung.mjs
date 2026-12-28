@@ -1,7 +1,7 @@
 // Kiểm phần khung chung của MỌI màn /bc (danh sách màn lấy từ chính menu): chỗ cuộn khi chuyển màn, câu báo lỗi và nút đi kèm. Màn và API thật trên
 // MariaDB (seed_ui2.py); chỗ nào cần chậm, cần lỗi thì chặn ở trình duyệt.
 // node ui_khung.mjs <viewerBase> <adminBase>
-//   KHUNG_NHOM=man,cham,giu,doc,muc,loi,nut,rieng — chỉ chạy các nhóm đó (dùng khi thử phá).
+//   KHUNG_NHOM=man,cham,giu,doc,muc,loi,nut,rieng,hinh — chỉ chạy các nhóm đó (dùng khi thử phá).
 //   man   mỗi màn × 1366 / 390 px: cuộn xuống, bấm menu sang màn kế → từ đầu trang ngay từ lúc bấm; Quay lại, Tiến → đúng chỗ, đúng khối đang nhìn
 //   cham  máy chủ trả lời chậm: giữ chỗ và báo đang tải; tự cuộn trong lúc chờ; bỏ đi giữa chừng; khối ở trên về sau cùng; màn cũ về muộn; lời gọi treo
 //   giu   Làm mới, F5, đổi tham số, chọn ngày rồi đi và về, lỗi rồi thử lại, tab nền, trang còn trôi theo đà vuốt, trình duyệt chặn bộ nhớ
@@ -11,6 +11,8 @@
 //         mỗi màn: lượt tải trước về sau cùng và hỏng thì không đụng tới số đang hiện
 //   nut   mỗi màn: bấm Thử lại, bấm Tải lại trang → hiện đủ như lúc không lỗi; thư viện biểu đồ, bản đồ, tệp của màn không tải được
 //   rieng chỗ có nút Thử lại của riêng nó (tháng đang chọn, một khối, hộp thoại), màn tự làm mới, câu báo nổi, lỗi do lib/api.js bản cũ ném ra
+//   hinh  320 / 390 / 1366 px: bảng trong lưới chia hai vuốt ngang tới được cột cuối; công tắc dưới luật ô checkbox của Frappe (server.py); tiêu điểm
+//         bàn phím vào hộp thoại lúc mở, về nút đã bấm lúc đóng
 import { createRequire } from 'module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -2251,6 +2253,125 @@ async function nhomTuMoi() {
     await dong(N, 'câu báo nổi');
 }
 
+// ─── Bề ngang khối, công tắc, tiêu điểm của hộp thoại ────────────────────────
+/** Điện thoại thì giống Safari: chạm vào nút mà nút không nhận tiêu điểm. 320px thì giống cả iPhone cũ (dưới iOS 15): focus() không hiểu preventScroll. */
+async function nhomHinh(rong) {
+    const cu = rong === 320, M = await mo({ rong, cao: rong < 768 ? 740 : 768, duong: '#/van-chuyen', truoc: (p) => p.addInitScript(([hep, bo]) => {
+        if (hep) document.addEventListener('mousedown', (e) => e.preventDefault(), true);
+        const goc = HTMLElement.prototype.focus;
+        if (bo) HTMLElement.prototype.focus = function () { goc.call(this); };
+    }, [rong < 768, cu]) }), ten = `${rong}px`, cdp = await M.ctx.newCDPSession(M.page);
+
+    // Lưới chia hai: khối không rộng quá cột của nó, bảng rộng hơn khung thì vuốt ngang tới được cột cuối
+    const BANG = '.bc-grid-split .bc-table-scroll';
+    for (const [r, tenMan] of [['/van-chuyen', 'Vận chuyển'], ['/sx-tet', 'SX Hàng Tết'], ['/phai-tra', 'Phải trả']]) {
+        await sang(M, r);
+        const luoi = await trang(M, () => [...document.querySelectorAll('.bc-grid-split')].map((g) => {
+            const o = g.getBoundingClientRect(), con = [...g.children].map((e) => e.getBoundingClientRect());
+            return [con.length, new Set(con.map((x) => Math.round(x.left))).size, Math.max(0, ...con.map((x) => Math.round(x.right - Math.min(o.right, innerWidth))))];
+        }));
+        const bang = [];
+        for (let i = 0; i < await M.page.locator(BANG).count(); i++) {
+            const o = M.page.locator(BANG).nth(i);
+            await o.evaluate((e) => window.scrollBy(0, e.getBoundingClientRect().top - 150));
+            await nghi(150);
+            const rongHon = await o.evaluate((e) => e.scrollWidth > e.clientWidth + 1), y = await o.evaluate((e) => Math.min(innerHeight - 150, e.getBoundingClientRect().top + e.offsetHeight / 2));
+            if (!M.hep) {
+                await M.page.mouse.move(await o.evaluate((e) => e.getBoundingClientRect().left + 40), y);
+                await M.page.mouse.wheel(900, 0);
+            }
+            for (let lan = 0; M.hep && lan < 3; lan++) {
+                for (let k = 0; k <= 8; k++) await cdp.send('Input.dispatchTouchEvent', { type: k ? 'touchMove' : 'touchStart', touchPoints: [{ x: rong - 40 - k * (rong - 80) / 8, y }] });
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                await nghi(150);
+            }
+            await nghi(150);
+            bang.push([rongHon, await o.evaluate((e) => Math.max(0, Math.round([...e.querySelectorAll('thead th')].pop().getBoundingClientRect().right - Math.min(e.getBoundingClientRect().right, innerWidth))))]);
+        }
+        kiem(`${ten}: ${tenMan}: ${M.hep ? 'các khối xếp một cột' : 'hai khối cạnh nhau'}, nằm gọn trong màn hình; bảng nào rộng hơn khung cũng ${M.hep ? 'vuốt' : 'cuộn'} ngang tới được cột cuối`,
+            luoi.length > 0 && luoi.every(([n, cot, thua]) => n === 2 && cot === (M.hep ? 1 : 2) && !thua) && bang.every(([, thua]) => !thua)
+            && (r !== '/van-chuyen' || (bang.length === 2 && bang.some(([hon]) => hon) === M.hep)), J([luoi, bang]));
+    }
+
+    // Công tắc là một ô checkbox: luật của Frappe cho ô checkbox không được đụng tới nó ở trạng thái nào
+    const CT = '[data-section="thang"]', TAT = '42×24 lề 0px viền 1px nền tắt núm 0', BAT = '42×24 lề 0px viền 1px nền bật núm 18';
+    const congTac = (s = '.bc-switch') => trang(M, (chon) => [...document.querySelectorAll(chon)].map((e) => {
+        const nen = (x) => { const k = getComputedStyle(x); return [k.backgroundColor, k.backgroundImage, k.backgroundSize].join(); };
+        const mau = (v) => { const x = document.createElement('i'); x.style.background = `var(${v})`; e.closest('.bc-app').append(x); const n = nen(x); x.remove(); return n; };
+        const k = getComputedStyle(e), nut = getComputedStyle(e, '::after');
+        return `${e.offsetWidth}×${e.offsetHeight} lề ${k.margin} viền ${k.borderWidth} nền ${{ [mau('--bc-accent-grad')]: 'bật', [mau('--bc-surface-2')]: 'tắt' }[nen(e)] || nen(e)} núm ${new DOMMatrix(nut.transform).e}${
+            k.boxShadow === 'none' ? '' : ` bóng ${k.boxShadow}`}${e.disabled ? ` khoá ${k.opacity}` : ''}${k.outlineStyle === 'none' ? '' : ` vòng ${k.outlineWidth}`}`;
+    }), s);
+    const tronVen = await trang(M, () => { const e = document.createElement('input'); e.type = 'checkbox'; document.body.append(e); const w = e.offsetWidth; e.remove(); return w; });
+    await sang(M, '/an-mang');
+    const het = await congTac(), luu = [];
+    for (const an of [['thang'], []]) {
+        const tha = giuLai(M, 'set_hidden');
+        await M.page.click(`.bc-am-row:has(${CT})`);
+        await M.page.waitForSelector(`${CT}:disabled`);
+        luu.push(...await congTac(CT));
+        await tha((route, t) => (t.endsWith('set_hidden') ? route.fulfill({ json: { message: { hidden: an } } }).then(() => true) : false));   // trả lời thay: các nhóm khác đang dùng chung DB
+        luu.push(...await congTac(CT));
+    }
+    await M.page.focus(CT);
+    await M.page.keyboard.press('Shift+Tab');
+    await M.page.keyboard.press('Tab');
+    luu.push(...await congTac(CT));
+    kiem(`${ten}: trang có luật ô checkbox của Frappe (ô thường ${tronVen}px) mà ${het.length} công tắc ở Ẩn / hiện mảng vẫn là công tắc: bật, tắt, khoá lúc chờ lưu, có vòng sáng khi đi bằng bàn phím`,
+        tronVen === (M.hep ? 18 : 14) && het.length >= 21 && het.every((x) => x === BAT) && J(luu) === J([`${TAT} khoá 0.5`, TAT, `${BAT} khoá 0.5`, BAT, `${BAT} vòng 2px`]), J([tronVen, [...new Set(het)], luu]));
+    const khac = [];
+    for (const r of ['/tro-ly', '/ai']) { await sang(M, r); khac.push(await congTac()); }
+    kiem(`${ten}: công tắc ở Trợ lý AI, Cấu hình AI cũng vậy`, khac.every((ds) => ds.length > 0 && ds.every((x) => x === TAT || x === BAT)), J(khac.map((ds) => [...new Set(ds)])));
+
+    // Hộp thoại
+    const tieu = () => trang(M, () => { const e = document.activeElement; return e.closest('.bc-modal-close') ? 'nút Đóng' : e.closest('.bc-modal-content') ? 'trong hộp' : e.dataset.calDate || e.dataset.issue || e.id || e.tagName; });
+    const bam = async (nut, doiToi) => { await M.page.click(nut); await M.page.waitForSelector(doiToi); return tieu(); };
+    const phim = async (...ds) => { for (const x of ds) await M.page.keyboard.press(x); return tieu(); };
+    await sang(M, '/tet');
+    const yTet = await cuon(M, 0.7);
+    await sang(M, '/sx-tet');
+    const ngay = await trang(M, () => [...document.querySelectorAll('#sx-cal [data-cal-date]')].pop().dataset.calDate), NGAY = `#sx-cal [data-cal-date="${ngay}"]`, XONG = '.bc-modal-body table';
+    await dua(M, 'sx-cal', -60);
+    await M.page.locator(NGAY).scrollIntoViewIfNeeded();
+    const y = await cho(M), chuot = [await bam(NGAY, XONG), await phim('Tab'), await phim('Escape'), await cho(M)];
+    kiem(`${ten}: bấm một ngày: tiêu điểm vào hộp thoại, Tab đi tiếp trong hộp; đóng thì về đúng ngày đó, trang phía sau đứng yên ở ${y}px`, y > 0 && J(chuot) === J(['trong hộp', 'nút Đóng', ngay, y]), J([y, chuot]));
+    await M.page.keyboard.press('Enter');
+    await M.page.waitForSelector(XONG);
+    const banPhim = [await tieu(), await phim('Tab', 'Enter'), await trang(M, () => document.activeElement.matches(':focus-visible'))];
+    M.hong = matMang;
+    const thuHop = [await bam(NGAY, '#bc-modal-mount [data-thu-lai]')];
+    M.hong = null;
+    thuHop.push(await bam('#bc-modal-mount [data-thu-lai]', XONG), await phim('Escape'));
+    kiem(`${ten}: chỉ dùng bàn phím (Enter mở, Tab rồi Enter ở nút Đóng), hay bấm Thử lại trong hộp thoại, thì đóng xong cũng về đúng ngày đó`,
+        J([banPhim, thuHop]) === J([['trong hộp', ngay, true], ['trong hộp', 'trong hộp', ngay]]), J([banPhim, thuHop]));
+    // Đang mở hộp mà Quay lại: màn trước về đúng chỗ ngay từ khung hình đầu, tiêu điểm không kéo trang tới nút vừa bấm
+    await bam(NGAY, XONG);
+    await trang(M, () => { window.__dau = null; history.back(); });
+    const lui = [await dau(M), !!await M.page.$('.bc-modal-content')];
+    await xong(M);
+    lui.push(await cho(M));
+    kiem(`${ten}: đang mở hộp thoại mà Quay lại${cu ? ' trên iPhone cũ' : ''}: màn trước ở đúng ${yTet}px ngay từ khung hình đầu`, yTet > 200 && J(lui) === J([yTet, false, yTet]), J([yTet, lui]));
+    if (M.hep) {
+        const them = [await bam('#bc-nav-more', '.bc-menu-tile')];
+        await M.page.mouse.click(rong / 2, 12);   // chạm vào nền phía trên hộp
+        them.push(await tieu(), !!await M.page.$('.bc-modal-content'), await cho(M));
+        kiem(`${ten}: bảng "Thêm" cũng vậy: chạm ra ngoài thì đóng, tiêu điểm về nút Thêm, trang đứng yên`, J(them) === J(['trong hộp', 'bc-nav-more', false, yTet]), J(them));
+    }
+    // Chia sẻ lãnh đạo: nút bị khoá lúc chờ máy chủ, rồi danh sách tải lại ngay sau lưng hộp thoại. Người xem có chạm vào chỗ trống trong lúc chờ
+    await sang(M, '/chia-se');
+    const AI = 'ld3@thu.local', CAP = `[data-issue="${AI}"]`;
+    M.page.on('dialog', (d) => d.accept('Máy thử'));
+    await trang(M, (s) => { document.querySelector(s).__cu = 1; }, CAP);
+    const thaCap = giuLai(M, 'issue_link');
+    await M.page.click(CAP);
+    await M.page.waitForSelector(`${CAP}:disabled`);
+    await M.page.click('#bc-view .bc-view-banner-title');
+    await thaCap((route, t) => (t.endsWith('issue_link') ? route.fulfill({ json: { message: { url: 'https://bc.example.com/x?k=thu', user: AI } } }).then(() => true) : false));
+    const cap = [await tieu(), await phim('Escape'), await trang(M, () => !document.activeElement.__cu && document.activeElement.isConnected)];
+    kiem(`${ten}: Chia sẻ lãnh đạo: cấp link xong thì tiêu điểm vào hộp; danh sách đã tải lại, đóng hộp thì về nút mới của đúng người đó`, J(cap) === J(['trong hộp', AI, true]), J(cap));
+    await dong(M, `${ten}, bảng, công tắc, hộp thoại`);
+}
+
 // ─── Chạy ────────────────────────────────────────────────────────────────────
 const KHUC = 3, NHOM = [
     ...[1366, 390].flatMap((r) => Array.from({ length: KHUC }, (_, i) => ['man', () => nhomMan(r, i, KHUC)])),
@@ -2259,6 +2380,7 @@ const KHUC = 3, NHOM = [
     ...[1366, 390].flatMap((r) => [['doc', () => nhomDungYen(r)], ['doc', () => nhomDoiThang(r)], ['doc', () => nhomBam(r)]]), ['giu', nhomVuot], ['giu', nhomNgang], ...Array.from({ length: 4 }, (_, i) => ['nut', () => nhomNut(i, 4)]), ['nut', nhomTep],
     ...[1366, 390].flatMap((r) => Array.from({ length: 2 }, (_, i) => ['loi', () => nhomLoi(r, i, 2)])), ['loi', () => nhomLoi(390, 0, 1, 'xem')], ...[0, 1].map((i) => ['loi', () => nhomVeMuon(i, 2)]),
     ['rieng', () => nhomRieng(1366)], ['rieng', () => nhomRieng(390)], ['rieng', nhomNhap], ['rieng', nhomTuMoi], ['rieng', nhomMayCu],
+    ...[320, 390, 1366].map((r) => ['hinh', () => nhomHinh(r)]),
 ].filter(([t]) => !CHON.size || CHON.has(t));
 const kq = [];
 let i = 0;

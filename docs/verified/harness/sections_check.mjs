@@ -138,6 +138,38 @@ try {
     check('API mảng ẩn trả 403 (đang được quản trị ẩn), mảng còn mở trả 200', r1.status === 403 && r1.server.includes('quản trị ẩn')
         && r2.status === 200, `${r1.status} ${r1.server} ${r2.status}`);
 
+    // Máy chủ chậm trả lời: mở đường dẫn của mảng ẩn rồi đã bấm sang màn khác thì ở yên màn đó.
+    await Promise.all([320, 390, 1366].map(async (w) => {
+        const hep = w < 768, loi = [], cho = [];
+        const P = await (await browser.newContext({ viewport: { width: w, height: 740 }, isMobile: hep, hasTouch: hep })).newPage();
+        watch(P, loi);
+        await P.goto(`${viewer}/bc#/tong-quan`);
+        await P.waitForSelector('.bc-stat', { timeout: 20000 });
+        await P.route('**/api/method/bc.api.common.get_context_meta', (route) => new Promise((ok) => { cho.push(async (tra) => { await tra(route); ok(); }); }));
+        const moLink = async (n) => { await P.evaluate(() => { window.__cu = 1; location.hash = '#/cong-no'; }); for (let i = 0; i < 100 && cho.length < n; i++) await P.waitForTimeout(20); };
+        const boDi = async () => { await P.click(`${hep ? '#bc-bottom-nav' : '#bc-sidebar'} a[data-route="/tet"]`); await P.waitForFunction(() => location.hash === '#/tet'); };
+        /** → [màn đang ở, số câu báo, trang chưa tải lại] */
+        const xem = async (tra) => {
+            for (const x of cho.splice(0)) await x(tra);
+            await P.waitForTimeout(500);
+            const doc = () => P.evaluate(() => { const b = document.querySelectorAll('.bc-toast'), n = b.length; b.forEach((e) => e.remove()); return [location.hash.split('?')[0], n, window.__cu === 1]; });
+            return doc().catch(() => P.waitForLoadState().then(doc));   // trang đang tải lại thì hỏi lại khi tải xong
+        };
+        const an = (ds) => (route) => route.fulfill({ json: { message: { hiddenSections: ds } } }), hong = (route) => route.fulfill({ status: 500, json: {} });
+        const roi = [];
+        for (const tra of [an(['cong-no', 'nhan-su']), an([]), hong]) { await moLink(1); await boDi(); roi.push(await xem(tra)); }
+        check(`${w}px, máy chủ chậm: mở mảng ẩn rồi bấm sang màn khác → ở yên màn đó, không báo gì, không tải lại trang (mảng vẫn ẩn, vừa được mở lại, máy chủ lỗi)`,
+            JSON.stringify(roi) === JSON.stringify([1, 2, 3].map(() => ['#/tet', 0, true])), JSON.stringify(roi));
+        const o = [];
+        for (const tra of [an(['cong-no']), hong]) { await moLink(1); o.push(await xem(tra)); }
+        await moLink(1); await boDi(); await moLink(2);
+        o.push(await xem(an(['cong-no'])));
+        check(`${w}px, máy chủ chậm: vẫn ở đường dẫn đó (hay đi rồi quay lại) → báo đúng một lần rồi về trang đầu`,
+            JSON.stringify(o) === JSON.stringify([1, 2, 3].map(() => ['#/tong-quan', 1, true])), JSON.stringify(o));
+        eV.push(...loi.filter((x) => !/\b500\b/.test(x)));
+        await P.context().close();
+    }));
+
     // Tab mở từ trước: quản trị mở lại Phải thu → người xem bấm link #/cong-no thì tab tự tải lại 1 lần và vào được.
     await setHidden(A, ['cong-no'], false);
     await Promise.all([V.waitForNavigation({ timeout: 15000 }), V.evaluate(() => { location.hash = '#/cong-no'; })]);
