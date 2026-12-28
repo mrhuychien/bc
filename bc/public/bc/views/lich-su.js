@@ -550,7 +550,7 @@ function matrixTable(ov, mt, dim, k, ui, rows) {
     const hiddenText = `Đang ẩn ${fmtNum(hidden)} ${d.one} không phát sinh từ NTC ${years[c.from].label} đến nay `
         + `— dòng Tổng không gồm các ${d.one} này.`;
     return `${hidden ? `<div class="ls-hidden" id="ls-hidden">${flow(hiddenText)}</div>` : ''}
-        ${dataTable({ columns, rows: list, pageSize: 15, sortKey: `y${years[c.main].fy}`, totalRow,
+        ${dataTable({ columns, rows: list, nho: [dim, k, ui], pageSize: 15, sortKey: `y${years[c.main].fy}`, totalRow,
             emptyMessage: hidden ? `Không có ${d.one} nào khớp — tắt công tắc để xem cả các năm trước` : `Không có ${d.one} nào khớp`,
             onRowClick: (r) => openRow(ov, mt, dim, ui.m, r) })}
         ${list.length ? `<div class="bc-note" id="ls-table-note">${flow(notes)}</div>` : ''}`;

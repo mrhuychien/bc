@@ -12,6 +12,7 @@ import { tabs, bindTabs } from '../components/tabs.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { hideBtn, bindHide } from '../components/hide-item.js';
+import { daChon, doiChon, layChon } from '../lib/nho-chon.js';
 
 const PAGE = 10;
 const state = { group: 'all', rows: [], page: 0, meta: null };
@@ -23,10 +24,10 @@ function badge(v) {
 }
 
 function paint() {
-    const { rows, page, meta } = state;
+    const { rows, meta } = state;
     if (!rows.length) { fill('sp-list', emptyState({ title: 'Không có sản phẩm phát sinh' })); return; }
     const max = Math.max(...rows.map((r) => Math.max(r.qty, r.qty_sp)), 1);
-    const pages = Math.ceil(rows.length / PAGE);
+    const pages = Math.ceil(rows.length / PAGE), page = state.page = Math.min(state.page, pages - 1);   // Quay lại mà nay ít mã hơn; vừa ẩn mã cuối của trang
     const slice = rows.slice(page * PAGE, page * PAGE + PAGE);
     const hop = (v, ky) => `${cu.laUoc(meta, ky) && v ? '≈ ' : ''}${fmtNum(v)}`;
     // Hai kỳ không so thẳng được (số ước tính, thiếu tháng) → tăng trưởng của cặp đủ tháng, ghi rõ tính đến đâu.
@@ -52,10 +53,10 @@ function paint() {
             <button type="button" class="bc-pager-btn" data-sp-page="1" ${page >= pages - 1 ? 'disabled' : ''}>Sau ›</button></div>` : ''}`);
 }
 
-async function load(group) {
+async function load(group, page = 0) {
     const my = ++luot;
-    state.group = group;
-    state.page = 0;
+    doiChon(state, 'group', group);
+    doiChon(state, 'page', page);
     fill('sp-list', skeleton(52, 6, 8));
     fill('sp-sub', '');
     try {
@@ -78,6 +79,7 @@ async function load(group) {
 
 export async function render({ container }) {
     const g = window.BC_CONTEXT?.groups || {};
+    layChon(state, 'group');
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Sản phẩm bán chạy</div>
@@ -92,8 +94,8 @@ export async function render({ container }) {
     container.querySelector('#sp-list').addEventListener('click', (e) => {
         const b = e.target.closest('[data-sp-page]');
         if (!b) return;
-        state.page += Number(b.dataset.spPage);
+        doiChon(state, 'page', state.page + Number(b.dataset.spPage));
         paint();
     });
-    await load(state.group);
+    await load(state.group, daChon('page'));
 }

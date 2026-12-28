@@ -56,7 +56,7 @@ function nppGrowthTable(res) {
     const ty = sum(rows, 'this_year'), ly = sum(rows, 'last_year');
     const [a, b] = s.c ? [sum(rows, 'ty_closed'), sum(rows, 'ly_closed')] : [ty, ly];   // hai vế của tăng trưởng dòng tổng
     return dataTable({
-        rows, sortKey: 'this_year', emptyMessage: 'Chưa có NPP mua Hàng Tết',
+        rows, nho: ['tang'], sortKey: 'this_year', emptyMessage: 'Chưa có NPP mua Hàng Tết',
         columns: [
             { key: 'customer', label: 'NPP', align: 'left', render: (r) => tenKhach(r) },
             { key: 'this_year', label: `${s.nay.nhan}Năm nay`, render: s.nay.o('this_year') },
@@ -76,7 +76,7 @@ function detailTable(res, who, targetPct) {
     const cua = (v) => (s.c && v !== null ? ` <div>${growthBadge(v)} <span class="bc-muted cu-nho">${escapeHtml(s.c.label)}</span></div>`
         : ` ${growthBadge(v)}`);
     return dataTable({
-        rows, sortKey: 'this_year', emptyMessage: `Chưa có ${who} mua Hàng Tết`,
+        rows, nho: [who], sortKey: 'this_year', emptyMessage: `Chưa có ${who} mua Hàng Tết`,
         columns: [
             { key: 'customer', label: who, align: 'left', render: (r) => tenKhach(r, cua(r[s.k])), sortValue: (r) => r.customer },
             { key: 'last_year', label: 'Năm trước', render: num('last_year') },
@@ -102,7 +102,7 @@ function itemsTable(res) {
     const nppOut = sum(rows, 'npp_out'), nppBack = sum(rows, 'npp_back');
     const plan = sum(rows, 'plan'), net = sum(rows, 'net_boxes');
     return dataTable({
-        rows, sortKey: 'value', emptyMessage: 'Chưa có mã Hàng Tết phát sinh',
+        rows, nho: ['ma'], sortKey: 'value', emptyMessage: 'Chưa có mã Hàng Tết phát sinh',
         columns: [
             { key: 'short_name', label: 'Mã hàng', align: 'left',
                 render: (r) => `<div class="bc-flex bc-items-center bc-gap-2">${hideBtn(r.item_code, r.item_name)}<div><b>${escapeHtml(r.short_name)}</b><div class="bc-muted" style="font-size:.68rem">${escapeHtml(r.item_code)}</div></div></div>` },

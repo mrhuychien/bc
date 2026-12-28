@@ -127,7 +127,7 @@ export async function render({ container, isCurrent }) {
     fill('tt-src', `Tổng ${uoc ? cu.tienUoc(meta.total) : fmtMoney(meta.total)} · nguồn tỉnh: ${escapeHtml(meta.source)}`);
     const cau = so ? cauTangTruong(meta) : '';
     fill('tt-table', `${cau ? `<div class="bc-note bc-note-tren">${cau}</div>` : ''}${dataTable({
-        rows: res.rows, sortKey: 'sales', emptyMessage: 'Chưa có doanh số', cls: so?.cls,
+        rows: res.rows, nho: ['tinh'], sortKey: 'sales', emptyMessage: 'Chưa có doanh số', cls: so?.cls,
         columns: [   // có cột năm trước thì trên điện thoại tỷ trọng đứng cạnh tên tỉnh
             { key: 'province', label: 'Tỉnh / thành', align: 'left', ...(so && {
                 render: (r) => `${escapeHtml(r.province)}${meta.total ? `<span class="bc-hep-hien bc-muted cu-nho" hidden> ${tyLe(r.pct)} tổng</span>` : ''}` }) },

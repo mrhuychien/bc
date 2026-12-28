@@ -2,8 +2,10 @@
 // trang 10 dòng, nút cuộn ngang ◀ ▶. Trả CHUỖI HTML (nhúng vào template bất kỳ);
 // trạng thái giữ trong registry, sự kiện qua delegation cấp document (bind 1 lần).
 // Lọc/tìm làm TRƯỚC khi đưa rows vào; đổi lọc → gọi dataTable() mới (về trang 1).
+// Bảng có tên (nho) thì Quay lại, Làm mới, tải lại trang vẫn ở trang đang xem, sắp theo cột đang sắp.
 
 import { escapeHtml, fmtNum } from '../lib/format.js';
+import { daChon, nhoChon } from '../lib/nho-chon.js';
 import { emptyState } from './empty-state.js';
 
 const REG = new Map();
@@ -23,9 +25,12 @@ let seq = 0;
  * @param {number}   [opts.page=0]    trang mở đầu (tính từ 0, sau khi sắp xếp) — quá số trang thì về trang cuối
  * @param {string}   [opts.cls]       lớp CSS thêm cho khung bảng
  * @param {function} [opts.onChange]  ({page, sortKey, sortDir}) => void: người xem vừa đổi cột sắp xếp hay sang trang
+ * @param {Array}    [opts.nho]       [tên bảng, không trùng trong màn; ...bảng đang hiện gì: tháng, kênh, chữ lọc]: nhớ trang và cách sắp xếp theo mục
+ *        lịch sử (lib/nho-chon.js). Dựng lại mà vẫn hiện đúng thứ đó thì như người xem để lại, hơn cả page, sortKey ở trên; hiện thứ khác thì bắt đầu mới
  */
 export function dataTable(opts) {
     const { rows = [], emptyMessage = 'Không có dữ liệu' } = opts;
+    const nho = opts.nho && daXem(opts.nho);
     if (!rows.length) return emptyState({ icon: '📭', title: emptyMessage });
     const id = 'dt' + (++seq);
     if (REG.size > 100) REG.delete(oldestGone() ?? REG.keys().next().value);
@@ -33,11 +38,15 @@ export function dataTable(opts) {
         columns: opts.columns, goc: opts.onChange ? rows.slice() : null, rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
         sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
         totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null,
-        scrollButtons: opts.scrollButtons !== false, onChange: opts.onChange || null,
+        scrollButtons: opts.scrollButtons !== false, onChange: opts.onChange || null, nho,
     });
     const st = REG.get(id);
     applySort(st);
-    st.page = Math.min(Math.max(0, Math.floor(Number(opts.page) || 0)), Math.ceil(st.rows.length / st.pageSize) - 1);
+    // Sắp lại lần lượt các cột người xem đã bấm: dòng bằng nhau cũng đứng đúng thứ tự họ đang thấy (applySort).
+    for (const [key, dir] of nho?.xep || []) {
+        if (st.columns.some((c) => c.key === key)) { Object.assign(st, { sortKey: key, sortDir: dir }); applySort(st); }
+    }
+    st.page = Math.min(Math.max(0, Math.floor(Number(nho?.trang ?? opts.page) || 0)), Math.ceil(st.rows.length / st.pageSize) - 1);
     return `<div class="bc-table-wrap${opts.cls ? ` ${opts.cls}` : ''}" data-dt="${id}">${inner(id)}</div>`;
 }
 
@@ -115,7 +124,19 @@ function redraw(id, keepScroll = true) {
     if (keepScroll) { const sc = el.querySelector('.bc-table-scroll'); if (sc) sc.scrollLeft = left; }
 }
 
-const baoDoi = (st) => st.onChange?.({ page: st.page, sortKey: st.sortKey, sortDir: st.sortDir });
+/** Bảng này lần trước để ở trang nào, sắp ra sao: {khoa, theo: đang hiện gì, trang: chưa đổi gì thì null, xep: các cột đã bấm [cột, chiều], bấm sau cùng nằm
+ *  cuối}. Nay hiện thứ khác thì quên lần trước. */
+function daXem([ten, ...gi]) {
+    const khoa = `bang:${ten}`, theo = JSON.stringify(gi), cu = daChon(khoa);
+    if (cu?.[0] === theo) return { khoa, theo, trang: cu[1], xep: cu[2] };
+    nhoChon(khoa, undefined);
+    return { khoa, theo, trang: null, xep: [] };
+}
+
+function baoDoi(st) {
+    if (st.nho) nhoChon(st.nho.khoa, [st.nho.theo, st.page, st.nho.xep]);
+    st.onChange?.({ page: st.page, sortKey: st.sortKey, sortDir: st.sortDir });
+}
 
 /** Vừa kéo chuột bôi đen chữ trong dòng này (để chép một con số): không phải bấm mở dòng. Bấm hay Enter ở nút trong dòng thì vẫn là mở. */
 function dangBoiDen(tr) {
@@ -132,6 +153,7 @@ document.addEventListener('click', (e) => {
         st.sortDir = st.sortKey === key ? (st.sortDir === 'desc' ? 'asc' : 'desc') : st.columns.find((c) => c.key === key).chieuDau || 'desc';
         st.sortKey = key;
         st.page = 0;
+        if (st.nho) st.nho.xep = [...st.nho.xep.filter(([k]) => k !== key), [key, st.sortDir]];
         applySort(st);
         redraw(sortTh.dataset.dtSort);
         baoDoi(st);

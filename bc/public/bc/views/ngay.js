@@ -20,6 +20,7 @@ import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
+import { daChon, doiChon } from '../lib/nho-chon.js';
 
 const charts = chartRegistry();
 const CHANNELS = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch'], ['showroom', 'Showroom'], ['khac', 'Khác']];
@@ -329,7 +330,7 @@ function daysTable(d) {
     }
     // Mở bằng link có ngày (hoặc sau ↻): bảng mở đúng trang chứa ngày đang chọn.
     const at = rows.findIndex((r) => r.date === state.day);
-    return dataTable({ rows, columns, sortKey: 'date', sortDir: 'desc', page: at > 0 ? Math.floor(at / PAGE) : 0,
+    return dataTable({ rows, columns, nho: ['ngay', d.meta.year, d.meta.month, d.meta.channel], sortKey: 'date', sortDir: 'desc', page: at > 0 ? Math.floor(at / PAGE) : 0,
         emptyMessage: 'Chưa có ngày nào trong kỳ' });
 }
 
@@ -402,7 +403,7 @@ function renderCust() {
         { key: 'orders', label: 'HĐ', render: (a) => `${fmtNum(a.orders)}${a.return_orders ? ` <span class="bc-muted">· ${fmtNum(a.return_orders)} trả</span>` : ''}` },
     ];
     if (!state.day) columns.push({ key: 'n_days', label: 'Số ngày mua', render: (a) => fmtNum(a.n_days) });
-    fill('ng-cust-table', dataTable({ rows, columns, sortKey: 'net', sortDir: 'desc',
+    fill('ng-cust-table', dataTable({ rows, columns, nho: ['khach', state.ym, state.k, state.day, q], sortKey: 'net', sortDir: 'desc',
         emptyMessage: q ? 'Không có khách khớp tìm kiếm' : (state.day ? 'Ngày này không có hoá đơn' : 'Chưa có khách mua trong tháng') }));
 }
 
@@ -421,7 +422,7 @@ function paintOrders() {
     const kenh = state.k ? chLabel(state.k) : '';
     fill('ng-orders-sub', kenh ? `Chỉ hoá đơn kênh <b>${escapeHtml(kenh)}</b> · ${fmtNum(rows.length)}/${fmtNum(all.length)} hoá đơn của ngày` : '');
     fill('ng-orders-body', dataTable({
-        rows, sortKey: 'posting_time', sortDir: 'desc',
+        rows, nho: ['don', state.day, state.k], sortKey: 'posting_time', sortDir: 'desc',
         emptyMessage: kenh && all.length ? `Ngày này không có hoá đơn của kênh ${kenh}` : 'Không có hoá đơn trong ngày',
         columns: [
             { key: 'name', label: 'Hoá đơn', align: 'left',
@@ -642,7 +643,7 @@ export async function render({ container, query, isCurrent = () => true }) {
     state.ym = validYm(q.m) || (day ? validYm(day.slice(0, 7)) : null);
     state.k = CHANNELS.some(([k]) => k && k === q.k) ? q.k : '';
     state.day = day && state.ym && day.startsWith(state.ym) ? day : null;
-    state.q = '';
+    state.q = daChon('q') || '';
     state.d = null;
     state.orders = null;
     container.innerHTML = `
@@ -670,7 +671,7 @@ export async function render({ container, query, isCurrent = () => true }) {
     });
     body.addEventListener('input', (e) => {
         if (e.target.id !== 'ng-q') return;
-        state.q = e.target.value;
+        doiChon(state, 'q', e.target.value);
         renderCust();
     });
     await load(isCurrent, true);

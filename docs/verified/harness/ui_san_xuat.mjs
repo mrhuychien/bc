@@ -505,7 +505,7 @@ async function scenario(page, mobile, role) {
     check(`${tag} banner "Báo cáo sản xuất", tiêu đề trang`, banner.includes('Báo cáo sản xuất')
         && (await page.title()).startsWith('Báo cáo sản xuất'), banner);
     const build = await page.evaluate(() => window.BC?.build);
-    check(`${tag} dấu build shell = www/bc.py (${SHELL_BUILD})`, !!SHELL_BUILD && build === SHELL_BUILD && SHELL_BUILD === 'bc-p12-r9', `${build} / ${SHELL_BUILD}`);
+    check(`${tag} dấu build shell = www/bc.py (${SHELL_BUILD})`, !!SHELL_BUILD && build === SHELL_BUILD && SHELL_BUILD === 'bc-p12-r10', `${build} / ${SHELL_BUILD}`);
     const menu = await page.$('a[data-route="/san-xuat"]');
     check(`${tag} menu có "Báo cáo sản xuất" trong nhóm Sản xuất, trước SX Hàng Tết`, !!menu && await page.evaluate(() => {
         const a = [...document.querySelectorAll('#bc-sidebar .bc-side-link')].map((x) => x.dataset.route);
@@ -610,6 +610,43 @@ async function scenario(page, mobile, role) {
     check(`${tag}[2026-06] khối ghi tháng của nó: "Tháng 06/2026"`, (await txt(page, '#sh-cmp-month')).startsWith('Tháng 06/2026'));
     await page.selectOption('#sh-thang', d.meta.thang);
     await waitMonth(page, d.meta.thang);
+
+    // ── Mở một ngày, lọc nhóm mã, sắp và sang trang ở bảng theo mã, sang màn khác rồi Quay lại ──
+    const NGAY = '2026-10-26', J = JSON.stringify;
+    const moNgay = async () => { await page.click(`#sh-day-table tr.sh-day[data-date="${NGAY}"]`); await page.waitForSelector(`#sh-day-table .sh-detail[data-detail="${NGAY}"] .sh-dt-row`, { timeout: 15000 }); };
+    const dangXem = () => page.evaluate(() => { const mo = document.querySelector('#sh-day-table tr[aria-expanded="true"]');
+        return { ngay: mo?.dataset.date, chiTiet: document.querySelector('#sh-day-table .sh-detail')?.textContent.replace(/\s+/g, ' '), o: Math.round(mo?.getBoundingClientRect().top),
+            nhom: document.querySelector('#sh-cmp-chips .bc-active')?.dataset.cmpChip, bang: ['sh-item-table', 'sh-cmp-item-table'].map((i) => document.getElementById(i)?.textContent.replace(/\s+/g, ' ')) }; });
+    const sang = async (r) => { await page.evaluate((x) => { location.hash = x; }, `#${r}`); await page.waitForFunction((x) => location.hash === `#${x}` && !document.querySelector('.bc-main .bc-skeleton')
+        && document.getElementById('bc-header-status')?.textContent.startsWith('Hoàn thành'), r, { timeout: 20000 }); };
+    const ve = async (viec) => { await viec(); await page.waitForTimeout(150); await waitMonth(page, d.meta.thang); await page.waitForSelector(`#sh-day-table .sh-detail[data-detail="${NGAY}"] .sh-dt-row`, { timeout: 15000 }).catch(() => {});
+        await page.waitForFunction(() => !document.querySelector('.bc-giu-cho') && document.getElementById('bc-header-status').textContent.startsWith('Hoàn thành'), null, { timeout: 15000 }); await page.waitForTimeout(400); return dangXem(); };
+    await moNgay();
+    await page.click('#sh-cmp-chips [data-cmp-chip="chua"]');
+    await page.click('#sh-item-table [data-dt-sort][data-key="short_name"]');
+    await page.click('#sh-item-table [data-dt-page][data-dir="1"]');
+    await page.evaluate((x) => window.scrollBy(0, document.querySelector(`#sh-day-table tr.sh-day[data-date="${x}"]`).getBoundingClientRect().top - 200), NGAY);
+    await page.waitForTimeout(100);
+    const roi = await dangXem();
+    await sang('/thang');
+    const lui = await ve(() => page.goBack()), moi = await ve(async () => { await page.click('#bc-btn-refresh'); await page.waitForSelector('#bc-btn-refresh:not(.bc-spin)', { timeout: 20000 }); }), tai = await ve(() => page.reload());
+    check(`${tag} đang mở ngày ${fd(NGAY)}, lọc nhóm Chưa nhập kho, bảng theo mã sắp theo tên và ở trang 2 → sang màn khác rồi Quay lại, Làm mới, tải lại trang: y như lúc rời, dòng ngày đứng đúng chỗ cũ`,
+        roi.ngay === NGAY && roi.chiTiet?.length > 40 && roi.nhom === 'chua' && roi.bang[0].includes('Trang 2/') && J([lui, moi, tai]) === J([roi, roi, roi]),
+        J(Object.keys(roi).filter((k) => J([lui[k], moi[k], tai[k]]) !== J([roi[k], roi[k], roi[k]])).map((k) => [k, roi[k], lui[k], moi[k], tai[k]])));
+    await page.selectOption('#sh-thang', d.meta.prev);
+    await waitMonth(page, d.meta.prev);
+    await page.selectOption('#sh-thang', d.meta.thang);
+    await waitMonth(page, d.meta.thang);
+    await page.waitForSelector('#sh-cmp-chips');
+    const doi = await dangXem();
+    await moNgay();
+    await sang('/thang');
+    await sang('/san-xuat');
+    await waitMonth(page, d.meta.thang);
+    await page.waitForSelector('#sh-cmp-chips');
+    const tuMenu = await dangXem();
+    check(`${tag} đổi sang tháng khác rồi chọn lại, hay mở màn từ menu: không ngày nào mở sẵn, nhóm mã về Tất cả, bảng theo mã về trang 1`,
+        [doi, tuMenu].every((x) => !x.ngay && !x.chiTiet && x.nhom === 'all' && x.bang[0].includes('Trang 1/')), J([doi, tuMenu]).slice(0, 700));
 
     const all = await page.textContent('.bc-main');
     check(`${tag} không lộ tên / mã nhân viên, đơn giá, tiền`, !SECRET.some((x) => all.includes(x)), SECRET.filter((x) => all.includes(x)).join(','));

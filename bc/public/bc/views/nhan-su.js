@@ -70,7 +70,7 @@ function kpisHtml(d) {
 }
 
 function deptHtml(q) {
-    return dataTable({ rows: q.by_dept, sortKey: 'dang_lam', emptyMessage: 'Chưa có nhân viên',
+    return dataTable({ rows: q.by_dept, nho: ['bo-phan'], sortKey: 'dang_lam', emptyMessage: 'Chưa có nhân viên',
         totalRow: { bo_phan: '<b>Tổng</b>', dang_lam: `<b>${fmtNum(q.dang_lam)}</b>`, tam_nghi: `<b>${fmtNum(q.tam_nghi)}</b>` },
         columns: [
             { key: 'bo_phan', label: 'Bộ phận', align: 'left' },
@@ -123,7 +123,7 @@ function luongHtml(L) {
 function luongBpHtml(L) {
     if (!L.available) return '';
     if (!L.bo_phan.length) return `<div class="bc-muted bc-text-sm">Chưa có phiếu lương đã duyệt ${escapeHtml(thang(L.ky_bo_phan))}.</div>`;
-    return `${dataTable({ rows: L.bo_phan, sortKey: 'so_nguoi', columns: [
+    return `${dataTable({ rows: L.bo_phan, nho: ['luong'], sortKey: 'so_nguoi', columns: [
         { key: 'nhom', label: 'Nhóm', align: 'left' },
         { key: 'loai', label: 'Loại' },
         { key: 'so_nguoi', label: 'Số người', render: (r) => fmtNum(r.so_nguoi) },
@@ -138,7 +138,7 @@ function luongBpHtml(L) {
 function bhxhHtml(h, k) {
     if (!h.available) return off('dữ liệu BHXH');
     if (h.uoc_tinh) return `<div class="bc-note">Chưa cài phân hệ Nhân sự: "đang đóng" ước tính theo nhân viên có mức trừ bảo hiểm.</div>`;
-    return `${dataTable({ rows: h.ly_do, sortKey: 'n', emptyMessage: 'Mọi người đang làm đều đóng BHXH',
+    return `${dataTable({ rows: h.ly_do, nho: ['bhxh'], sortKey: 'n', emptyMessage: 'Mọi người đang làm đều đóng BHXH',
         columns: [{ key: 'ly_do', label: 'Lý do không đóng', align: 'left' }, { key: 'n', label: 'Số người', render: (r) => fmtNum(r.n) }] })}
         ${h.lech ? `<div class="bc-alert">${fmtNum(h.lech)} người có mức trừ bảo hiểm nhưng chưa đánh dấu đóng BHXH.</div>` : ''}
         <div class="bc-note">Lý do dưới ${fmtNum(k)} người được gộp (lý do từng người là thông tin riêng).</div>`;
@@ -157,7 +157,7 @@ function giayHtml(g) {
 
 function viecHtml(c) {
     if (!c.available) return off('phân hệ Nhân sự (app ns)');
-    return `${dataTable({ rows: c.rows, pageSize: 12, emptyMessage: 'Không có việc tồn',
+    return `${dataTable({ rows: c.rows, nho: ['viec'], pageSize: 12, emptyMessage: 'Không có việc tồn',
         columns: [
             { key: 'ten', label: 'Việc', align: 'left', sortable: false },
             { key: 'muc', label: 'Mức', sortable: false, render: (r) => `<span class="bc-badge ${(MUC[r.muc] || MUC.vang)[0]}">${(MUC[r.muc] || MUC.vang)[1]}</span>` },

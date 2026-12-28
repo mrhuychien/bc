@@ -183,7 +183,7 @@ function lotsHtml(h) {
     if (!h.available) return off('danh sách lô');
     const rows = h.lo_can_date || [];
     const more = h.lo_can_date_tong > rows.length ? `<div class="bc-note">Hiện ${fmtNum(rows.length)}/${fmtNum(h.lo_can_date_tong)} lô gần hạn nhất.</div>` : '';
-    return `${dataTable({ rows, sortKey: 'con_ngay', sortDir: 'asc', emptyMessage: `Không có lô hết hạn hay còn ≤ ${h.can_date.ngay} ngày`,
+    return `${dataTable({ rows, nho: ['lo'], sortKey: 'con_ngay', sortDir: 'asc', emptyMessage: `Không có lô hết hạn hay còn ≤ ${h.can_date.ngay} ngày`,
         columns: [
             { key: 'short_name', label: 'Sản phẩm', align: 'left', render: itemCell },
             { key: 'con_ngay', label: 'Còn', render: (r) => conNgay(r.con_ngay) },
@@ -215,7 +215,7 @@ function chuaRoHtml(h) {
     const warn = cr.uoc_tinh_qua_han ? `<div class="bc-alert">${fmtNum(cr.uoc_tinh_qua_han)} lô chưa ghi hạn dùng mà hạn ước tính đã qua — cần kiểm tra bao bì và ghi hạn.</div>` : '';
     const more = h.chua_ro_ds_tong > (h.chua_ro_ds || []).length ? `<div class="bc-note">Hiện ${fmtNum(h.chua_ro_ds.length)}/${fmtNum(h.chua_ro_ds_tong)} dòng giá trị lớn nhất.</div>` : '';
     return `${warn}${parts}
-        <div class="bc-mt-3">${dataTable({ rows: h.chua_ro_ds || [], sortKey: 'value', emptyMessage: 'Mọi thành phẩm đều đã rõ hạn dùng',
+        <div class="bc-mt-3">${dataTable({ rows: h.chua_ro_ds || [], nho: ['chua-ro'], sortKey: 'value', emptyMessage: 'Mọi thành phẩm đều đã rõ hạn dùng',
             columns: [
                 { key: 'short_name', label: 'Sản phẩm', align: 'left', render: itemCell },
                 { key: 'value', label: 'Giá trị ước tính', render: (r) => money(r.value) },
@@ -245,7 +245,7 @@ function khongBanHtml(k) {
         & cách ly; lô đang thu hồi và thành phẩm đã hết hạn ở các kho còn lại (kể cả kho xưởng, bán thành phẩm, nguyên liệu).
         Phần đầu cùng số với thẻ "Kho trả về & cách ly" ở màn Tồn kho.</div>`;
     const thuHoi = b.available ? (b.ds && b.ds.length ? `<div class="bc-card-sub bc-mt-3">Lô đang thu hồi ngoài kho trả về & cách ly</div>
-        ${dataTable({ rows: b.ds, sortKey: 'value', pageSize: 5,
+        ${dataTable({ rows: b.ds, nho: ['thu-hoi'], sortKey: 'value', pageSize: 5,
             columns: [
                 { key: 'short_name', label: 'Sản phẩm', align: 'left', render: itemCell },
                 { key: 'value', label: 'Giá trị ước tính', render: (r) => money(r.value) },
@@ -255,7 +255,7 @@ function khongBanHtml(k) {
             ] })}` : '') : b.error ? off('lô đang thu hồi') : '<div class="bc-note">Hệ thống chưa có đánh dấu lô thu hồi — phần này chưa tính.</div>';
     return `${head}${chuaDu}${dinhNghia}
         <div class="bc-note">${roles}${am.length ? ` — đã trừ ${fmtNum(am.reduce((s, r) => s + r.am_rows, 0))} dòng âm (xem Tồn âm).` : ''}</div>
-        <div class="bc-mt-3">${dataTable({ rows: a.ds, sortKey: 'value', pageSize: 8, emptyMessage: 'Không có hàng ở kho trả về / cách ly',
+        <div class="bc-mt-3">${dataTable({ rows: a.ds, nho: ['khong-ban'], sortKey: 'value', pageSize: 8, emptyMessage: 'Không có hàng ở kho trả về / cách ly',
             columns: [
                 { key: 'short_name', label: 'Sản phẩm', align: 'left', render: itemCell },
                 { key: 'value', label: 'Giá trị', render: (r) => money(r.value) },
@@ -287,7 +287,7 @@ function amHtml(a) {
                 { key: 'rows', label: 'Dòng', sortable: false, render: (r) => fmtNum(r.rows) },
                 { key: 'items', label: 'Mã', sortable: false, render: (r) => fmtNum(r.items) },
             ] })}</div>
-        <div class="bc-mt-3">${dataTable({ rows: a.ds, sortKey: 'value_abs', pageSize: 8, emptyMessage: 'Không có dòng âm',
+        <div class="bc-mt-3">${dataTable({ rows: a.ds, nho: ['am'], sortKey: 'value_abs', pageSize: 8, emptyMessage: 'Không có dòng âm',
             columns: [
                 { key: 'short_name', label: 'Sản phẩm', align: 'left', render: itemCell },
                 { key: 'value_abs', label: 'Giá trị', render: (r) => (r.co_gia_von ? money(r.value_abs) : '<span class="bc-badge bc-badge-muted">chưa có giá vốn</span>') },

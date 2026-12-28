@@ -5,12 +5,14 @@
 // của trang tới khi tải xong, và khối đang đọc đứng yên trên màn hình dù các khối phía trên nó tới trước hay tới sau.
 
 import * as api from './api.js';
+import { mangTheo } from './nho-chon.js';
 
 // LE: thanh đầu trang, thanh menu dưới (cả phần chừa ở đáy iPhone) che nhiều nhất chừng này; trang nhích ít hơn thế thì chưa phải là sang đọc chỗ khác
 const KHOA = 'bc_cho_cuon', LE = 100;
 const cho = docCho();   // số của mục → dangXem() lúc rời nó; cất vào sessionStorage để tải lại trang vẫn còn
 let so = null, dem = 0;
 let daVe = null;        // số của mục đã vẽ ra màn hình
+let mang = null;        // mục mới đang mang tạm các lựa chọn của mục trước (nhan)
 let giu = null;         // lần về chỗ cũ của màn đang xem: {y: chỗ phải về, moc: khối đang đọc lúc ở chỗ đó, toi: chỗ về tới được, no: đã tải xong mà
                         // vẫn chưa đúng chỗ, hay khối đó hỏng, rieng: màn tự giữ chỗ, nut: moc là khối có chỗ vừa bấm}
 let nhac = 0;           // khung hình kế của nhacLai(), 0: trang đã dừng
@@ -68,10 +70,16 @@ function nho() {
 
 /** Nhận mục lịch sử hiện tại. Mục vừa mở chưa có số. */
 function nhan() {
+    if (mang && mang !== daVe) mangTheo(mang);   // máy bận, bấm liền hai màn: màn giữa chưa vẽ ra thì chưa ai chọn gì ở đó
+    const truoc = so;
     so = history.state?.bcCho;
     if (so) return;
     so = `${Date.now().toString(36)}.${++dem}`;
     try { history.replaceState({ ...history.state, bcCho: so }, ''); } catch { /* Safari: quá 100 lần trong 30 giây */ }
+    // Bấm một liên kết trỏ tới chính địa chỉ đang xem thì mục cũ bị thay mà màn hình vẫn y nguyên: các lựa chọn đang thấy là của mục này. Lúc này chưa
+    // biết có phải thế không, cứ mang theo; vao() vẽ mới thì bỏ.
+    mangTheo(so, truoc);
+    mang = so;
 }
 
 // popstate tới trước khi trình duyệt đổi chỗ cuộn: lúc này vẫn đọc được chỗ của màn vừa rời.
@@ -154,6 +162,8 @@ function nhacLai(ve, dang) {
 export function vao({ cungMan, veLai, motKhoi, tuLo } = {}) {
     const khung = document.getElementById('bc-view'), dangO = dangXem(), dangThay = [Math.round(window.scrollY), mocNay()];
     if (!so || history.state?.bcCho !== so) { nho(); nhan(); }
+    if (mang === so && !veLai) mangTheo(so);
+    mang = null;
     if (!motKhoi) api.luotMoi?.();
     const vuaTai = !daVe;
     daVe = so;

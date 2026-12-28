@@ -13,6 +13,7 @@ import { dataTable } from '../components/data-table.js';
 import { tabs, bindTabs } from '../components/tabs.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { doiChon, layChon } from '../lib/nho-chon.js';
 
 const charts = chartRegistry();
 const state = { ov: null, tr: null, nxtMonth: '', nxtGroup: 'all', slowTab: 'tp', healthOpen: false };
@@ -133,7 +134,7 @@ function groupHtml(v) {
 function topHtml(v) {
     if (!v.available) return off(v, 'mã hàng');
     const g = state.ov.meta.groups || {};
-    return dataTable({ rows: v.top, sortKey: 'value', emptyMessage: 'Chưa có hàng tồn',
+    return dataTable({ rows: v.top, nho: ['top'], sortKey: 'value', emptyMessage: 'Chưa có hàng tồn',
         columns: [
             { key: 'short_name', label: 'Mã hàng', align: 'left', render: (r) => `<span title="${escapeHtml(r.item_code)}">${escapeHtml(r.short_name)}</span>` },
             { key: 'value', label: 'Giá trị', render: (r) => money(r.value) },
@@ -187,7 +188,7 @@ function slowBody(s, key) {
             · ${fmtNum(b.items)} mã</span><div class="bc-progress ${b.key === '>180' || b.key === '91-180' ? 'bc-alt' : 'bc-ok'}"><span style="width:${Math.max(0, b.value) / max * 100}%"></span></div></div>
             <b>${money(b.value)}</b></div>`).join('')}</div>
         <div class="bc-section-title">Mã chậm / tồn chết lớn nhất</div>
-        ${dataTable({ rows: x.top, sortKey: 'value', emptyMessage: 'Không có mã chậm luân chuyển',
+        ${dataTable({ rows: x.top, nho: ['cham', key], sortKey: 'value', emptyMessage: 'Không có mã chậm luân chuyển',
             columns: [
                 // Điện thoại chỉ thấy cột đầu + Giá trị: số ngày chưa xuất và tình trạng nằm ngay dưới tên mã.
                 { key: 'short_name', label: 'Mã hàng', align: 'left', render: (r) => `<span title="${escapeHtml(r.item_code)}">${escapeHtml(r.short_name)}</span>
@@ -219,7 +220,7 @@ function slowHtml(s) {
 function bindSlow(s) {
     const root = document.getElementById('tk-slow');
     if (!root || !s.available) return;
-    bindTabs(root, 'tk-slow', (k) => { state.slowTab = k; fill('tk-slow-body', slowBody(s, k)); });
+    bindTabs(root, 'tk-slow', (k) => { doiChon(state, 'slowTab', k); fill('tk-slow-body', slowBody(s, k)); });
 }
 
 function tetHtml(t) {
@@ -302,7 +303,7 @@ function healthHtml() {
 
 function paintHealth() {
     fill('tk-health', healthHtml());
-    document.getElementById('tk-health-box')?.addEventListener('toggle', (e) => { state.healthOpen = e.target.open; });
+    document.getElementById('tk-health-box')?.addEventListener('toggle', (e) => doiChon(state, 'healthOpen', e.target.open));
 }
 
 // ─── Xu hướng + nhập–xuất–tồn ──────────────────────────────────────────────
@@ -390,9 +391,9 @@ function nxtHtml() {
 
 function bindNxt() {
     const sel = document.getElementById('tk-nxt-thang');
-    sel?.addEventListener('change', (e) => { state.nxtMonth = e.target.value; fill('tk-nxt-table', nxtTable()); });
+    sel?.addEventListener('change', (e) => { doiChon(state, 'nxtMonth', e.target.value); fill('tk-nxt-table', nxtTable()); });
     const root = document.getElementById('tk-nxt');
-    if (root) bindTabs(root, 'tk-nxt', (k) => { state.nxtGroup = k; fill('tk-nxt-table', nxtTable()); });
+    if (root) bindTabs(root, 'tk-nxt', (k) => { doiChon(state, 'nxtGroup', k); fill('tk-nxt-table', nxtTable()); });
 }
 
 // ─── Tải ───────────────────────────────────────────────────────────────────
@@ -452,6 +453,7 @@ async function load(isCurrent) {
 }
 
 export async function render({ container, isCurrent }) {
+    layChon(state, 'nxtMonth', 'nxtGroup', 'slowTab', 'healthOpen');
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Tồn kho</div>

@@ -16,6 +16,7 @@ import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { doiLoi, nutLoi, thuLai } from '../lib/loi.js';
 import { showModal } from '../components/modal.js';
+import { daChon, nhoChon } from '../lib/nho-chon.js';
 
 const METHOD = 'bc.api.hoat_dong.get_day';
 const REFRESH_SEC = 60;
@@ -217,7 +218,9 @@ function renderPeople(st = {}) {
     const acts = rows.reduce((s, p) => s + (Number(p.actions) || 0), 0);
     fill('hd-people-sum', `Hiện <b>${fmtNum(rows.length)}</b>/${fmtNum(all.length)} người${d.meta.is_today ? ` · ${fmtNum(online)} trực tuyến` : ''}
         · ${fmtNum(acts)} thao tác${state.dept ? ` · bộ phận <b>${escapeHtml(state.dept)}</b>` : ''}${state.q ? ' · đang lọc theo tên' : ''}`);
-    fill('hd-people-table', dataTable({ rows, columns: peopleColumns(d), pageSize: 25, sortKey: st.sortKey, sortDir: st.sortDir,
+    const nho = (t) => nhoChon('nhan-vien', { ...t, ngay: d.meta.date });
+    nho(st);
+    fill('hd-people-table', dataTable({ rows, columns: peopleColumns(d), pageSize: 25, sortKey: st.sortKey, sortDir: st.sortDir, onChange: nho,
         page: st.page || 0, emptyMessage: all.length ? 'Không có nhân viên khớp bộ lọc' : 'Chưa có tài khoản nhân viên nào' }));
 }
 
@@ -243,7 +246,7 @@ function pickDept(dept, scroll) {
 
 // ─── Bảng theo bộ phận / loại chứng từ ──────────────────────────────────────
 function deptTable(d) {
-    return dataTable({ rows: d.by_department || [], pageSize: 50, scrollButtons: false, emptyMessage: 'Chưa có dữ liệu bộ phận',
+    return dataTable({ rows: d.by_department || [], nho: ['bo-phan', d.meta.date], pageSize: 50, scrollButtons: false, emptyMessage: 'Chưa có dữ liệu bộ phận',
         onRowClick: (r) => pickDept(r.department, true),
         columns: [
             { key: 'department', label: 'Bộ phận', render: (r) => `<span class="bc-hd-dlink">${escapeHtml(r.department)}</span>` },
@@ -255,7 +258,7 @@ function deptTable(d) {
 }
 
 function doctypeTable(d) {
-    return dataTable({ rows: d.by_doctype || [], pageSize: 50, scrollButtons: false, emptyMessage: 'Chưa có thao tác trên chứng từ',
+    return dataTable({ rows: d.by_doctype || [], nho: ['chung-tu', d.meta.date], pageSize: 50, scrollButtons: false, emptyMessage: 'Chưa có thao tác trên chứng từ',
         columns: [
             { key: 'label', label: 'Loại chứng từ', render: (r) => escapeHtml(r.label) },
             { key: 'n', label: 'Thao tác', render: (r) => `<b>${fmtNum(r.n)}</b>` },
@@ -403,8 +406,9 @@ function card(id, title, inner, sub = '') {
 }
 
 function renderBody(body, d, isCurrent, keep) {
-    const tbl = keep ? peopleState(false) : null;   // đọc trước khi thay thân màn (vẽ mới hẳn: về thứ tự máy chủ)
-    if (!keep) lastSort = {};
+    // Vẽ mới hẳn thì về thứ tự máy chủ; Quay lại, Làm mới thì như người xem để lại ở ngày đó. Tự làm mới: đọc trước khi thay thân màn.
+    const cu = daChon('nhan-vien'), tbl = keep ? peopleState(false) : cu?.ngay === d.meta.date ? cu : {};
+    if (!keep) lastSort = { sortKey: tbl.sortKey, sortDir: tbl.sortDir };
     const q0 = document.getElementById('hd-q');
     const typing = keep && q0 && document.activeElement === q0 ? [q0.selectionStart, q0.selectionEnd] : null;
     body.innerHTML = `${kpisHtml(d)}
@@ -425,7 +429,7 @@ function renderBody(body, d, isCurrent, keep) {
         </div>
         ${card('hd-feed', 'Dòng sự kiện', '<div id="hd-feed-body"></div>', '<span class="bc-card-sub">Mới nhất trước</span>')}
         ${notesHtml(d)}`;
-    renderPeople(tbl || {});
+    renderPeople(tbl);
     paintFeed();
     if (typing) {   // đang gõ ô tìm lúc tự làm mới: giữ tiêu điểm + con trỏ
         const q = document.getElementById('hd-q');

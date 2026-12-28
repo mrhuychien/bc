@@ -12,9 +12,11 @@ import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
+import { giuChon, nhoChon } from '../lib/nho-chon.js';
 
 const state = { thang: '' };  // CHỈ tháng người xem đã chọn và tải được — trống = tháng hiện tại
 let seq = 0;  // lượt tải mới nhất — đổi tháng nhanh thì lượt cũ về sau không đè lượt mới
+let ky = '';  // tháng của các bảng đang hiện
 const SECTIONS = ['kk-kpis', 'kk-kho', 'kk-dang', 'kk-ira', 'kk-dc', 'kk-sx', 'kk-ch', 'kk-xk', 'kk-don', 'kk-top', 'kk-ve0'];
 
 const muted = '<span class="bc-muted">—</span>';
@@ -128,7 +130,7 @@ function khoHtml(k, ira, nguong, asOf) {
         { label: `Quá ${fmtNum(nguong.canh_bao)} ngày chưa kiểm`, value: fmtNum(t.qua_30), cls: t.qua_30 ? 'bc-txt-warning' : '' },
         { label: `Quá ${fmtNum(nguong.nguy)} ngày chưa kiểm`, value: fmtNum(t.qua_90), cls: t.qua_90 ? 'bc-txt-danger' : '' },
     ], 4)}
-        <div class="bc-mt-3">${dataTable({ rows: k.rows, pageSize: 12, emptyMessage: 'Không có kho nào đang giữ hàng',
+        <div class="bc-mt-3">${dataTable({ rows: k.rows, nho: ['kho', ky], pageSize: 12, emptyMessage: 'Không có kho nào đang giữ hàng',
             columns: [
                 { key: 'label', label: 'Kho', align: 'left', render: (r) => `${wrap(escapeHtml(r.label))}${r.disabled ? ' <span class="bc-badge bc-badge-muted">ngừng dùng</span>' : ''}
                     ${sub(`${r.role_label}${r.loai ? ` · ${LOAI_TXT[r.loai] || r.loai}` : ''}`)}` },
@@ -163,7 +165,7 @@ function dangHtml(dd, hc) {
             ? ` (${fmtNum(hc.so_mo_lai)} lần huỷ chốt để đếm lại)` : ''}: ${hc.rows.map((r) => `${escapeHtml(r.phieu)} · ${escapeHtml(r.label)}
             ${escapeHtml(fmtDate(r.ngay))}`).join('; ')}.</div>`
         : '<div class="bc-note">Không có lần kiểm nào bị huỷ chốt trong tháng.</div>') : '';
-    return `${dataTable({ rows: dd.rows, emptyMessage: 'Không có phiếu nào đang đếm', scrollButtons: false,
+    return `${dataTable({ rows: dd.rows, nho: ['dang', ky], emptyMessage: 'Không có phiếu nào đang đếm', scrollButtons: false,
         columns: [
             { key: 'phieu', label: 'Phiếu', align: 'left', sortable: false,
                 render: (r) => `${escapeHtml(r.phieu)}${sub(`${r.label} · ${LOAI_TXT[r.loai] || r.loai || ''}`)}` },
@@ -237,7 +239,7 @@ function sxHtml(s) {
         return `${line(`${num(x.qty, 1)} ${uom}`)}${x.cartons ? line(`${num(x.cartons, 1)} thùng`) : ''}${x.boxes_without_carton_factor
             ? line(`+${num(x.boxes_without_carton_factor, 1)} ${uom} chưa khai thùng`) : ''}`;
     };
-    return `${dataTable({ rows: s.rows, emptyMessage: 'Không có lần kiểm Sản xuất nào trong tháng', scrollButtons: false,
+    return `${dataTable({ rows: s.rows, nho: ['sx', ky], emptyMessage: 'Không có lần kiểm Sản xuất nào trong tháng', scrollButtons: false,
         columns: [
             { key: 'phieu', label: 'Lần kiểm', align: 'left', sortable: false,
                 render: (r) => `${escapeHtml(r.phieu)}${sub(`${r.label} · ${fmtDate(r.ngay)}`)}${r.gt_bu
@@ -257,7 +259,7 @@ function sxHtml(s) {
 
 function chHtml(ch) {
     if (!ch.available) return off(ch, 'số liệu phiếu kiểm kho');  // khối gồm mọi kho (UX-1) — không gọi là "kiểm kê cửa hàng"
-    return `${dataTable({ rows: ch.rows, emptyMessage: 'Không có phiếu kiểm kho nào trong tháng', scrollButtons: false,
+    return `${dataTable({ rows: ch.rows, nho: ['ch', ky], emptyMessage: 'Không có phiếu kiểm kho nào trong tháng', scrollButtons: false,
         columns: [
             { key: 'label', label: 'Kho', align: 'left', sortable: false,
                 render: (r) => `${wrap(escapeHtml(r.label))}${sub(`${r.role_label} · ${fmtNum(r.so_phieu)} phiếu`)}${r.gt_doi_gia
@@ -273,7 +275,7 @@ function chHtml(ch) {
 
 function xkHtml(x) {
     if (!x.available) return off(x, 'xuất khác');
-    return `${dataTable({ rows: x.rows, emptyMessage: 'Không có phiếu xuất huỷ / xuất khác trong tháng', scrollButtons: false,
+    return `${dataTable({ rows: x.rows, nho: ['xk', ky], emptyMessage: 'Không có phiếu xuất huỷ / xuất khác trong tháng', scrollButtons: false,
         totalRow: x.rows.length > 1 ? { label: '<b>Tổng</b>', gia_tri: `<b>${money(x.gia_tri)}</b>`, so_phieu: `<b>${fmtNum(x.so_phieu)}</b>` } : null,
         columns: [
             { key: 'label', label: 'Loại phiếu', align: 'left', sortable: false,
@@ -299,7 +301,7 @@ function donHtml(dn) {
 
 function topHtml(tl) {
     if (!tl.available) return off(tl, 'danh sách mã chênh lệch');
-    return `${dataTable({ rows: tl.rows, emptyMessage: 'Không có mã nào lệch số lượng trong tháng',
+    return `${dataTable({ rows: tl.rows, nho: ['top', ky], emptyMessage: 'Không có mã nào lệch số lượng trong tháng',
         columns: [
             { key: 'short_name', label: 'Mã hàng · kho', align: 'left', sortable: false,
                 render: (r) => `${wrap(escapeHtml(r.short_name))}${sub(`${r.item_code} · ${r.kho_label}`)}
@@ -316,7 +318,7 @@ function ve0Html(v) {
     if (!v.so_ma) return '<div class="bc-note">Không có mã nào bị đưa về 0 vì không được đếm trong các lần kiểm của tháng.</div>';
     return `<div class="bc-alert">${fmtNum(v.so_ma)} mã thành phẩm còn trên sổ nhưng không được đếm nên bị đưa về 0 khi chốt
             ${v.gia_tri !== null ? `(${escapeHtml(fmtMoney(v.gia_tri))})` : ''} — cần kiểm tra lại có thật hết hàng không.</div>
-        ${dataTable({ rows: v.rows, emptyMessage: 'Các mã này đang được ẩn khỏi danh sách', scrollButtons: false,
+        ${dataTable({ rows: v.rows, nho: ['ve0', ky], emptyMessage: 'Các mã này đang được ẩn khỏi danh sách', scrollButtons: false,
             columns: [
                 { key: 'short_name', label: 'Mã hàng', align: 'left', sortable: false,
                     render: (r) => `${wrap(escapeHtml(r.short_name))}${sub(`${r.item_code} · ${r.phieu}`)}` },
@@ -336,11 +338,12 @@ function bindPicker(cur, extra, isCurrent) {
 
 /** Xin số của một tháng: khung chờ ở mọi khối rồi tải. */
 function xin(isCurrent, thang, chon) {
+    if (chon) nhoChon('thang', thang);
     SECTIONS.forEach((id) => fill(id, skeleton(120)));
     load(isCurrent, thang, chon);
 }
 
-async function load(isCurrent, thang = state.thang, chon = false) {
+async function load(isCurrent, thang, chon = false) {
     const my = ++seq;
     const alive = () => my === seq && isCurrent();
     try {
@@ -354,6 +357,7 @@ async function load(isCurrent, thang = state.thang, chon = false) {
             return;
         }
         if (chon) state.thang = d.meta.thang;
+        ky = d.meta.thang;
         bindPicker(d.meta.thang, `<span class="bc-text-sm">Từ ${escapeHtml(fmtDate(d.meta.from))} đến ${escapeHtml(fmtDate(d.meta.to))}</span>`, isCurrent);
         fill('kk-kpis', kpisHtml(d));
         fill('kk-kho', khoHtml(d.kho, d.ira, d.meta.nguong, d.meta.as_of));
@@ -405,5 +409,5 @@ export async function render({ container, isCurrent }) {
         <div class="bc-note bc-mt-3">ⓘ Giá trị theo giá vốn trên sổ kho, chưa VAT. Bảng kho và phiếu đang đếm là tình hình hôm nay; độ
             chính xác tồn theo lần kiểm gần nhất tính đến cuối tháng chọn; các khoản điều chỉnh theo tháng chọn. Không hiện người đếm,
             người chốt hay ghi chú trên phiếu.</div>`;
-    await load(isCurrent);
+    await load(isCurrent, giuChon('thang', state.thang));
 }

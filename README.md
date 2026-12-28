@@ -877,7 +877,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r9` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r10` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -921,9 +921,9 @@ vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
 (so vi sai với cảnh báo của ns thật), ẩn / hiện mảng 41 + 36 giao diện (vai quản trị + người xem), **Kho**: tồn kho
 121, hạn dùng 88, kiểm kê 73, nhập TP 152, nền dùng chung 39 + giao diện 4 màn trên sổ kho gộp 115 / 70 (+ 72 / 66 / 52
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 119 (+ 123 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 16; **Báo cáo sản xuất** 163
-(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 790 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 107
+(so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 798 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 107
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1049 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
-giao diện Playwright chung 160 (desktop + điện thoại), khung chung của mọi màn (chỗ cuộn, câu báo lỗi) 475, cổng trên iPhone cũ 41 + giao diện 42, tab mở trước deploy 22 (hai kiểu tab cũ); **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 299 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
+giao diện Playwright chung 160 (desktop + điện thoại), khung chung của mọi màn (chỗ cuộn, lựa chọn còn nguyên khi Quay lại, câu báo lỗi) 545 (+ 88 lượt nhớ lựa chọn trên bảy bộ dữ liệu khác), cổng trên iPhone cũ 41 + giao diện 42, tab mở trước deploy 22 (hai kiểu tab cũ); **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 299 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
 **Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 243 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 507 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 168 + giao diện tab 1.627, trang nạp 340, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 2.300 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / chuỗi siêu thị / NCC 91, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 176, quy tắc 683 (kinh doanh 189,
 kho 182, công nợ 134, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật
@@ -941,7 +941,9 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r9`** (cổng chạy đúng trên iPhone cũ, xem mục dưới — không cần migrate; `bc-p12-r8`: bảng ở màn Vận chuyển vuốt ngang được trên điện thoại, thấy đủ cột trên iPad nằm ngang; công tắc bật / tắt hiện đúng hình,
+Dấu build hiện tại **`bc-p12-r10`** (Quay lại, Tiến, Làm mới, F5 thì màn còn nguyên lựa chọn lúc rời đi: trang và cách sắp xếp của từng bảng, ngày đang mở, chữ đang tìm,
+tháng của lịch: `lib/nho-chon.js` — không cần migrate; `bc-p12-r9`: cổng chạy đúng trên iPhone cũ, xem mục dưới — không cần migrate;
+`bc-p12-r8`: bảng ở màn Vận chuyển vuốt ngang được trên điện thoại, thấy đủ cột trên iPad nằm ngang; công tắc bật / tắt hiện đúng hình,
 không còn là ô vuông của stylesheet Frappe; người xem mở mảng đang ẩn rồi đã sang màn khác thì không bị kéo về trang đầu; hộp thoại nhận tiêu điểm bàn phím lúc mở, trả về nút đã
 bấm lúc đóng — không cần migrate; `bc-p12-r7`: Tiền trả chưa gắn HĐ ở Phải thu trừ phiếu chi trả lại tiền khách thay vì cộng, cùng số với app Kế toán —
 không cần migrate; `bc-p12-r6`: Phải thu tính nợ siêu thị theo số dư sổ cái như mọi khách, ở cả danh sách, trang từng khách và Trợ lý AI;
@@ -959,7 +961,8 @@ Console của `/bc` phải ra đúng chuỗi này (khác là trình duyệt / CD
 bấm sang, thì nhận view mới chạy trên `lib/` cũ: màn vẫn tải đủ số (view tự gọi `get_daily_report`) nhưng thiếu kiểu trình bày
 mới của `shell.css` cho tới khi F5; tab đã mở Theo ngày từ trước thì giữ màn cũ (`get_daily` còn nguyên) tới khi F5. Với p12-r6, danh
 sách Phải thu trong tab mở trước deploy đã là số mới, riêng khối Siêu thị theo chuỗi còn ghi Kế toán chưa có bảng kê; bấm vào một siêu thị thì trang
-báo cách tính nợ vừa đổi, bảo tải lại trang. Các màn Báo cáo sản xuất / Theo ngày không cần `migrate` (chỉ đọc bảng có sẵn); site chưa cài sx
+báo cách tính nợ vừa đổi, bảo tải lại trang. Với p12-r10, tab mở trước deploy vẫn mở được mọi màn, riêng trang và cách sắp xếp của bảng thì tới khi F5
+mới được nhớ. Các màn Báo cáo sản xuất / Theo ngày không cần `migrate` (chỉ đọc bảng có sẵn); site chưa cài sx
 thì màn Báo cáo sản xuất báo "chưa có số liệu".
 
 **Tệp giao diện mang phiên bản trong đường dẫn** (`bc/asset_renderer.py`, cùng cách với cổng `/kd`): trang nạp mọi tệp JS, CSS từ

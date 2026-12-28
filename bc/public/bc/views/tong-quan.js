@@ -77,7 +77,7 @@ function coCauNote(meta) {
 function bangSo(title, sub, rows, meta, cot, note = '') {
     const so = cotNamTruoc(meta, 'amount', 'Năm nay'), cau = cauTangTruong(meta);
     return `<div class="bc-card bc-mt-3"><div class="bc-card-head"><div><div class="bc-card-title">${title}</div>
-        <div class="bc-card-sub">${sub}</div></div></div>${cau ? `<div class="bc-note bc-note-tren">${cau}</div>` : ''}${dataTable({ rows, sortKey: 'amount', pageSize: Math.max(rows.length, 1), cls: so.cls,
+        <div class="bc-card-sub">${sub}</div></div></div>${cau ? `<div class="bc-note bc-note-tren">${cau}</div>` : ''}${dataTable({ rows, nho: [cot.key], sortKey: 'amount', pageSize: Math.max(rows.length, 1), cls: so.cls,
         columns: [cot, so.nay, ...so.so], totalRow: cot.tong ? { [cot.key]: cot.tong, ...so.tong } : null })}${note ? `<div class="bc-note">${note}</div>` : ''}</div>`;
 }
 

@@ -473,7 +473,7 @@ function benKhop({ id, ten, mot, m, theo, ds, cot, form, bo }) {
         <p class="nl-ghi">${m.share === null ? 'Chưa đủ số để tính tỷ trọng.'
             : `Phần đã khớp chiếm <b>${fmtPct(m.share)}</b> ${theo}.`}</p>
         ${ds.length ? `<div class="nl-ten-bang">${dau}</div>${dataTable({
-            scrollButtons: false, rows: ds,
+            scrollButtons: false, rows: ds, nho: [`khop-${id}`],
             columns: [{ key: 'ten', label: ten, align: 'left', sortable: false, render: tenDong },
                 { key: 'so', label: cot.nhan, sortable: false, render: cot.so }],
             onRowClick: (r) => window.open(moDong(r), '_blank', 'noopener'),

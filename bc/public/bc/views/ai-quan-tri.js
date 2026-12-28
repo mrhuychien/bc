@@ -147,7 +147,7 @@ function costCell(r) {
 }
 
 function runsHtml(d) {
-    return dataTable({ rows: d.runs || [], pageSize: 20, emptyMessage: 'Chưa có lượt chạy nào', columns: [
+    return dataTable({ rows: d.runs || [], nho: ['luot'], pageSize: 20, emptyMessage: 'Chưa có lượt chạy nào', columns: [
         { key: 'started', label: 'Lúc', align: 'left', sortable: false, render: (r) => escapeHtml(fmtDT(r.started)) },
         { key: 'run_type', label: 'Loại', align: 'left', sortable: false,
             render: (r) => `${escapeHtml(RUN_TYPE[r.run_type] || r.run_type || '')}<div class="bc-muted bc-text-sm" data-step>${escapeHtml(r.step_label || STEP[r.step] || r.step || '')}</div>` },
@@ -185,7 +185,7 @@ function periodText(b) {
 }
 
 function briefsHtml(d) {
-    return dataTable({ rows: d.briefs || [], pageSize: 6, emptyMessage: 'Chưa có bản tin tuần / tháng nào', columns: [
+    return dataTable({ rows: d.briefs || [], nho: ['ban-tin'], pageSize: 6, emptyMessage: 'Chưa có bản tin tuần / tháng nào', columns: [
         { key: 'date', label: 'Ngày', align: 'left', sortable: false, render: (b) => escapeHtml(fmtDate(b.date)) },
         { key: 'type', label: 'Loại · kỳ', align: 'left', sortable: false,
             render: (b) => `${escapeHtml(BRIEF_KIND[b.type] || b.type || '')}<div class="bc-muted bc-text-sm">${escapeHtml(periodText(b))}</div>` },

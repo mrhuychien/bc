@@ -11,10 +11,12 @@ import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
+import { giuChon, nhoChon } from '../lib/nho-chon.js';
 
 const charts = chartRegistry();
 const state = { thang: '' };  // CHỈ tháng người xem đã chọn và tải được — mặc định để trống = tháng hiện tại
 let seq = 0;  // lượt tải mới nhất — đổi tháng nhanh thì lượt cũ về sau không đè lượt mới
+let ky = '';  // tháng của các bảng đang hiện
 const SECTIONS = ['vc-kpis', 'vc-giao', 'vc-cho', 'vc-chuyen', 'vc-cuoc', 'vc-suco', 'vc-thuhoi', 'vc-xe'];
 
 function money(v) { return v === null || v === undefined ? '<span class="bc-muted">—</span>' : `<span title="${fmtMoneyFull(v)}">${fmtMoney(v)}</span>`; }
@@ -57,7 +59,7 @@ function kpisHtml(d) {
 function giaoHtml(g) {
     if (!g.available) return off('trạng thái vận chuyển trên hoá đơn');
     const ld = g.lan_dau;
-    return `${dataTable({ rows: g.by_type, sortKey: 'n', emptyMessage: 'Không có đơn trong tháng',
+    return `${dataTable({ rows: g.by_type, nho: ['giao', ky], sortKey: 'n', emptyMessage: 'Không có đơn trong tháng',
         totalRow: { hinh_thuc: '<b>Tổng</b>', n: `<b>${fmtNum(g.total)}</b>`, gt: `<b>${money(g.value)}</b>`, cho: fmtNum(g.cho),
             dang: fmtNum(g.dang), da: fmtNum(g.da), ty_le_giao: `<b>${fmtPct(g.ty_le_giao)}</b>` },
         columns: [
@@ -78,7 +80,7 @@ function giaoHtml(g) {
 function choHtml(g) {
     if (!g.available) return '';
     const ch = g.cho_qua_han;
-    return `${dataTable({ rows: ch.rows, sortKey: 'qua_n', emptyMessage: 'Không có đơn chờ giao',
+    return `${dataTable({ rows: ch.rows, nho: ['cho', ky], sortKey: 'qua_n', emptyMessage: 'Không có đơn chờ giao',
         columns: [
             { key: 'hinh_thuc', label: 'Hình thức', align: 'left' },
             { key: 'cho', label: 'Chưa giao', render: (r) => fmtNum(r.cho) },
@@ -132,7 +134,7 @@ function cuocHtml(k) {
         <div class="bc-note">Dưới ${fmtNum(k.k)} lái xe chạy trong tháng: tổng cước gần như là thu nhập từng người nên không hiện tiền.</div>`;
     }
     return `${alert}
-        ${dataTable({ rows: k.thanh_phan, sortKey: 'tien', pageSize: 10,
+        ${dataTable({ rows: k.thanh_phan, nho: ['cuoc', ky], sortKey: 'tien', pageSize: 10,
             totalRow: { label: '<b>Tổng cước</b>', tien: `<b>${money(k.tong)}</b>` },
             columns: [{ key: 'label', label: 'Khoản', align: 'left', sortable: false },
                 { key: 'tien', label: 'Tiền', sortable: false, render: (r) => money(r.tien) }] })}
@@ -148,7 +150,7 @@ function cuocHtml(k) {
 
 function suCoHtml(s) {
     if (!s.available) return off('sổ sự cố');
-    return `${dataTable({ rows: s.by_type, sortKey: 'n', emptyMessage: 'Không có sự cố trong tháng',
+    return `${dataTable({ rows: s.by_type, nho: ['su-co', ky], sortKey: 'n', emptyMessage: 'Không có sự cố trong tháng',
         columns: [{ key: 'loai', label: 'Loại sự cố', align: 'left' },
             { key: 'n', label: 'Số vụ', render: (r) => fmtNum(r.n) },
             { key: 'gt', label: 'Giá trị ảnh hưởng', render: (r) => money(r.gt) }] })}
@@ -169,7 +171,7 @@ function thuHoiHtml(h) {
         { label: 'Mở quá 30 ngày', value: fmtNum(h.mo_qua_30), cls: h.mo_qua_30 ? 'bc-txt-danger' : '' },
         { label: 'Lô tạo trong tháng', value: fmtNum(h.trong_ky) },
     ], 3)}
-        ${dataTable({ rows: h.stages, pageSize: 12, emptyMessage: 'Chưa có lô thu hồi',
+        ${dataTable({ rows: h.stages, nho: ['thu-hoi', ky], pageSize: 12, emptyMessage: 'Chưa có lô thu hồi',
             columns: [
                 { key: 'chang', label: 'Chặng', align: 'left', sortable: false },
                 { key: 'n', label: 'Số lô', sortable: false, render: (r) => fmtNum(r.n) },
@@ -208,14 +210,14 @@ function xeHtml(v) {
             sub: td.chua_co ? `${fmtNum(td.chua_co)} xe chưa khai lịch` : '' },
     ], 3)}
         <div class="bc-grid bc-grid-split bc-mt-3">
-            <div>${dataTable({ rows: v.can_xu_ly, pageSize: 8, emptyMessage: 'Không xe nào đến hạn',
+            <div>${dataTable({ rows: v.can_xu_ly, nho: ['xe', ky], pageSize: 8, emptyMessage: 'Không xe nào đến hạn',
                 columns: [
                     { key: 'xe', label: 'Xe', align: 'left', render: (r) => `${escapeHtml(r.xe)} <span class="bc-muted">${escapeHtml(r.loai || '')}</span>` },
                     { key: 'viec', label: 'Việc đến hạn', align: 'left', sortable: false,
                         render: (r) => r.viec.map((w) => `<div><span class="bc-badge ${w.muc === 'qua_han' ? 'bc-badge-danger' : 'bc-badge-warning'}">${escapeHtml(w.viec)}</span>
                             <span class="bc-text-sm">${escapeHtml(hanText(w))}</span></div>`).join('') },
                 ] })}</div>
-            <div>${dataTable({ rows: cp.rows, sortKey: 'tien', emptyMessage: `Chưa ghi chi phí xe năm ${cp.nam}`,
+            <div>${dataTable({ rows: cp.rows, nho: ['chi-phi', ky], sortKey: 'tien', emptyMessage: `Chưa ghi chi phí xe năm ${cp.nam}`,
                 totalRow: { loai: '<b>Tổng</b>', tien: `<b>${money(cp.tong)}</b>` },
                 columns: [{ key: 'loai', label: `Chi phí xe ${cp.nam}`, align: 'left' },
                     { key: 'so', label: 'Lần', render: (r) => fmtNum(r.so) },
@@ -234,11 +236,12 @@ function bindPicker(cur, extra, isCurrent) {
 
 /** Xin số của một tháng: khung chờ ở mọi khối rồi tải. */
 function xin(isCurrent, thang, chon) {
+    if (chon) nhoChon('thang', thang);
     SECTIONS.forEach((id) => fill(id, skeleton(120)));
     load(isCurrent, thang, chon);
 }
 
-async function load(isCurrent, thang = state.thang, chon = false) {
+async function load(isCurrent, thang, chon = false) {
     const my = ++seq;
     const alive = () => my === seq && isCurrent();
     charts.destroy();
@@ -253,6 +256,7 @@ async function load(isCurrent, thang = state.thang, chon = false) {
         }
         // Chỉ nhớ tháng người xem tự chọn (để mặc định thì sang tháng mới / Làm mới vẫn theo tháng hiện tại).
         if (chon) state.thang = d.meta.thang;
+        ky = d.meta.thang;
         bindPicker(d.meta.thang, `<span class="bc-text-sm">Từ ${escapeHtml(fmtDate(d.meta.from))} đến ${escapeHtml(fmtDate(d.meta.to))}</span>`, isCurrent);
         fill('vc-kpis', kpisHtml(d));
         fill('vc-giao', giaoHtml(d.giao));
@@ -299,5 +303,5 @@ export async function render({ container, isCurrent }) {
         <div class="bc-card"><div id="vc-xe">${skeleton(160)}</div></div>
         <div class="bc-note bc-mt-3">ⓘ Đơn = hoá đơn bán đã duyệt trong tháng (bỏ hàng trả, hoá đơn đầu kỳ và nhóm khách Showroom), giá trị
             trước VAT. Chuyến, cước theo ngày giao của chuyến. Không hiện tên lái xe, khách hay người liên hệ.</div>`;
-    await load(isCurrent);
+    await load(isCurrent, giuChon('thang', state.thang));
 }

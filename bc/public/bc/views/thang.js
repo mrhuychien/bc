@@ -121,7 +121,7 @@ export async function render({ container, isCurrent }) {
     const so = (k) => (r) => (r[k] === null ? DASH : r.uoc ? cu.tienUoc(r[k]) : fmtNum(r[k]));
     const tong = tron === 12 ? 'Tổng' : tron > 1 ? `Tổng (T${cur[0].month} → T${cur[tron - 1].month})` : `Tổng (T${cur[0].month})`;
     fill('th-table', dataTable({
-        rows, sortKey: 'fy_month', sortDir: 'asc', pageSize: 12, scrollButtons: false,
+        rows, nho: ['thang'], sortKey: 'fy_month', sortDir: 'asc', pageSize: 12, scrollButtons: false,
         columns: [
             { key: 'month', label: 'Tháng', align: 'left', sortValue: (r) => r.fy_month },
             { key: 'sales', label: 'Năm nay', render: so('sales') },

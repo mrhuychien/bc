@@ -12,10 +12,12 @@ import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
+import { giuChon, nhoChon } from '../lib/nho-chon.js';
 
 const charts = chartRegistry();
 const state = { thang: '' };  // CHỈ tháng người xem đã chọn và tải được — trống = tháng hiện tại
 let seq = 0;  // lượt tải mới nhất — đổi tháng nhanh thì lượt cũ về sau không đè lượt mới
+let ky = '';  // tháng của các bảng đang hiện
 const SECTIONS = ['nt-kpis', 'nt-nhap', 'nt-month', 'nt-cho', 'nt-vaohop', 'nt-nobom', 'nt-nvl', 'nt-gv0'];
 const Q = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const C1 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
@@ -148,7 +150,7 @@ function nhapHtml(n, meta) {
             — nhập tay, chuyển từ xưởng, tồn đầu kỳ)${np.items.length ? `: ${np.items.slice(0, 5).map((r) => `${escapeHtml(r.short_name)} ${qm(r.qty, r.uom)}`).join(', ')}` : ''}.</div>` : ''}
         ${khop ? '' : `<div class="bc-alert">${fmtNum(dc.slips_lech)} phiếu đã duyệt nhưng phiếu kho đi kèm bị huỷ hoặc lệch số${haiVe
             ? ` (theo phiếu ${qu(dc.slip_qty, dc.slip_uom)}, trên sổ kho ${qu(dc.se_qty, dc.se_uom)})` : ''} — giá trị tháng này thiếu phần đó.</div>`}
-        <div class="bc-mt-3" id="nt-top">${dataTable({ rows: n.top_items, sortKey: 'qty', pageSize: 10,
+        <div class="bc-mt-3" id="nt-top">${dataTable({ rows: n.top_items, nho: ['top', ky], sortKey: 'qty', pageSize: 10,
             emptyMessage: `Không nhập thành phẩm nào trong tháng ${meta.thang.slice(5)}/${meta.thang.slice(0, 4)}`,
             columns: [
                 { key: 'short_name', label: 'Thành phẩm', align: 'left', render: (r) => escapeHtml(r.short_name) },
@@ -225,7 +227,7 @@ async function charts2(n, alive) {
 function choHtml(q, sx) {
     if (!q.available) return off('phiếu nhập thành phẩm', q, sx);
     if (!q.count) return emptyState({ icon: '✅', title: 'Không có phiếu nào chờ duyệt' });
-    return `${dataTable({ rows: q.rows, sortKey: 'age_days', pageSize: 8,
+    return `${dataTable({ rows: q.rows, nho: ['cho', ky], sortKey: 'age_days', pageSize: 8,
         columns: [
             { key: 'name', label: 'Phiếu', align: 'left', render: (r) => `${escapeHtml(r.name)}${r.tet ? ' <span class="bc-badge bc-badge-warning">Tết</span>' : ''}` },
             { key: 'age_days', label: 'Chờ', render: (r) => `<span class="${r.age_days > 2 ? 'bc-txt-danger' : ''}">${fmtNum(r.age_days)} ngày</span>` },
@@ -243,7 +245,7 @@ function vaoHopHtml(v, sx) {
         { label: 'Hộp chưa nhập kho', value: qn(v.qty), sub: `${fmtNum(v.items)} mã` },
         { label: 'Quy ra thùng', value: ct(v.cartons), sub: noCarton(v) },
     ], 2)}
-        <div class="bc-mt-3">${dataTable({ rows: v.rows.filter((r) => !r.khac_dvt), sortKey: 'qty', pageSize: 8,
+        <div class="bc-mt-3">${dataTable({ rows: v.rows.filter((r) => !r.khac_dvt), nho: ['vao-hop', ky], sortKey: 'qty', pageSize: 8,
             emptyMessage: 'Hàng đã vào hộp đều đã nhập kho',
             columns: [
                 { key: 'short_name', label: 'Thành phẩm', align: 'left', render: (r) => escapeHtml(r.short_name) },
@@ -289,7 +291,7 @@ function noBomHtml(b, sx) {
                 <div class="bc-rank-bars"><div class="bc-rank-bar"><div class="bc-progress ${cls[x.key]}"><span style="width:${Math.round(size(x) / maxQ * 100)}%"></span></div>
                 <b>${qu(x.qty, b.uom)}</b></div></div>
                 <div class="bc-muted bc-text-sm">${fmtNum(x.rows)} dòng</div></div></div>`).join('')}</div>
-        <div class="bc-mt-3">${dataTable({ rows: b.list, pageSize: 8,
+        <div class="bc-mt-3">${dataTable({ rows: b.list, nho: ['no-bom', ky], pageSize: 8,
             columns: [
                 { key: 'short_name', label: 'Thành phẩm', align: 'left', render: (r) => `${escapeHtml(r.short_name)}${r.co_bom
                     ? ' <span class="bc-badge bc-badge-success">Có BOM</span>' : ''}` },
@@ -310,7 +312,7 @@ function nvlHtml(r, sx) {
         { label: 'Chưa ước tính được', value: `${fmtNum(cu.items)} mã`, sub: cu.items ? `${qu(cu.qty, cu.uom)} nợ chưa có định mức` : '',
             cls: cu.items ? 'bc-txt-warning' : '' },
     ], 2)}
-        <div class="bc-mt-3" id="nt-nvl-list">${dataTable({ rows: r.list, pageSize: 8, emptyMessage: 'Không có nợ nào bung được theo định mức',
+        <div class="bc-mt-3" id="nt-nvl-list">${dataTable({ rows: r.list, nho: ['nvl', ky], pageSize: 8, emptyMessage: 'Không có nợ nào bung được theo định mức',
             // Danh sách xếp theo giá trị: cột Giá trị + Số lượng ngay sau tên (điện thoại thấy ngay), kho xuống dòng phụ dưới tên.
             columns: [
                 { key: 'short_name', label: 'Nguyên liệu', align: 'left', render: (x) => `${escapeHtml(x.short_name)}<div class="bc-muted bc-text-sm">${escapeHtml(x.warehouse_label || '—')}</div>` },
@@ -331,7 +333,7 @@ function gv0Html(g, meta) {
         { label: 'Đang tồn giá vốn 0 (hôm nay)', value: qu(t.qty, t.uom), sub: `${fmtNum(t.items)} mã · ${fmtNum(t.rows)} dòng kho`, cls: t.rows ? 'bc-txt-danger' : '' },
         { label: 'Quy ra thùng', value: ct(t.cartons), sub: noCarton(t) },
     ], 2)}
-        <div class="bc-mt-3" id="nt-gv0-list">${dataTable({ rows: t.list, sortKey: 'qty', pageSize: 8, emptyMessage: 'Không có thành phẩm nào tồn với giá vốn 0',
+        <div class="bc-mt-3" id="nt-gv0-list">${dataTable({ rows: t.list, nho: ['gv0', ky], sortKey: 'qty', pageSize: 8, emptyMessage: 'Không có thành phẩm nào tồn với giá vốn 0',
             // Kho xuống dòng phụ dưới tên: cột Tồn (khoá sắp xếp) thấy ngay ở 390px; cùng mã ở hai kho không trông như dòng lặp.
             columns: [
                 { key: 'short_name', label: 'Thành phẩm', align: 'left', render: (x) => `${escapeHtml(x.short_name)}<div class="bc-muted bc-text-sm">${escapeHtml(x.warehouse_label || '')}</div>` },
@@ -353,11 +355,12 @@ function bindPicker(cur, extra, isCurrent) {
 
 /** Xin số của một tháng: khung chờ ở mọi khối rồi tải. */
 function xin(isCurrent, thang, chon) {
+    if (chon) nhoChon('thang', thang);
     SECTIONS.forEach((id) => fill(id, skeleton(120)));
     load(isCurrent, thang, chon);
 }
 
-async function load(isCurrent, thang = state.thang, chon = false) {
+async function load(isCurrent, thang, chon = false) {
     const my = ++seq;
     const alive = () => my === seq && isCurrent();
     charts.destroy();
@@ -370,6 +373,7 @@ async function load(isCurrent, thang = state.thang, chon = false) {
             return;
         }
         if (chon) state.thang = d.meta.thang;
+        ky = d.meta.thang;
         bindPicker(d.meta.thang, `<span class="bc-text-sm" id="nt-range">Từ ${escapeHtml(fmtDate(d.meta.from))} đến ${escapeHtml(fmtDate(d.meta.to))}</span>`, isCurrent);
         fill('nt-kpis', `${d.meta.sx ? '' : '<div class="bc-alert">Hệ thống sản xuất (app sx) chưa cài: chỉ có phần thành phẩm chưa có giá vốn.</div>'}${kpisHtml(d)}`);
         fill('nt-nhap', nhapHtml(d.nhap, d.meta));
@@ -420,5 +424,5 @@ export async function render({ container, isCurrent }) {
         <div class="bc-note bc-mt-3">ⓘ Số lượng theo đơn vị kho của mã (thường là hộp); thùng theo quy cách khai trên mã hàng. Giá trị theo giá vốn,
             chưa VAT. Nhập kho tính theo ngày nhận trên phiếu nhập thành phẩm đã được thủ kho duyệt. Phiếu chờ duyệt, nợ BOM, hàng đã vào hộp
             và tồn giá vốn 0 là số tại hôm nay, không theo tháng chọn.</div>`;
-    await load(isCurrent);
+    await load(isCurrent, giuChon('thang', state.thang));
 }

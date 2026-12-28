@@ -1,12 +1,16 @@
 // Kiểm phần khung chung của MỌI màn /bc (danh sách màn lấy từ chính menu): chỗ cuộn khi chuyển màn, câu báo lỗi và nút đi kèm. Màn và API thật trên
 // MariaDB (seed_ui2.py); chỗ nào cần chậm, cần lỗi thì chặn ở trình duyệt.
 // node ui_khung.mjs <viewerBase> <adminBase>
-//   KHUNG_NHOM=man,cham,giu,doc,muc,loi,nut,rieng,hinh — chỉ chạy các nhóm đó (dùng khi thử phá).
+//   KHUNG_NHOM=man,cham,giu,doc,muc,nho,chon,bang,loi,nut,rieng,hinh — chỉ chạy các nhóm đó (dùng khi thử phá).
+//   KHUNG_MAN=/ton-kho,/kiem-ke — nhóm chon, bang chỉ xét các màn đó (run_all.sh dùng để xét màn có số trên các bộ dữ liệu mẫu khác)
 //   man   mỗi màn × 1366 / 390 px: cuộn xuống, bấm menu sang màn kế → từ đầu trang ngay từ lúc bấm; Quay lại, Tiến → đúng chỗ, đúng khối đang nhìn
 //   cham  máy chủ trả lời chậm: giữ chỗ và báo đang tải; tự cuộn trong lúc chờ; bỏ đi giữa chừng; khối ở trên về sau cùng; màn cũ về muộn; lời gọi treo
 //   giu   Làm mới, F5, đổi tham số, chọn ngày rồi đi và về, lỗi rồi thử lại, tab nền, trang còn trôi theo đà vuốt, trình duyệt chặn bộ nhớ
 //   doc   khối đang đọc đứng yên trên màn hình: khối khác về muộn, phần phía trên ngắn đi, nhích trang hay xoay điện thoại trong lúc chờ; sổ nhớ chỗ đầy
 //   muc   một màn mở nhiều lần: mỗi mục lịch sử một chỗ; bấm liền hai màn; hộp thoại đang mở; màn có sau lần cập nhật; hai màn công nợ vẫn giữ chỗ riêng
+//   nho   nhớ lựa chọn theo mục lịch sử: một màn mở nhiều lần, rời đi ngay sau khi gõ, bấm liền hai màn, bấm lại đúng màn đang xem, Safari không cho ghi
+//   chon  mỗi màn: đổi mọi ô chọn, thẻ con, ô tìm, tháng của lịch, mở chi tiết một dòng rồi đi và về, Làm mới, F5 → y như lúc rời
+//   bang  mỗi màn: đổi cột sắp xếp, sang trang ở mọi bảng rồi đi và về, Làm mới, F5 → y như lúc rời; mở từ menu thì như mới
 //   loi   mỗi màn × mỗi kiểu lỗi (hết phiên, mất mạng, máy chủ bận, máy chủ chưa cập nhật xong, câu do app soạn): đúng câu, đúng nút;
 //         mỗi màn: lượt tải trước về sau cùng và hỏng thì không đụng tới số đang hiện
 //   nut   mỗi màn: bấm Thử lại, bấm Tải lại trang → hiện đủ như lúc không lỗi; thư viện biểu đồ, bản đồ, tệp của màn không tải được
@@ -17,7 +21,7 @@ import { createRequire } from 'module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const [nguoiXem = 'http://127.0.0.1:8124', quanTri = 'http://127.0.0.1:8126'] = process.argv.slice(2);
-const CHON = new Set((process.env.KHUNG_NHOM || '').split(',').map((x) => x.trim()).filter(Boolean));
+const CHON = new Set((process.env.KHUNG_NHOM || '').split(',').map((x) => x.trim()).filter(Boolean)), CHI_MAN = (process.env.KHUNG_MAN || '').split(',').filter(Boolean);
 const nghi = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const J = (x) => JSON.stringify(x);
 let truot = 0, dat = 0;
@@ -1117,18 +1121,21 @@ async function nhomBam(rong) {
         toi > 300 && toi < y - 60 && gan(roi, toi - 60) && gan(await cho(M), roi), J([y, toi, roi, await cho(M)]));
 
     // Trang tự ngắn lại lúc đang tải: phần tổng quan phía trên hỏng từ lúc đọc; quay lại thì khung chờ của nó cao hơn câu báo lỗi nên trang đã theo xuống,
-    // rồi nó lại hỏng
+    // rồi nó lại hỏng. Câu trả lời đó được giữ tới khi đo xong: máy đang nặng cũng không đo muộn
     M.hong = (route, t) => (t.endsWith('get_overview') ? frappe(403, 'PermissionError', AN)(route, t) : false);
     await sang(M, '/tet');
     await sang(M, '/attp');
     y = await cuon(M, 1);
     const o2 = await oDau(M, 'attp-report');
     await sang(M, '/tet');
-    M.tre = (t) => (t.endsWith('get_overview') ? 1200 : 0);
+    let traLoi;
+    const giu = new Promise((ok) => { traLoi = ok; });
+    M.tre = (t) => (t.endsWith('get_overview') ? giu : 0);
     await M.page.goBack();
     await M.page.waitForSelector('#attp-report table');
     await nghi(300);
     const [dai, luc] = [await cho(M), await oDau(M, 'attp-report')];
+    traLoi();
     await M.page.waitForSelector('#attp-overview [data-loi]');
     await nghi(30);
     const tut = await cho(M);
@@ -1541,6 +1548,286 @@ async function nhomMuc(rong) {
     kiem(`${ten}: đang ở ${yN}px của một màn, bấm đường dẫn tới màn có sau lần cập nhật → tự tải lại, màn đó từ đầu trang; Quay lại về ${yN}px`, !biet && yN > 200
         && J(oMoi) === J([0, '#/thang']) && await cho(N) === yN, J([biet, oMoi, await cho(N)]));
     await dong(N, `${ten}, màn có sau lần cập nhật`);
+}
+
+// ─── Nhớ lựa chọn ────────────────────────────────────────────────────────────
+const lui = async (M) => { await M.page.goBack(); await xong(M); };
+const tien = async (M) => { await M.page.goForward(); await xong(M); };
+const lamMoi = async (M) => { await M.page.click('#bc-btn-refresh'); await nghi(50); await xong(M); };
+const taiLai = async (M) => { await M.page.reload(); await xong(M); };
+/** Các ô chọn, ô ngày, ô tìm, thẻ con và công tắc của màn đang để gì. */
+const luaChon = (M) => trang(M, () => Object.fromEntries([...[...document.querySelectorAll('#bc-view :is(select, input)[id]')].map((e) => [e.id, e.type === 'checkbox' ? e.checked : e.value]),
+    ...[...document.querySelectorAll('#bc-view [aria-selected="true"], #bc-view [aria-expanded="true"]')].map((e, i) => [`thẻ ${i}`, e.textContent.replace(/\s+/g, ' ').trim().slice(0, 40)]),
+    ...[...document.querySelectorAll('#bc-view .bc-cal-title')].map((e) => ['lịch', e.textContent])]));
+/** Mỗi bảng của màn là [khối của nó, chữ trong bảng]: mũi tên sắp xếp, số trang, các dòng đang hiện đều là chữ. */
+const cacBang = (M) => trang(M, () => [...document.querySelectorAll('#bc-view [data-dt], #sp-list')].map((e) => [e.closest('#bc-view [id]').id, e.textContent.replace(/\s+/g, ' ').trim()]));
+const bangKhac = (a, b) => (a.length !== b.length ? `${a.length} bảng ≠ ${b.length}` : a.map(([id, chu], i) => (b[i][1] === chu ? '' : `${id}: ${chu.slice(0, 160)} ≠ ${b[i][1].slice(0, 160)}`)).filter(Boolean).join(' | '));
+/** Mọi thứ người xem thấy lúc rời màn: chỗ cuộn, tiêu đề nằm đâu, lựa chọn, bảng. */
+const anh = async (M) => ({ y: await cho(M), canh: await canh(M), chon: await luaChon(M), bang: await cacBang(M) });
+const lechAnh = (a, b) => [Math.abs(a.y - b.y) < 3 ? '' : `cuộn ${a.y} ≠ ${b.y}`, lechCanh(b.canh, a.canh), J(a.chon) === J(b.chon) ? '' : `${J(a.chon)} ≠ ${J(b.chon)}`, bangKhac(a.bang, b.bang)].filter(Boolean).join(' · ');
+
+/** Các màn `KHUNG_MAN` (trống: mọi màn trong menu) mà khớp với `loc`; hai màn công nợ tự giữ trạng thái, có bộ kiểm riêng. */
+const manXet = async (M, phan, tong, loc = () => true) => (CHI_MAN.length ? CHI_MAN : await cacMan(M)).filter((r) => !/cong-no|phai-tra/.test(r) && loc(r)).filter((_, i) => i % tong === phan);
+const moMan = async (M, r) => { if (!await trang(M, (d) => location.hash.split('?')[0] === `#${d}`, r)) { await bamMenu(M, r); await xong(M); } };
+/** Rời màn rồi Quay lại, bấm Làm mới, tải lại trang: lần nào khác lúc rời thì khác ở đâu. */
+async function diVe(M, r, roi) {
+    const kq = [];
+    for (const [viec, lam] of [['Quay lại', async () => { await bamMenu(M, r === '/thang' ? '/tet' : '/thang'); await xong(M); await lui(M); }], ['Làm mới', () => lamMoi(M)], ['F5', () => taiLai(M)]]) {
+        await lam();
+        const lech = lechAnh(roi, await anh(M));
+        if (lech) kq.push(`${viec}: ${lech}`);
+    }
+    return kq;
+}
+
+/** Bảng chỉ có một trang và không cột nào sắp được thì không có gì để nhớ. Bảng khác mà quên đặt tên (tham số nho của dataTable) thì trượt ở đây. */
+const MOT_TRANG = ['ng-kenh-table', 'kk-dc', 'kk-don', 'hd-am'];
+/** Dữ liệu mẫu ít dòng: ở đây một trang chỉ có một dòng, để bảng nào cũng có trang sau. Bảng không tên mà vốn hơn mười dòng một trang (mười hai tháng) thì để nguyên. */
+async function nhomBang(rong, phan, tong) {
+    const M = await mo({ rong, truoc: (p) => p.route(/components\/data-table\.js|views\/san-pham\.js/, async (r) => {
+        const t = await r.fetch(), cu = await t.text(), nay = cu.replace('opts.pageSize || 10', '(opts.nho || (opts.pageSize || 10) <= 10 ? 1 : 1000)').replace('const PAGE = 10', 'const PAGE = 1');
+        await r.fulfill({ response: t, body: nay === cu ? 'throw new Error("không rút ngắn được trang của bảng")' : nay });
+    }) });
+    let soBang = 0;
+    for (const r of await manXet(M, phan, tong)) {
+        await moMan(M, r);
+        const dau1 = await cacBang(M);
+        const doi = await trang(M, (mot) => [...document.querySelectorAll('#bc-view [data-dt], #sp-list')].map((e) => {
+            const id = e.closest('#bc-view [id]').id, cot = [...e.querySelectorAll('[data-dt-sort]')];
+            if (!cot.length && mot.includes(id)) return '';
+            (cot.filter((c) => !c.classList.contains('bc-sorted')).pop() || cot[0])?.click();
+            const sau = e.querySelector(':is([data-dt-page][data-dir="1"], [data-sp-page="1"]):not([disabled])');
+            sau?.click();
+            return cot.length || sau ? id : '';
+        }).filter(Boolean), MOT_TRANG);
+        if (!doi.length) continue;
+        await xong(M);
+        await cuon(M, 0.6);
+        const roi = await anh(M), kq = await diVe(M, r, roi);
+        await bamMenu(M, r === '/thang' ? '/tet' : '/thang');
+        await xong(M);
+        await bamMenu(M, r);
+        await xong(M);
+        const moi = bangKhac(dau1, await cacBang(M));
+        soBang += doi.length;
+        kiem(`${rong}px ${r}: ${doi.length} bảng (${[...new Set(doi)].join(', ')}) đổi cột sắp xếp, sang trang 2 → Quay lại, Làm mới, F5 y như lúc rời; mở lại từ menu thì như mới`,
+            !!bangKhac(dau1, roi.bang) && !kq.length && !moi, J([kq, moi]));
+    }
+    await dong(M, `${rong}px, nhớ bảng, khúc ${phan + 1}/${tong}`);
+    return soBang;
+}
+
+/** Đổi lần lượt mọi thứ chọn được của màn, mỗi thứ một lần (đổi tháng xong thì màn vẽ lại, thẻ con ở khối dưới mới hiện) → tên những thứ đã đổi. */
+async function doiLuaChon(M) {
+    const da = [];
+    for (;;) {
+        const ten = await trang(M, (cu) => {
+            for (const e of document.querySelectorAll('#bc-view :is(select[id], input[type="search"][id], [role="tablist"], [data-cal-nav="-1"], details[id], tr[aria-expanded="false"])')) {
+                const t = e.matches('[role="tablist"]') ? `thẻ ${e.dataset.tabs || e.id || e.closest('#bc-view [id]').id}` : e.dataset.calNav ? 'lịch' : e.tagName === 'TR' ? 'dòng mở chi tiết' : e.id;
+                if (cu.includes(t) || !(e.matches('[role="tablist"]') ? e.firstElementChild : e).offsetParent || e.disabled) continue;   // hàng thẻ con có khi là display: contents
+                if (e.tagName === 'SELECT') {
+                    const o = e.options[e.selectedIndex + 1] || e.options[e.selectedIndex - 1];
+                    if (!o) continue;
+                    e.value = o.value;
+                    e.dispatchEvent(new Event('change', { bubbles: true }));
+                } else if (e.tagName === 'INPUT') {
+                    e.value = 'a';
+                    e.dispatchEvent(new Event('input', { bubbles: true }));
+                } else if (e.tagName === 'DETAILS') e.querySelector('summary').click();
+                else if (e.dataset.calNav || e.tagName === 'TR') e.click();
+                else {
+                    const the = [...e.querySelectorAll('[role="tab"]')], i = the.findIndex((x) => x.getAttribute('aria-selected') === 'true');
+                    if (the.length < 2) continue;
+                    the[(i + 1) % the.length].click();
+                }
+                return t;
+            }
+            return '';
+        }, da);
+        if (!ten) return da;
+        da.push(ten);
+        await nghi(/-q$/.test(ten) ? 350 : 50);   // ô tìm đợi người xem ngừng gõ rồi mới lọc
+        await xong(M);
+    }
+}
+async function nhomChon(rong, phan, tong) {
+    const M = await mo({ rong });
+    let so = 0;
+    // Bốn màn quản trị: ô chọn, công tắc ở đó là sửa cấu hình, bấm là lưu
+    for (const r of await manXet(M, phan, tong, (x) => !['/an-mang', '/chia-se', '/ai', '/nap-lich-su'].includes(x))) {
+        await moMan(M, r);
+        const truoc = J(await luaChon(M)), doi = await doiLuaChon(M);
+        if (!doi.length) continue;
+        await cuon(M, 0.6);
+        const roi = await anh(M), kq = await diVe(M, r, roi);
+        so += doi.length;
+        kiem(`${rong}px ${r}: đổi ${doi.length} lựa chọn (${doi.join(', ')}) → Quay lại, Làm mới, F5 y như lúc rời`, J(roi.chon) !== truoc && !kq.length, J([kq, roi.chon]));
+    }
+    await dong(M, `${rong}px, nhớ lựa chọn, khúc ${phan + 1}/${tong}`);
+    return so;
+}
+
+/** Từng tình huống của lịch sử. SX Hàng Tết có tháng của lịch và Theo ngày có chữ tìm là hai thứ chỉ mục lịch sử giữ; tháng của ba màn Kho thì màn vốn giữ qua các lần mở. */
+async function nhomNho(rong) {
+    const M = await mo({ rong, duong: '#/tet', truoc: (p) => p.addInitScript(() => {
+        const goc = history.replaceState;
+        window.__ghi = 0;
+        history.replaceState = function ghi(...a) { window.__ghi++; if (window.__camGhi) throw new DOMException('quá 100 lần', 'SecurityError'); return goc.apply(this, a); };
+    }) }), ten = `${rong}px`;
+    const di = async (r) => { await bamMenu(M, r); await xong(M); };
+    const o = (id) => trang(M, (i) => document.getElementById(i)?.value, id);
+    const lich = () => trang(M, () => document.querySelector('#sx-cal .bc-cal-title')?.textContent);
+    const doiLich = async (n = 1) => { for (let i = 0; i < n; i++) { await M.page.click('#sx-cal [data-cal-nav="-1"]'); await nghi(50); await xong(M); } return lich(); };
+    const chonThang = async (id, i) => {
+        const v = await trang(M, ([x, n]) => document.getElementById(x).options[n].value, [id, i]);
+        await M.page.selectOption(`#${id}`, v);
+        await nghi(50);
+        await xong(M);
+        return v;
+    };
+
+    await di('/nhap-tp');
+    const goc = await o('nt-thang'), a1 = await chonThang('nt-thang', 3), y1 = await cuon(M, 0.5);
+    await di('/thang');
+    await di('/nhap-tp');
+    const b1 = await chonThang('nt-thang', 5), y2 = await cuon(M, 0.7);
+    await di('/tet');
+    const kq = [];
+    for (const buoc of [-1, -2, 2]) { await M.page.evaluate((n) => history.go(n), buoc); await nghi(100); await xong(M); kq.push([await o('nt-thang'), await cho(M)]); }
+    await taiLai(M);
+    kq.push([await o('nt-thang'), await cho(M)]);
+    await M.page.evaluate(() => history.go(-2));
+    await nghi(100);
+    await xong(M);
+    kq.push([await o('nt-thang'), await cho(M)]);
+    kiem(`${ten}: Nhập TP mở hai lần, mỗi lần chọn một tháng (${a1}, ${b1}): Quay lại, nhảy hai bước, F5 thì mỗi mục đúng tháng và chỗ của nó`,
+        new Set([goc, a1, b1]).size === 3 && J(kq) === J([[b1, y2], [a1, y1], [b1, y2], [b1, y2], [a1, y1]]), J([goc, a1, b1, y1, y2, kq]));
+
+    // Máy chủ chậm: chọn tháng xong đã sang màn khác khi số chưa về
+    await di('/kiem-ke');
+    M.tre = 1200;
+    const c1 = await trang(M, () => document.getElementById('kk-thang').options[3].value);
+    await M.page.selectOption('#kk-thang', c1);
+    await nghi(80);
+    M.tre = 0;
+    await di('/tet');
+    await lui(M);
+    kiem(`${ten}: chọn tháng ${c1} ở Kiểm kê, số chưa về đã sang màn khác: Quay lại vẫn là tháng đó`, await o('kk-thang') === c1, await o('kk-thang'));
+
+    // Máy bận, bấm liền hai màn: màn giữa chưa vẽ ra thì không được nhận lựa chọn của màn trước (cả hai cùng có ô tháng)
+    await di('/van-chuyen');
+    const macDinh = await o('vc-thang');
+    await di('/nhap-tp');
+    const d1 = await chonThang('nt-thang', 4);
+    await trang(M, () => { location.hash = '#/van-chuyen'; location.hash = '#/tet'; });
+    await nghi(50);
+    await xong(M);
+    await lui(M);
+    const giua = await o('vc-thang');
+    await lui(M);
+    kiem(`${ten}: Nhập TP đang ở tháng ${d1}, bấm liền Vận chuyển rồi Hàng Tết: lùi về Vận chuyển vẫn tháng ${macDinh}, lùi nữa thì Nhập TP vẫn tháng ${d1}`,
+        d1 !== macDinh && giua === macDinh && await o('nt-thang') === d1, J([d1, macDinh, giua, await o('nt-thang')]));
+
+    await di('/sx-tet');
+    const lich0 = await lich(), lich2 = await doiLich(2);
+    await M.page.selectOption('#sx-sort', 'name');
+    await M.page.fill('#sx-q', 'a');
+    await di('/ngay');   // rời đi ngay, chưa hết 0,2 giây chờ của ô tìm
+    const [ghi1, dungLau] = await trang(M, async () => {
+        const e = document.getElementById('ng-q');
+        let truoc = performance.now(), lau = 0;   // máy bận nên có lúc dừng lâu giữa hai phím: mỗi lần dừng thì được ghi một lần
+        window.__ghi = 0;
+        for (const x of 'khach hang so mot hai ba bon') {
+            e.value += x;
+            e.dispatchEvent(new Event('input', { bubbles: true }));
+            await new Promise((ok) => { setTimeout(ok, 20); });
+            const nay = performance.now();
+            if (nay - truoc > 400) lau++;
+            truoc = nay;
+        }
+        return [window.__ghi, lau];
+    });
+    await M.page.waitForFunction((n) => window.__ghi > n, ghi1, { timeout: 5000 }).catch(() => {});
+    await nghi(700);
+    const ghi2 = await trang(M, () => window.__ghi), y3 = await cuon(M, 0.5);
+    await taiLai(M);
+    await lui(M);
+    const ve = [await lich(), await o('sx-sort'), await o('sx-q')];
+    await tien(M);
+    kiem(`${ten}: SX Hàng Tết lùi lịch tới ${lich2}, đổi cách sắp, gõ tìm rồi đi ngay; Theo ngày gõ tìm, F5: Quay lại, Tiến thì cả hai màn còn nguyên`,
+        lich2 !== lich0 && J(ve) === J([lich2, 'name', 'a']) && await o('ng-q') === 'khach hang so mot hai ba bon' && await cho(M) === y3, J([lich0, lich2, ve, await o('ng-q'), y3, await cho(M)]));
+    kiem(`${ten}: gõ liền 28 chữ chỉ ghi lịch sử một lần, khi đã ngừng gõ (Safari chỉ cho khoảng 100 lần trong 30 giây)`, ghi1 <= dungLau && ghi2 === ghi1 + 1, J([ghi1, dungLau, ghi2]));
+
+    // Bấm nút Quay lại của trình duyệt ngay sau phím cuối: không có cú bấm liên kết nào để kịp ghi
+    await M.page.fill('#ng-q', 'xyz');
+    await lui(M);
+    await tien(M);
+    const ngay1 = [await o('ng-q')];
+    await taiLai(M);
+    ngay1.push(await o('ng-q'));
+    // Vừa gõ đã tải lại trang, trong cùng một nhịp: chưa hết nửa giây chờ ghi
+    await Promise.all([M.page.waitForEvent('load'), trang(M, () => { const e = document.getElementById('ng-q'); e.value = 'moi'; e.dispatchEvent(new Event('input', { bubbles: true })); location.reload(); }).catch(() => {})]);
+    await xong(M);
+    await M.page.waitForFunction(() => JSON.stringify(history.state.bcChon).includes('moi'), null, { timeout: 5000 }).catch(() => ngay1.push('không vào history.state'));
+    ngay1.push(await o('ng-q'));
+    // Điện thoại bỏ trang nằm nền mà không báo: vừa chuyển sang app khác là phải ghi ngay. Bản gửi cho lần tải lại thì dùng xong đã bỏ
+    ngay1.push(await trang(M, () => {
+        const e = document.getElementById('ng-q');
+        e.value = 'nam nen';
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+        return [JSON.stringify(history.state.bcChon).includes('nam nen'), sessionStorage.getItem('bc_chon')];
+    }));
+    await di('/tet');
+    await di('/sx-tet');
+    await di('/ngay');
+    const nhuMoi = [await o('ng-q')];
+    await lui(M);
+    nhuMoi.push(await lich());
+    kiem(`${ten}: gõ xong bấm ngay Quay lại rồi Tiến vẫn còn chữ, F5 cũng còn, gõ xong F5 ngay hay chuyển ngay sang app khác cũng còn; mở từ menu thì ô tìm trống, lịch SX Hàng Tết về ${lich0}`,
+        J(ngay1) === J(['xyz', 'xyz', 'moi', [true, null]]) && J(nhuMoi) === J(['', lich0]), J([ngay1, nhuMoi]));
+
+    // Bấm mục menu của đúng màn đang xem: mục cũ bị thay, màn hình đứng yên. Chrome giữ history.state, theo chuẩn thì trình duyệt xoá nó.
+    const lich3 = await doiLich(3);
+    await trang(M, () => document.querySelector('#bc-sidebar a[data-route="/sx-tet"]').click());
+    await nghi(100);
+    await trang(M, () => { history.replaceState(null, ''); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await xong(M);
+    const yen = await lich();
+    await di('/tet');
+    await lui(M);
+    const ve3 = await lich();
+    await taiLai(M);
+    kiem(`${ten}: đang ở ${lich3} mà bấm lại đúng mục SX Hàng Tết trên menu: màn đứng yên; sang màn khác rồi Quay lại, F5 vẫn ${lich3}`, lich3 !== lich0 && [yen, ve3, await lich()].every((x) => x === lich3),
+        J([lich3, yen, ve3, await lich()]));
+
+    // Safari không cho ghi lịch sử nữa: lựa chọn vẫn còn trong trang
+    await trang(M, () => { window.__camGhi = true; });
+    const lich4 = await doiLich(1);
+    await trang(M, () => { location.hash = '#/tet'; });
+    await nghi(50);
+    await xong(M);
+    await trang(M, () => { window.__camGhi = false; });
+    await lui(M);
+    const ve4 = await lich();
+    await nghi(700);
+    await taiLai(M);
+    kiem(`${ten}: trình duyệt từ chối ghi lịch sử lúc lùi lịch tới ${lich4}: Quay lại vẫn ${lich4}, ghi lại được rồi thì F5 cũng còn`, lich4 !== lich3 && ve4 === lich4 && await lich() === lich4,
+        J([lich3, lich4, ve4, await lich()]));
+
+    // Theo ngày ghi tháng lên địa chỉ. Bấm lại mục menu của màn đang xem thì có hai mục trùng địa chỉ: trình duyệt không báo là đã sang mục khác
+    const mucNgay = async () => [await trang(M, () => location.hash), await o('ng-q')];
+    await di('/ngay');
+    await M.page.fill('#ng-q', 'a');
+    const trung = [await mucNgay()];
+    await di('/ngay');
+    trung.push(await mucNgay());
+    for (const buoc of [-1, 1, -1]) { await M.page.evaluate((n) => history.go(n), buoc); await nghi(100); await xong(M); trung.push(await mucNgay()); }
+    kiem(`${ten}: Theo ngày bấm lại mục menu, hai mục lịch sử trùng địa chỉ: mục sau ô tìm trống, Quay lại thì còn chữ tìm của mục trước, Tiến thì lại trống`,
+        new Set(trung.map((x) => x[0])).size === 1 && J(trung.map((x) => x[1])) === J(['a', '', 'a', '', 'a']), J(trung));
+    await dong(M, `${ten}, nhớ lựa chọn theo mục`);
 }
 
 // ─── Câu báo lỗi ─────────────────────────────────────────────────────────────
@@ -2393,12 +2680,14 @@ async function nhomMayBang() {
 }
 
 // ─── Chạy ────────────────────────────────────────────────────────────────────
-const KHUC = 3, NHOM = [
+const KHUC = 3, KHUC_XET = Math.min(KHUC, CHI_MAN.length || KHUC), NHOM = [
     ...[1366, 390].flatMap((r) => Array.from({ length: KHUC }, (_, i) => ['man', () => nhomMan(r, i, KHUC)])),
     ['man', () => nhomMan(390, 0, 1, 'xem')],
     ...[1366, 390].flatMap((r) => [['cham', () => nhomCham(r)], ['cham', () => nhomKhoiTren(r)], ['cham', () => nhomTreo(r)], ['giu', () => nhomGiu(r)], ...[0, 1].map((i) => ['giu', () => nhomThuLai(r, i, 2)]), ['giu', () => nhomTruot(r)], ['giu', () => nhomNen(r)], ['giu', () => nhomDocDo(r)], ['muc', () => nhomMuc(r)]]),
     ...[1366, 390].flatMap((r) => [['doc', () => nhomDungYen(r)], ['doc', () => nhomDoiThang(r)], ['doc', () => nhomBam(r)]]), ['giu', nhomVuot], ['giu', nhomNgang], ...Array.from({ length: 4 }, (_, i) => ['nut', () => nhomNut(i, 4)]), ['nut', nhomTep],
     ...[1366, 390].flatMap((r) => Array.from({ length: 2 }, (_, i) => ['loi', () => nhomLoi(r, i, 2)])), ['loi', () => nhomLoi(390, 0, 1, 'xem')], ...[0, 1].map((i) => ['loi', () => nhomVeMuon(i, 2)]),
+    ['nho', () => nhomNho(1366)], ['nho', () => nhomNho(390)],
+    ...[1366, 390].flatMap((r) => Array.from({ length: KHUC_XET }, (_, i) => [['bang', () => nhomBang(r, i, KHUC_XET)], ['chon', () => nhomChon(r, i, KHUC_XET)]]).flat()),
     ['rieng', () => nhomRieng(1366)], ['rieng', () => nhomRieng(390)], ['rieng', nhomNhap], ['rieng', nhomTuMoi],
     ...[320, 390, 1366].map((r) => ['hinh', () => nhomHinh(r)]), ['hinh', nhomMayBang],
 ].filter(([t]) => !CHON.size || CHON.has(t));

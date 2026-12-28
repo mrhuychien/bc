@@ -14,6 +14,7 @@ import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
 import { hideBtn, bindHide } from '../components/hide-item.js';
+import { daChon, doiChon, giuChon, layChon, nhoChon } from '../lib/nho-chon.js';
 
 const state = { from: null, to: null, rows: [], tab: 'tet', sort: 'stock', q: '', year: null, month: null, days: [] };
 let luot = 0, luotLich = 0;   // lượt tải mới nhất của danh sách, của lịch: lượt cũ về sau thì bỏ
@@ -134,7 +135,7 @@ function paintStats() {
         { key: 'traditional', label: g.traditional || 'Truyền thống', count: counts.traditional },
         { key: 'other', label: 'Khác', count: counts.other },
     ], state.tab, 'sx'));
-    bindTabs(document.getElementById('sx-tabs'), 'sx', (k) => { state.tab = k; paintProducts(); });
+    bindTabs(document.getElementById('sx-tabs'), 'sx', (k) => { doiChon(state, 'tab', k); paintProducts(); });
 }
 
 function paintMonthAvg() {
@@ -175,6 +176,7 @@ async function loadMonth(year, month) {
     state.year = year; state.month = month;
     const el = document.getElementById('sx-cal'), my = ++luotLich;
     if (!el) return;
+    nhoChon('lich', [year, month]);
     el.innerHTML = skeleton(360);
     try {
         const res = await api.sx.dailySummary(year, month);
@@ -219,6 +221,7 @@ function paintDiag(d) {
 
 async function loadItems() {
     const my = ++luot, o = ['sx-from', 'sx-to'].map((i) => document.getElementById(i)), luc = o.map((e) => e?.value);
+    nhoChon('khoang', [state.from, state.to]);
     state.rows = null;
     fill('sx-stats', skeletonGrid(2, 150, 'bc-grid-2'));
     fill('sx-prods', skeleton(96, 4, 8));
@@ -242,6 +245,8 @@ async function loadItems() {
 }
 
 export async function render({ container, isCurrent }) {
+    layChon(state, 'tab', 'sort', 'q');
+    [state.from, state.to] = giuChon('khoang', [state.from, state.to]);
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Sản xuất Hàng Tết</div>
@@ -280,8 +285,9 @@ export async function render({ container, isCurrent }) {
         paintStats();
         paintProducts();
     });
-    document.getElementById('sx-sort').addEventListener('change', (e) => { state.sort = e.target.value; paintProducts(); });
-    document.getElementById('sx-q').addEventListener('input', debounce((e) => { state.q = e.target.value; paintProducts(); }, 200));
+    document.getElementById('sx-sort').addEventListener('change', (e) => { doiChon(state, 'sort', e.target.value); paintProducts(); });
+    const loc = debounce(paintProducts, 200);
+    document.getElementById('sx-q').addEventListener('input', (e) => { doiChon(state, 'q', e.target.value); loc(); });
     document.getElementById('sx-apply').addEventListener('click', () => {
         const f = document.getElementById('sx-from').value, t = document.getElementById('sx-to').value;
         if (f && t && f > t) return;
@@ -306,5 +312,5 @@ export async function render({ container, isCurrent }) {
     // Tháng lịch mặc định: tháng hôm nay nếu nằm trong khoảng lọc; trước khoảng → tháng đầu
     // (vd 15/06 xem mùa 01/10 → 30/04 thì mở tháng 10); sau khoảng → tháng cuối.
     const ref = state.from && now < state.from ? state.from : (state.to && now > state.to ? state.to : now);
-    await loadMonth(Number(ref.slice(0, 4)), Number(ref.slice(5, 7)));
+    await loadMonth(...(daChon('lich') || [Number(ref.slice(0, 4)), Number(ref.slice(5, 7))]));   // Quay lại, Làm mới: tháng đang xem
 }

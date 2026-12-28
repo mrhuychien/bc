@@ -10,6 +10,7 @@ import { showToast } from '../components/toast.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
+import { daChon, nhoChon } from '../lib/nho-chon.js';
 
 function fmtDT(s) {
     if (!s) return '—';
@@ -28,7 +29,7 @@ async function loadHidden() {
         if (my !== luotAn) return;
         fill('an-count', `${res.rows.length} mã đang ẩn`);
         fill('an-list', res.rows.length ? dataTable({
-            rows: res.rows, sortKey: 'hidden_on', sortDir: 'desc', emptyMessage: 'Chưa ẩn mã nào',
+            rows: res.rows, nho: ['an'], sortKey: 'hidden_on', sortDir: 'desc', emptyMessage: 'Chưa ẩn mã nào',
             columns: [
                 { key: 'item_name', label: 'Sản phẩm', align: 'left',
                     render: (r) => `<b>${escapeHtml(r.item_name || r.item_code)}</b><div class="bc-muted" style="font-size:.75rem">${escapeHtml(r.item_code)}${r.item_group ? ' · ' + escapeHtml(r.item_group) : ''}</div>` },
@@ -81,7 +82,10 @@ export async function render({ container }) {
         </div>
         <div class="bc-section-title">Đang ẩn</div>
         <div class="bc-card"><div id="an-list"></div></div>`;
-    document.getElementById('an-q').addEventListener('input', debounce(search, 300));
+    const oTim = document.getElementById('an-q'), tim = debounce(search, 300);
+    oTim.value = daChon('tim') || '';
+    oTim.addEventListener('input', () => { nhoChon('tim', oTim.value || undefined); tim(); });
+    search();
     document.getElementById('an-results').addEventListener('click', async (e) => {
         const b = e.target.closest('[data-hide-code]');
         if (!b) return;

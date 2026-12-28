@@ -14,6 +14,7 @@ import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
+import { daChon, giuChon, nhoChon } from '../lib/nho-chon.js';
 
 const charts = chartRegistry();
 const state = { thang: '', d: null, open: null };  // thang: CHỈ tháng người xem đã chọn và tải được — trống = tháng hiện tại
@@ -159,6 +160,7 @@ async function toggleDay(tr) {
     const wasOpen = state.open === date;
     closeDetail();
     state.open = null;
+    nhoChon('ngay', wasOpen ? undefined : date);
     if (wasOpen) return;
     state.open = date;
     tr.setAttribute('aria-expanded', 'true');
@@ -199,7 +201,7 @@ function bindDays() {
 function itemsHtml(d) {
     const g = d.groups || [];
     return `${g.length ? `<div id="sh-groups">${kpiGrid(g.map((x) => ({ label: x.label, value: fmtNum(x.hop), sub: fmtPct(x.pct) })), 3)}</div>` : ''}
-        <div class="bc-mt-3" id="sh-item-table">${dataTable({ rows: d.items, sortKey: 'hop', pageSize: 10, scrollButtons: false,
+        <div class="bc-mt-3" id="sh-item-table">${dataTable({ rows: d.items, nho: ['ma', d.meta.thang], sortKey: 'hop', pageSize: 10, scrollButtons: false,
             emptyMessage: 'Chưa có mã nào được ghi hộp',
             columns: [
                 { key: 'short_name', label: 'Mã / tên', align: 'left', sortValue: (r) => r.short_name || r.item_code,
@@ -292,7 +294,7 @@ function lechWords(v) {
     const [num, word] = v < -EPS ? [`${signed(v)} hộp`, 'chưa nhập kho'] : (v > EPS ? [`${signed(v)} hộp`, 'nhập vượt số ghi'] : ['0', 'khớp']);
     return `${num}<span class="sh-cmp-dot"> · </span><span class="sh-cmp-word">${word}</span>`;
 }
-const cmpState = { c: null, chip: 'all' };
+const cmpState = { c: null, chip: 'all', nhom: [] };  // nhom: [tháng, chip] chọn gần nhất
 const cmpCharts = chartRegistry();
 let cmpSeq = 0;
 
@@ -366,7 +368,7 @@ function chipRows(items, key) {
     return items;
 }
 function cmpItemTable(items) {
-    return dataTable({ rows: chipRows(items, cmpState.chip), pageSize: 10, scrollButtons: false,
+    return dataTable({ rows: chipRows(items, cmpState.chip), nho: ['doi-chieu', cmpState.c.meta.thang, cmpState.chip], pageSize: 10, scrollButtons: false,
         emptyMessage: cmpState.chip === 'all' ? 'Không có mã nào' : 'Không có mã nào trong nhóm này',
         columns: [
             { key: 'short_name', label: 'Mã / tên', align: 'left', sortValue: (r) => r.short_name || r.item_code,
@@ -391,6 +393,8 @@ function bindChips() {
         const b = e.target.closest('[data-cmp-chip]');
         if (!b || !cmpState.c) return;
         cmpState.chip = b.dataset.cmpChip;
+        cmpState.nhom = [cmpState.c.meta.thang, cmpState.chip];
+        nhoChon('nhom', cmpState.nhom);
         document.querySelectorAll('#sh-cmp-chips [data-cmp-chip]').forEach((x) => {
             const on = x.dataset.cmpChip === cmpState.chip;
             x.classList.toggle('bc-active', on);
@@ -479,7 +483,9 @@ async function loadCmp(isCurrent, thang, refresh) {
                 message: 'Thiếu bảng ghi hộp hoặc bảng phiếu nhập thành phẩm của app Sản xuất.' }));
             return;
         }
-        if (cmpState.c?.meta?.thang !== c.meta.thang) cmpState.chip = 'all';  // đổi tháng → về "Tất cả"
+        if (cmpState.nhom[0] !== c.meta.thang) cmpState.nhom = [c.meta.thang, 'all'];  // đổi tháng → về "Tất cả"
+        nhoChon('nhom', cmpState.nhom);
+        cmpState.chip = cmpState.nhom[1];
         cmpState.c = c;
         fill('sh-cmp', cmpHtml(c));
         bindChips();
@@ -502,12 +508,13 @@ async function loadCmp(isCurrent, thang, refresh) {
 // ─── Tải ─────────────────────────────────────────────────────────────────────
 /** Xin số của một tháng: khung chờ ở mọi khối rồi tải. */
 function xin(isCurrent, thang, chon, refresh) {
+    if (chon) nhoChon('thang', thang);
     SECTIONS.forEach((id) => fill(id, skeleton(120)));
     fill('sh-cmp', skeleton(160));
     load(isCurrent, thang, chon, refresh);
 }
 
-async function load(isCurrent, thang = state.thang, chon = false, refresh = false) {
+async function load(isCurrent, thang, chon = false, refresh = false) {
     const my = ++seq;
     const alive = () => my === seq && isCurrent();
     charts.destroy();
@@ -544,6 +551,9 @@ async function load(isCurrent, thang = state.thang, chon = false, refresh = fals
             bindDays();
             fill('sh-items', itemsHtml(d));
         }
+        // Quay lại, Làm mới: ngày đang mở thì mở lại. Đổi tháng thì thôi.
+        const mo = document.querySelector(`#sh-day-table tr.bc-clickable[data-date="${daChon('ngay')}"]`);
+        if (mo) toggleDay(mo); else nhoChon('ngay', undefined);
         fill('sh-trend', trendHtml(d));
         // Biểu đồ lỗi (CDN chặn / mạng yếu) chỉ thay khung biểu đồ, không xoá số đã hiện.
         try { await drawCharts(d, alive, empty); } catch (e) {
@@ -579,5 +589,6 @@ export async function render({ container, isCurrent }) {
         <div class="bc-section-title">12 tháng</div>
         <div class="bc-card"><div id="sh-trend">${skeleton(200)}</div></div>
         <div class="bc-note bc-mt-3" id="sh-note">${escapeHtml(NOTE)}</div>`;
-    await load(isCurrent);
+    cmpState.nhom = giuChon('nhom', cmpState.nhom);
+    await load(isCurrent, giuChon('thang', state.thang));
 }

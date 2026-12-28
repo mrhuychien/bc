@@ -39,6 +39,12 @@ for t in render redact llm store rules_kd rules_kho rules_cn rules_vc rules_ns h
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 done
 echo "═══ lunar_check.mjs"; node lunar_check.mjs | tail -1 || fail=1
+# Nhớ lựa chọn khi Quay lại (nhóm bang, chon của ui_khung.mjs): bộ dữ liệu mẫu nào cũng chỉ có số ở vài màn, nên mỗi bộ xét mấy màn đó
+nho() {  # <cổng người xem> <cổng quản trị> <các màn, cách nhau dấu phẩy>
+	echo "═══ ui_khung.mjs nhớ lựa chọn $3"
+	out=$(KHUNG_NHOM=bang,chon KHUNG_MAN="$3" node ui_khung.mjs "http://127.0.0.1:$1" "http://127.0.0.1:$2" 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+}
 if node -e "require('playwright')" 2>/dev/null; then
 	pkill -f '^python3 -B server.py 812' || true; sleep 0.5  # server cũ còn giữ cổng = code + cache cũ
 	python3 -B seed_ui2.py >/dev/null && (env -u BC_OLD_PUBLIC python3 -B server.py 8124 > /tmp/bc-ui-server.log 2>&1 &) && sleep 1
@@ -58,6 +64,7 @@ if node -e "require('playwright')" 2>/dev/null; then
 		echo "═══ $u"; out=$(node "$u" http://127.0.0.1:8127 2>&1); rc=$?
 		echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	done
+	nho 8127 8127 /ton-kho,/han-dung,/kiem-ke,/nhap-tp
 	# Thời gian thực trên seed có sổ kho: số mã có tồn từng kho (danh sách kho rỗng thì trượt)
 	echo "═══ ui_check.mjs /thoi-gian-thuc (seed Kho)"; out=$(BC_UI_KHO=1 node ui_check.mjs http://127.0.0.1:8127 /thoi-gian-thuc 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
@@ -82,6 +89,7 @@ if node -e "require('playwright')" 2>/dev/null; then
 	sleep 1.5
 	echo "═══ ui_san_xuat.mjs"; out=$(node ui_san_xuat.mjs http://127.0.0.1:8160 http://127.0.0.1:8161 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	nho 8160 8161 /san-xuat
 	BC_TEST_DB=bc_test_sxh_ui python3 -B seed_ui_san_xuat.py nosx >/dev/null || fail=1
 	echo "═══ ui_san_xuat.mjs nosx"; out=$(node ui_san_xuat.mjs http://127.0.0.1:8160 http://127.0.0.1:8161 nosx 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
@@ -99,6 +107,7 @@ if node -e "require('playwright')" 2>/dev/null; then
 	sleep 1.5
 	echo "═══ ui_ngay.mjs"; out=$(node ui_ngay.mjs http://127.0.0.1:8164 http://127.0.0.1:8165 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	nho 8164 8165 /ngay
 	pkill -f 'server.py 816[45]' || true
 	# Chi tiết công nợ: danh sách từng khách (#/cong-no), từng nhà cung cấp (#/phai-tra) và trang của mỗi người, hai vai trên seed riêng
 	# (DB bc_test_cn_uit, cổng 8190 người xem / 8191 quản trị); lượt phụ "khong_mt": site không có bảng kê chuỗi, siêu thị tính tuổi nợ như khách khác
@@ -122,6 +131,7 @@ if node -e "require('playwright')" 2>/dev/null; then
 	sleep 1.5
 	echo "═══ ui_hd.mjs"; out=$(node ui_hd.mjs http://127.0.0.1:8187 http://127.0.0.1:8186 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	nho 8187 8186 /hoat-dong
 	pkill -f 'server.py 818[67]' || true
 	# Lịch sử bán hàng: #/lich-su (cổng 8170 / 8171), trang quản trị "Nạp số hệ thống cũ" #/nap-lich-su (8172 / 8173), rồi số cũ
 	# trong năm báo cáo khác (8174 – 8177). Ba bộ tự seed, tự mở và tự dừng máy chủ của mình ("hôm nay" là của tiến trình máy chủ)
@@ -130,6 +140,19 @@ if node -e "require('playwright')" 2>/dev/null; then
 		echo "═══ ui_$u.mjs"; out=$(BC_TEST_DB=bc_test_${u}_ui node "ui_$u.mjs" 2>&1); rc=$?
 		echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	done
+	# Vẫn hai bộ dữ liệu đó: chỉ khi đã nạp số cũ thì Tết, Lịch sử, bảng so với năm trước và bảng khớp tên mới có dòng
+	pkill -f 'seed_ui_ls_(kd|nap).py serve 817[2-5]' || true; sleep 0.5
+	so_cu=$(mktemp -d)
+	BC_TEST_DB=bc_test_ls_kd_ui python3 -B seed_ui_ls_kd.py seed "$so_cu/kd.json" >/dev/null || fail=1
+	BC_TEST_DB=bc_test_ls_nap_ui python3 -B seed_ui_ls_nap.py seed-loaded "$so_cu" >/dev/null || fail=1
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_ls_kd_ui python3 -B seed_ui_ls_kd.py serve 8174 2026-12-15 > /tmp/bc-ui-ls-kd-v.log 2>&1 &)
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_ls_kd_ui BC_UI_USER=Administrator python3 -B seed_ui_ls_kd.py serve 8175 2026-12-15 > /tmp/bc-ui-ls-kd-a.log 2>&1 &)
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_ls_nap_ui BC_UI_USER=Administrator python3 -B seed_ui_ls_nap.py serve 8173 > /tmp/bc-ui-ls-nap-a.log 2>&1 &)
+	sleep 1.5
+	nho 8174 8175 /tet,/lich-su,/tong-quan,/tinh-thanh
+	nho 8173 8173 /nap-lich-su
+	pkill -f 'seed_ui_ls_(kd|nap).py serve 817[2-5]' || true
+	rm -rf "$so_cu"
 	# Trợ lý AI: #/tro-ly + #/ai (LLM giả, hàng đợi giả, chặn mạng) — 2 lượt seed riêng (fresh / stale)
 	for pass in fresh stale; do
 		pkill -f 'seed_ui_ai.py serve 812[89]' || true; sleep 0.5
@@ -139,6 +162,7 @@ if node -e "require('playwright')" 2>/dev/null; then
 		sleep 1.5
 		echo "═══ ui_ai.mjs $pass"; out=$(node ui_ai.mjs http://127.0.0.1:8128 http://127.0.0.1:8129 $pass 2>&1); rc=$?
 		echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+		[ $pass = stale ] || nho 8128 8129 /tro-ly,/ai
 	done
 	pkill -f 'seed_ui_ai.py serve 812[89]' || true
 	# Hỏi đáp (P3): #/hoi-dap hai vai — API thật (guard), máy hỏi đáp theo kịch bản (seed_ui_qa.py); seed lại mỗi lượt

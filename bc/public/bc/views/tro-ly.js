@@ -12,6 +12,7 @@ import { escapeHtml, fmtDate, fmtNum, daysBetween, isoOf, parseISO, todayISO } f
 import { showToast } from '../components/toast.js';
 import { skeleton } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
+import { doiChon, layChon } from '../lib/nho-chon.js';
 
 // Thứ tự nhóm = registry.GROUPS của máy chủ (chỉ khoá — nhãn và việc nào có lấy từ dữ liệu). Nhóm lạ xếp sau.
 const GROUP_ORDER = ['kinh-doanh', 'kho-sx', 'van-chuyen', 'tai-chinh', 'nhan-su', 'attp', 'kiem-soat', 'he-thong'];
@@ -243,7 +244,7 @@ function cardEl(id) { return document.querySelector(`[data-ai-card="${CSS.escape
 
 function flash(id) {
     if (!(st.feed?.insights || []).some((x) => x.id === id)) return;
-    if (!cardEl(id)) { st.group = 'all'; paintChips(); paintList(); }
+    if (!cardEl(id)) { doiChon(st, 'group', 'all'); paintChips(); paintList(); }
     const el = cardEl(id);
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -298,6 +299,7 @@ async function onAction(btn) {
 
 export async function render({ container, isCurrent }) {
     st.feed = null;
+    layChon(st, 'group', 'closed');
     container.innerHTML = `<div id="tl-root">
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">Trợ lý AI</div>
@@ -318,12 +320,12 @@ export async function render({ container, isCurrent }) {
         const b = e.target.closest('[data-brief]');
         if (b) { flash(b.dataset.brief); return; }
         const c = e.target.closest('[data-chip]');
-        if (c) { st.group = c.dataset.chip; paintChips(); paintList(); return; }
+        if (c) { doiChon(st, 'group', c.dataset.chip); paintChips(); paintList(); return; }
         const a = e.target.closest('[data-act]');
         if (a && isAdmin()) onAction(a);
     });
     root.addEventListener('change', (e) => {
-        if (e.target.id === 'tl-closed') { st.closed = e.target.checked; load(isCurrent); }
+        if (e.target.id === 'tl-closed') { doiChon(st, 'closed', e.target.checked); load(isCurrent); }
     });
     qaButton(isCurrent);
     await load(isCurrent);

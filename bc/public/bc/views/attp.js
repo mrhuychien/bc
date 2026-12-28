@@ -9,6 +9,7 @@ import { dataTable } from '../components/data-table.js';
 import { skeleton, skeletonGrid } from '../components/skeleton.js';
 import { emptyState, errorState } from '../components/empty-state.js';
 import { thuLai } from '../lib/loi.js';
+import { doiChon, layChon } from '../lib/nho-chon.js';
 import { reload } from '../lib/router.js';
 
 const DEN = { do: { cls: 'bc-attp-do', label: 'Cần xử lý ngay' }, vang: { cls: 'bc-attp-vang', label: 'Cần theo dõi' },
@@ -71,7 +72,7 @@ function reportHtml(r) {
     const dat = (ok) => (ok === true ? '<span class="bc-badge bc-badge-success">Đạt</span>'
         : ok === false ? '<span class="bc-badge bc-badge-danger">Chưa đạt</span>' : '<span class="bc-muted">—</span>');
     const main = dataTable({
-        rows, pageSize: 20, emptyMessage: 'Chưa có số liệu',
+        rows, nho: ['chi-so', r.thang], pageSize: 20, emptyMessage: 'Chưa có số liệu',
         columns: [
             { key: 'ten', label: 'Chỉ số', align: 'left', sortable: false,
                 render: (x) => `${escapeHtml(x.ten)}${x.kieu === 'hien_tai' ? ' <span class="bc-muted">(hiện tại)</span>' : ''}` },
@@ -85,7 +86,7 @@ function reportHtml(r) {
     });
     const months = Object.keys((r.bang.find((x) => x.kieu === 'thang') || {}).thang || {}).sort();
     const byMonth = dataTable({
-        rows: r.bang.filter((x) => x.kieu === 'thang'), pageSize: 20,
+        rows: r.bang.filter((x) => x.kieu === 'thang'), nho: ['theo-thang', r.thang], pageSize: 20,
         columns: [{ key: 'ten', label: 'Chỉ số', align: 'left', sortable: false },
             ...months.map((m) => ({ key: m, label: `T${Number(m.slice(5))}`, sortable: false, render: (x) => val(x.thang[m], x.don_vi) }))],
     });
@@ -109,13 +110,14 @@ async function loadReport(isCurrent) {
         thuLai(fill('attp-report', chon + errorState(err)), () => (document.querySelector('#attp-overview [data-loi]') ? reload() : loadReport(isCurrent)));
     }
     document.getElementById('attp-thang')?.addEventListener('change', (e) => {
-        state.thang = e.target.value;
+        doiChon(state, 'thang', e.target.value);
         fill('attp-report', skeleton(220));
         loadReport(isCurrent);
     });
 }
 
 export async function render({ container, isCurrent }) {
+    layChon(state, 'thang');
     container.innerHTML = `
         <div class="bc-view-banner">
             <div><div class="bc-view-banner-title">An toàn thực phẩm</div>
