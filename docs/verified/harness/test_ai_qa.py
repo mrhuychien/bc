@@ -9,8 +9,9 @@ bị chặn.
 Phần:
   A dựng     B danh mục + kiểm tham số + mô tả công cụ theo vai / mảng ẩn     C vòng lặp (khối gửi lại nguyên, mọi
   tool_result trong MỘT tin, ≤ 6 bước, ≤ 7 lượt, buộc trả lời, 150 giây, lỗi)     D đối chiếu số (bảng ≥ 40 dòng + qua
-  câu hỏi thật)     E che tên (khách / NCC / người, tên gõ trong câu hỏi, tên một từ ngắn, lịch sử, bối cảnh)     F
-  quản trị: get_schema / run_select (chỉ đọc thật, cột người → NV#, câu bị chặn, tài khoản có quyền ghi)     G giới hạn +
+  câu hỏi thật)     E che tên (khách / NCC / người, tên gõ trong câu hỏi, tên một từ ngắn, lịch sử, bối cảnh; tên chuỗi
+  siêu thị: câu hỏi, lịch sử và gói số Phải thu cùng một mã)     F quản trị: get_schema / run_select (chỉ đọc thật, cột
+  người → NV#, ô tên chuỗi → KH#, câu bị chặn, tài khoản có quyền ghi)     G giới hạn +
   mọi lý do từ chối     H riêng tư (không gì của câu hỏi / câu trả lời / kết quả trong bảng / log; khoá + mật khẩu không
   lọt; người khác không đọc được câu trả lời; 30 phút)     I lượt gọi hỏi đáp không ăn 30 lượt / ngày của lượt sáng.
 
@@ -63,6 +64,7 @@ KH_SO, KH_SO_ID = "Đại lý 365", "KH-365"               # tên khách có ch�
 NCC_TEN, NCC_ID = "Nhà cung cấp Hoà Bình Xanh", "NCC-HOA-BINH"
 NGUOI, NGUOI_TEN = "ke.toan.qa@hgc.vn", "Trần Thị Kế Toán"
 NV_TEN = "Phạm Văn Kiểm Định"
+CHUOI_A, CHUOI_B = "Chuỗi thử A", "ThuNghiemMart"      # chuỗi siêu thị: A có khách đang nợ, B chỉ có ở bảng kê thanh toán
 MARK_Q, MARK_A = "MARKQ7731", "MARKA5512"           # dấu của câu hỏi / câu trả lời — không được nằm trong bảng / log
 
 
@@ -78,6 +80,9 @@ insert("Customer", name=KH_DAI_ID, customer_name=KH_DAI, customer_group="NPP", o
 insert("Customer", name=KH_NGAN_ID, customer_name=KH_NGAN, customer_group="NPP", owner=NGUOI)
 insert("Customer", name=KH_SO_ID, customer_name=KH_SO, customer_group="NPP", owner=NGUOI)
 insert("Supplier", name=NCC_ID, supplier_name=NCC_TEN)
+frappe.db.sql("UPDATE `tabCustomer` SET custom_mt_chain = %s WHERE name = 'COOP-1'", (CHUOI_A,))      # siêu thị của seed_ui2
+frappe.db.sql("UPDATE `tabMT Payment Advice` SET chain = %s", (CHUOI_A,))
+insert("MT Payment Advice", chain=CHUOI_B, status="Nháp")
 NGUOI_LA = "nguoi.la@ngoai.vn"                       # người KHÔNG có tài khoản / hồ sơ: chỉ luật theo tên cột che được
 insert("Customer", name="KH-LA", customer_name="Khách Lạ Phương Xa", customer_group="NPP", modified_by=NGUOI_LA)
 insert("User", name=NGUOI, enabled=1, first_name="Trần Thị", last_name="Kế Toán", full_name=NGUOI_TEN)
@@ -725,6 +730,38 @@ c("tắt che tên (ai_mask_parties 0) → không che khách (như lượt ngày)
 	"content"])
 single("BC Settings", ai_mask_parties=1)
 
+print("E2. Tên chuỗi siêu thị: câu hỏi, lịch sử, bối cảnh và gói số Phải thu cùng một mã; câu trả lời đổi lại đúng tên")
+frappe.ROLES["chuoi.qa@x.vn"] = ["BC Viewer"]
+
+
+def con_ten_chuoi(rq) -> list:
+	"""Tên chuỗi còn trong các request, so không phân biệt hoa thường, dấu."""
+	g = bo_dau(json.dumps([[q["system"], q["messages"]] for q in rq], ensure_ascii=False)).casefold()
+	return [t for t in (CHUOI_A, CHUOI_B) if bo_dau(t).casefold() in g]
+
+
+def noi_chuoi(req):
+	"""Mô hình giả làm như mô hình thật: lấy hai mã trong câu hỏi, tìm dòng chuỗi mang ĐÚNG mã thứ nhất trong gói số."""
+	ma = re.findall(r"KH#\d+", req["messages"][-3]["content"])
+	dong = [x for x in kq_json(req)["chains"]["rows"] if x["chain"] in ma[:1]]
+	return tra(f"{ma[0]} đang nợ {trieu(dong[0]['receivable'])}, nhiều hơn {ma[1]}." if dong else "Không có số liệu.")
+
+
+single("BC Settings", ai_context=f"Chuỗi lớn nhất là {CHUOI_A}.")
+_r, a, rq = hoi("chuoi.qa@x.vn", f"{CHUOI_A} nợ bao nhiêu, so với {CHUOI_B.lower()}? Còn nhóm Chưa gán chuỗi?",
+	dung(tu("xem_mang", {"mang": "cong-no", "ten": "receivables"})), noi_chuoi,
+	history=[{"q": f"{bo_dau(CHUOI_A).lower()} thế nào?", "a": f"{CHUOI_A} nợ nhiều hơn {CHUOI_B}."}])
+single("BC Settings", ai_context=CTX)
+eq("không tên chuỗi nào trong mọi request, kể cả gõ thường, không dấu", con_ten_chuoi(rq), [])
+m0 = [m["content"] for m in rq[0]["messages"]]
+ma_a, ma_b = (re.findall(r"KH#\d+", m0[-1]) + [None, None])[:2]
+eq("câu hỏi, hai lượt lịch sử, bối cảnh: mỗi tên chuỗi đúng một mã; 'Chưa gán chuỗi' đọc được", (m0, ma_a != ma_b,
+	f"Chuỗi lớn nhất là {ma_a}." in rq[0]["system"]), ([f"{ma_a} thế nào?", f"{ma_a} nợ nhiều hơn {ma_b}.",
+	f"{ma_a} nợ bao nhiêu, so với {ma_b}? Còn nhóm Chưa gán chuỗi?"], True, True))
+eq("gói số Phải thu: dòng chuỗi mang đúng mã của câu hỏi", [x["chain"] for x in kq_json(rq[1])["chains"]["rows"]], [ma_a])
+eq("mô hình nối được câu hỏi với dòng chuỗi; câu trả lời hiển thị đúng tên hai chuỗi, số đã kiểm", (chu(a), chua_kiem(a)),
+	(f"{CHUOI_A} đang nợ 38 triệu, nhiều hơn {CHUOI_B}.", []))
+
 # ═══════════════════════════════════════════════════════════════════════════
 print("F. Quản trị: get_schema / run_select trên tài khoản MariaDB chỉ đọc THẬT")
 
@@ -819,6 +856,18 @@ if True:   # tài khoản được xoá ở cuối bộ thử (và DROP IF EXIST
 		o4["content"][:600])
 	c("ô SQL sau khi che vẫn ≤ 200 ký tự", all(len(v) <= 200 for v in json.loads(o4["content"])["rows"][0]),
 		[len(v) for v in json.loads(o4["content"])["rows"][0]])
+	_r, a, rq = hoi(ADMIN, f"{CHUOI_A} và {CHUOI_B} có mấy khách?",
+		dung(tu("run_select", {"sql": "SELECT custom_mt_chain AS chuoi, COUNT(*) AS so_khach FROM `tabCustomer` WHERE "
+			"custom_mt_chain IS NOT NULL GROUP BY custom_mt_chain"}),
+			tu("run_select", {"sql": "SELECT DISTINCT chain FROM `tabMT Payment Advice` ORDER BY chain"}),
+			tu("xem_mang", {"mang": "cong-no", "ten": "receivables"})),
+		lambda req: tra(f"{kq_json(req)['rows'][0][0]} có 1 khách; {kq_json(req, 1)['rows'][1][0]} chưa có khách nào."))
+	hai_ma = re.findall(r"KH#\d+", rq[0]["messages"][-1]["content"])
+	eq("ô custom_mt_chain, ô chain của bảng kê và gói số: cùng mã với tên chuỗi trong câu hỏi", (kq_json(rq[1])["rows"],
+		kq_json(rq[1], 1)["rows"], [x["chain"] for x in kq_json(rq[1], 2)["chains"]["rows"]], len(set(hai_ma))),
+		([[hai_ma[0], 1]] if hai_ma else None, [[x] for x in hai_ma], hai_ma[:1], 2))
+	eq("không tên chuỗi nào trong request của quản trị; câu trả lời đổi lại đúng tên", (con_ten_chuoi(rq), chu(a)),
+		([], f"{CHUOI_A} có 1 khách; {CHUOI_B} chưa có khách nào."))
 	_r, a, rq = hoi(ADMIN, "Xoá giúp",
 		dung(tu("run_select", {"sql": f"DELETE FROM `tabCustomer` WHERE name = '{KH_DAI_ID}'"}),
 			tu("run_select", {"sql": "SELECT * FROM `tabEmployee`"}), tu("run_select", {"sql": "SELECT 1; SELECT 2"}),

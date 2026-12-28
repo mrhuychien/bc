@@ -7,7 +7,8 @@ Bảng ánh xạ dựng MỖI LƯỢT từ tabCustomer (name, customer_name) và
 cát SX Nhat Ky Cat.ten_ncc và SX Danh Gia NCC.ten_ncc của app sx — E6; tên khách của hệ thống cũ BC Sales History
 Customer.customer_name — Lịch sử bán hàng, dòng đã nối khách đang dùng) là bí danh của CÙNG mã; đối tác chỉ có ở bảng
 chép tên (không còn hồ sơ) vẫn được một mã; tên chép không có mã đi kèm (khách cũ chưa nối, hoặc nối vào khách đã bị
-xoá) được mã riêng, mỗi tên một mã. Nhãn cố định không phải đối tác (NHAN_CO_DINH: "Chưa gán chuỗi") không bị che.
+xoá) được mã riêng, mỗi tên một mã; tên chuỗi siêu thị (CHUOI) cũng vậy. Nhãn cố định không phải đối tác (NHAN_CO_DINH:
+"Chưa gán chuỗi") không bị che.
 Bảng không lưu, không gửi. Path luôn phân giải trên pack GỐC (bc.ai.render) nên số / tên chèn vào lời là thật.
 
 Chi tiết:
@@ -51,6 +52,12 @@ Chi tiết:
   nhau ở dạng khớp lỏng). Hoàn nguyên vẫn ra đúng tên hiển thị của mã đó.
 - Tên chép đọc bằng SELECT DISTINCT theo collation nhị phân (DUNG_CHUOI): utf8mb4_unicode_ci của Frappe coi "Lan" =
   "Lân" = "LAN" nên gộp mất một tên; hai tên chỉ khác dấu / hoa thường đều phải là tên đã biết.
+- Tên chuỗi siêu thị của app ketoan (CHUOI: Customer.custom_mt_chain, MT Payment Advice.chain): tên phía khách không có
+  hồ sơ đi kèm, mỗi tên một mã — tên gõ trong câu hỏi, ô kết quả SQL và khoá "chain" của gói số cùng ra một mã nên mô
+  hình nối được chúng với nhau. Trùng tên hay mã một khách (chỉ khác hoa / thường, dấu câu cũng là trùng) thì dùng mã
+  giả của khách đó, không sinh mã thứ hai cho cùng một chữ. Theo đúng luật của tên khách đang dùng, kể cả giới hạn của
+  nó: tên MỘT từ ngắn hơn TEN_TOI_THIEU ký tự mà gõ khác kiểu hoa / thường ("abcxy" cho chuỗi "Abcxy") thì không nhận
+  ra, chữ đi ra nguyên; gõ đúng như lưu hoặc VIẾT HOA HẾT thì nhận.
 - Khoảng trắng: tên (hồ sơ, chép, hệ thống cũ) có khoảng trắng đôi / NBSP / tab bên trong thêm một bí danh cùng mã đã
   gộp khoảng trắng — hồ sơ ghi "A  B", người dùng gõ "A B" vẫn che. Bí danh này đứng sau mọi tên nguyên văn: "A B" là
   tên của đối tác khác thì vẫn về mã của đối tác đó.
@@ -98,6 +105,9 @@ NGUON = (
 )
 # Nguồn chép tên là dữ liệu hệ thống CŨ (Lịch sử bán hàng): luật riêng cho liên kết treo và tên trùng nhãn — build().
 HE_THONG_CU = frozenset({"BC Sales History Customer"})
+# Tên chuỗi siêu thị (DocType, cột). Chuỗi không có hồ sơ riêng: tên chỉ là giá trị khai trên khách và trên bảng kê thanh
+# toán của chuỗi — đúng hai nguồn ketoan lấy chuỗi của từng khách, nên có đủ mọi tên bc.api.cn đặt dưới khoá "chain".
+CHUOI = (("Customer", "custom_mt_chain"), ("MT Payment Advice", "chain"))
 # Cột đọc theo ĐÚNG chuỗi để DISTINCT trong SQL không gộp mất tên: collation mặc định utf8mb4_unicode_ci coi "Lan" =
 # "Lân" = "LAN". utf8mb4_bin chỉ còn bỏ qua dấu cách ở CUỐI chuỗi (PAD SPACE) — Mask cũng bỏ khoảng trắng hai đầu.
 # CONVERT trước: cột còn là utf8mb3 (bảng rất cũ) mà COLLATE thẳng thì câu lỗi, _doc nuốt lỗi và mất cả nguồn tên.
@@ -1062,6 +1072,23 @@ def _ten_chep(doctype: str, cot_ma: str, cot_ten: str, da_duyet: bool) -> list:
 	return sorted(rows, key=lambda r: (r[0] is None, str(r[0] or ""), str(r[1] or "")))
 
 
+def _ten_chuoi(khach: list) -> list:
+	"""[(mã của khách trùng tên hoặc None, tên chuỗi)] từ CHUOI, như _ten_chep; trừ nhãn cố định. khach: [(mã, tên)] trên
+	hồ sơ; trùng tên so theo _khoa_nhan. Đọc mềm: thiếu bảng / cột thì bỏ (app ketoan có thể chưa cài)."""
+	chuoi = set()
+	for doctype, cot in CHUOI:
+		if frappe.db.table_exists(doctype) and frappe.db.has_column(doctype, cot):
+			rows = _doc(f"SELECT DISTINCT {DUNG_CHUOI.format(cot)} FROM `tab{doctype}`")
+			chuoi |= {r[0].strip() for r in rows if isinstance(r[0], str)}
+	chuoi -= {"", *NHAN_CO_DINH}
+	trung = {}
+	for dong in khach if chuoi else ():
+		for x in dong:
+			if isinstance(x, str):
+				trung.setdefault(_khoa_nhan(x), dong[0])      # hai khách cùng tên: khách đứng trước, như Mask
+	return [(trung.get(_khoa_nhan(t)), t) for t in sorted(chuoi)]
+
+
 def _nhan_bao_cao() -> set:
 	"""Nhãn mà báo cáo và câu hỏi dùng như chữ thường: kênh bán, tên tỉnh, chữ chung và tên bản ghi của NHAN_BANG (đọc
 	mềm: thiếu bảng hay đọc hỏng thì bỏ — thiếu nhãn chỉ che thừa)."""
@@ -1089,11 +1116,12 @@ def _la_nhan(ten: str, nhan: set) -> bool:
 
 def build(enabled: bool = True) -> Mask:
 	"""Mask từ tabCustomer / tabSupplier + tên chép (hoá đơn đã duyệt; sổ cát / đánh giá NCC của sx; tên khách của
-	hệ thống cũ — đọc mềm: thiếu bảng / cột thì bỏ). enabled False → Mask rỗng. Mã đánh số theo `name` tăng dần (ổn
-	định trong một lượt); đối tác chỉ có ở bảng chép tên hiện hành (không còn hồ sơ) đánh số tiếp sau, cũng theo mã tăng
-	dần; tên không có mã đi kèm và chưa là tên đã biết — tên chép không có mã, khách cũ chưa nối hoặc nối vào khách đã
-	bị xoá — đánh số sau cùng theo chuỗi tăng dần, mỗi tên một mã. Luật của hệ thống cũ (liên kết so đúng chuỗi, tên
-	trùng nhãn báo cáo) và bí danh gộp khoảng trắng: docstring module."""
+	hệ thống cũ) + tên chuỗi siêu thị — đọc mềm: thiếu bảng / cột thì bỏ. enabled False → Mask rỗng. Mã đánh số theo
+	`name` tăng dần (ổn định trong một lượt); đối tác chỉ có ở bảng chép tên hiện hành (không còn hồ sơ) đánh số tiếp
+	sau, cũng theo mã tăng dần; tên không có mã đi kèm và chưa là tên đã biết — tên chuỗi, tên chép không có mã, khách cũ
+	chưa nối hoặc nối vào khách đã bị xoá — đánh số sau cùng theo chuỗi tăng dần, mỗi tên một mã. Luật của hệ thống cũ
+	(liên kết so đúng chuỗi, tên trùng nhãn báo cáo), tên chuỗi trùng tên khách và bí danh gộp khoảng trắng: docstring
+	module."""
 	if not enabled:
 		return Mask()
 	loai, hien = [], set()     # hien: mọi mã / tên HIỆN HÀNH của khách và NCC (hồ sơ + bảng chép, không kể hệ thống cũ)
@@ -1101,6 +1129,8 @@ def build(enabled: bool = True) -> Mask:
 		ho_so, chep, cu = _doi_tac(doctype, cot), [], []
 		for nguon in nguon_chep:
 			(cu if nguon[0] in HE_THONG_CU else chep).extend(_ten_chep(*nguon))
+		if doctype == "Customer":
+			chep += _ten_chuoi(ho_so)
 		cu = [(m, t.strip()) for m, t in cu if isinstance(t, str) and t.strip()]
 		loai.append((tien_to, ho_so, chep, cu))
 		hien |= {x.strip() for dong in (*ho_so, *chep) for x in dong if isinstance(x, str)}
