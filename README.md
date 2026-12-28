@@ -941,8 +941,8 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r8`** (bảng ở màn Vận chuyển vuốt ngang được trên điện thoại; công tắc bật / tắt hiện đúng hình, không còn là ô vuông của
-stylesheet Frappe; người xem mở mảng đang ẩn rồi đã sang màn khác thì không bị kéo về trang đầu; hộp thoại nhận tiêu điểm bàn phím lúc mở, trả về nút đã
+Dấu build hiện tại **`bc-p12-r8`** (bảng ở màn Vận chuyển vuốt ngang được trên điện thoại, thấy đủ cột trên iPad nằm ngang; công tắc bật / tắt hiện đúng hình,
+không còn là ô vuông của stylesheet Frappe; người xem mở mảng đang ẩn rồi đã sang màn khác thì không bị kéo về trang đầu; hộp thoại nhận tiêu điểm bàn phím lúc mở, trả về nút đã
 bấm lúc đóng — không cần migrate; `bc-p12-r7`: Tiền trả chưa gắn HĐ ở Phải thu trừ phiếu chi trả lại tiền khách thay vì cộng, cùng số với app Kế toán —
 không cần migrate; `bc-p12-r6`: Phải thu tính nợ siêu thị theo số dư sổ cái như mọi khách, ở cả danh sách, trang từng khách và Trợ lý AI;
 bảng Siêu thị theo chuỗi đặt số sổ cái cạnh số trên bảng kê — không cần migrate; `bc-p12-r5`: mở màn khác thì màn mới bắt đầu từ đầu trang, Quay lại / Tiến / F5 về đúng chỗ đang xem: `lib/cho-cuon.js`; hết phiên,

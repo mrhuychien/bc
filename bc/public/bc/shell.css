@@ -177,6 +177,10 @@
     .bc-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .bc-grid-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .bc-grid-split { grid-template-columns: 2fr 1fr; }
+    /* Đội xe ở Vận chuyển: hai bảng không nằm trong thẻ nên vẫn đẩy cột lưới rộng ra. Đủ chỗ cho mọi cột thì đứng cạnh nhau, không thì mỗi bảng một hàng */
+    #vc-xe .bc-grid-split { display: flex; flex-wrap: wrap; }
+    #vc-xe .bc-grid-split > div { flex: 2 1 auto; min-width: 0; }
+    #vc-xe .bc-grid-split > div + div { flex-grow: 1; }
 }
 
 /* Stat card (KPI có cùng kỳ + tăng trưởng) */

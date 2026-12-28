@@ -12,7 +12,7 @@
 //   nut   mỗi màn: bấm Thử lại, bấm Tải lại trang → hiện đủ như lúc không lỗi; thư viện biểu đồ, bản đồ, tệp của màn không tải được
 //   rieng chỗ có nút Thử lại của riêng nó (tháng đang chọn, một khối, hộp thoại), màn tự làm mới, câu báo nổi, lỗi do lib/api.js bản cũ ném ra
 //   hinh  320 / 390 / 1366 px: bảng trong lưới chia hai vuốt ngang tới được cột cuối; công tắc dưới luật ô checkbox của Frappe (server.py); tiêu điểm
-//         bàn phím vào hộp thoại lúc mở, về nút đã bấm lúc đóng
+//         bàn phím vào hộp thoại lúc mở, về nút đã bấm lúc đóng. iPad nằm ngang: hai bảng Đội xe ở Vận chuyển thấy đủ cột
 import { createRequire } from 'module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -2372,6 +2372,39 @@ async function nhomHinh(rong) {
     await dong(M, `${ten}, bảng, công tắc, hộp thoại`);
 }
 
+/** iPad nằm ngang: menu trái vẫn chiếm chỗ nên phần nội dung hẹp hơn máy tính nhiều. Nhãn đặt dài hơn số của bộ kiểm cho giống thật. */
+async function nhomMayBang() {
+    const M = await mo({ rong: 1024, cao: 768 }), RONG = [900, 1024, 1080, 1133, 1180, 1280, 1366], ra = [];
+    for (const loai of ['Xe tải 2,5 tấn', 'Xe tải thùng kín 2,5 tấn, có bàn nâng và camera hành trình']) {
+        M.hong = async (route, t) => {
+            if (!t.endsWith('vc.get_overview')) return false;
+            const j = JSON.parse((await lay(route)).body);
+            j.message.xe.can_xu_ly.forEach((x, i) => Object.assign(x, { xe: `29H-000.0${i}`, loai, viec: [{ viec: 'Thay dầu', muc: 'sap_den', con_km: 1250, con_ngay: 12 }] }));
+            j.message.xe.chi_phi_nam.rows.forEach((x, i) => { x.loai = ['Sửa chữa, bảo dưỡng', 'Phí cầu đường'][i % 2]; });
+            await route.fulfill({ json: j });
+            return true;
+        };
+        await sang(M, '/tet');
+        await sang(M, '/van-chuyen');
+        const thay = [];
+        for (const w of RONG) {
+            await M.page.setViewportSize({ width: w, height: 768 });
+            await nghi(100);
+            thay.push(await trang(M, () => {   // [cách xếp, phần thò ra khỏi khung, phần khuất phải cuộn của từng bảng]
+                const g = document.querySelector('.bc-grid-split'), [x, y] = [...g.children].map((e) => e.getBoundingClientRect());
+                return [x.top === y.top ? 'cạnh nhau' : 'hai hàng', Math.max(0, Math.round(Math.max(x.right, y.right) - g.getBoundingClientRect().right)),
+                    ...[...g.querySelectorAll('.bc-table-scroll')].map((e) => Math.max(0, e.scrollWidth - e.clientWidth - 1))];
+            }));
+        }
+        ra.push(thay);
+    }
+    const [vua, dai] = ra;
+    kiem(`${RONG.join(', ')}px: Vận chuyển, hai bảng Đội xe thấy đủ mọi cột, không bị cắt, không phải cuộn ngang; 1024px không đủ chỗ thì mỗi bảng một hàng, 1366px đứng cạnh nhau`,
+        vua.every((x) => J(x.slice(1)) === '[0,0,0]') && vua[1][0] === 'hai hàng' && vua[6][0] === 'cạnh nhau', J(vua));
+    kiem('Vận chuyển, nhãn dài hết cỡ: bảng rộng hơn cả hàng thì cuộn ngang trong khung của nó, vẫn không bị cắt', dai.every((x) => x.length === 4 && !x[1]) && dai[0][2] > 0, J(dai));
+    await dong(M, 'Vận chuyển trên iPad nằm ngang');
+}
+
 // ─── Chạy ────────────────────────────────────────────────────────────────────
 const KHUC = 3, NHOM = [
     ...[1366, 390].flatMap((r) => Array.from({ length: KHUC }, (_, i) => ['man', () => nhomMan(r, i, KHUC)])),
@@ -2380,7 +2413,7 @@ const KHUC = 3, NHOM = [
     ...[1366, 390].flatMap((r) => [['doc', () => nhomDungYen(r)], ['doc', () => nhomDoiThang(r)], ['doc', () => nhomBam(r)]]), ['giu', nhomVuot], ['giu', nhomNgang], ...Array.from({ length: 4 }, (_, i) => ['nut', () => nhomNut(i, 4)]), ['nut', nhomTep],
     ...[1366, 390].flatMap((r) => Array.from({ length: 2 }, (_, i) => ['loi', () => nhomLoi(r, i, 2)])), ['loi', () => nhomLoi(390, 0, 1, 'xem')], ...[0, 1].map((i) => ['loi', () => nhomVeMuon(i, 2)]),
     ['rieng', () => nhomRieng(1366)], ['rieng', () => nhomRieng(390)], ['rieng', nhomNhap], ['rieng', nhomTuMoi], ['rieng', nhomMayCu],
-    ...[320, 390, 1366].map((r) => ['hinh', () => nhomHinh(r)]),
+    ...[320, 390, 1366].map((r) => ['hinh', () => nhomHinh(r)]), ['hinh', nhomMayBang],
 ].filter(([t]) => !CHON.size || CHON.has(t));
 const kq = [];
 let i = 0;
