@@ -203,7 +203,7 @@ const cotQuaHan = [
 
 const KHACH = {
     route: '/cong-no', khoa: 'khach', ma: (r) => r.customer_id, ten: (r) => r.customer,
-    goi: 'bc.api.cn_ct.get_customer', goiSo: 'bc.api.cn_ct.get_customer_ledger', thamSo: 'customer',
+    goi: 'bc.api.cn_ct.get_customer', goiSo: 'bc.api.cn_ct.get_customer_ledger', thamSo: 'customer', them: { v: 2 },
     ve: 'Phải thu', man: 'Công nợ khách hàng', tang: 'debit', giam: 'credit', nhanCon: 'Còn nợ', soDu: (d) => d.gl_balance,
     am: 'Số âm: khách đang trả trước.', truoc: (v) => (v < 0 ? `khách đang trả trước ${dong(-v)}` : `khách nợ ${dong(v)}`),
     loai: { opening: 'Số dư đầu', invoice: 'Hoá đơn', return: 'Trả hàng', payment: 'Khách trả tiền', refund: 'Trả lại tiền khách', entry: 'Bút toán' },
@@ -227,8 +227,7 @@ export function dsKhach(el, d, query) {
     const cotNo = (rows) => {
         const cot = [
             { key: 'customer', label: 'Khách hàng', align: 'left', chieuDau: 'asc', render: (r) => lienTen(KHACH, r.customer_id, r.customer)
-                + phu(maTrung(r), escapeHtml(r.chain), daNgung(r), r.over_limit && nhan('vượt hạn mức', 'danger'),
-                    d.mt && r.channel === 'mt' && r.basis === 'gl' && nhan('theo sổ cái', 'muted')) },
+                + phu(maTrung(r), escapeHtml(r.chain), daNgung(r), r.over_limit && nhan('vượt hạn mức', 'danger')) },
             { key: 'receivable', label: 'Phải thu', render: (r) => gon(r.receivable) },
             ...cotQuaHan, ...cotTuoi(d),
         ];
@@ -254,7 +253,7 @@ export function dsKhach(el, d, query) {
         { key: 'tra-truoc', label: 'Trả trước', trong: 'Không có khách trả trước', rows: d.advances, sap: 'amount', bang: ':tt',
             cot: () => [
                 { key: 'customer', label: 'Khách hàng', align: 'left', chieuDau: 'asc',
-                    render: (r) => lienTen(KHACH, r.customer_id, r.customer) + phu(maTrung(r), daNgung(r)) },
+                    render: (r) => lienTen(KHACH, r.customer_id, r.customer) + phu(maTrung(r), escapeHtml(r.chain), daNgung(r)) },
                 { key: 'amount', label: 'Khách trả trước', render: (r) => gon(r.amount) },
             ],
             tong: (rows) => ({ customer: `Cộng ${fmtNum(rows.length)} khách`, amount: gon(cong(rows, (r) => r.amount)) }),
@@ -276,13 +275,15 @@ export function dsKhach(el, d, query) {
         khoi: (k, l, bang, rows, nguyen) => `<div class="bc-card bc-cn-khoi" data-kenh="${k.key}">
             <div class="bc-cn-dau"><div class="bc-card-title">${escapeHtml(k.label)}</div><div class="bc-cn-dau-so">${dau(k, l, rows, nguyen)}</div></div>
             ${bang}
-            ${k.key === 'mt' && d.mt && !l.bang ? '<div class="bc-cn-ghi">Nợ siêu thị tính theo bảng kê của chuỗi, như mục Kênh MT của app Kế toán.</div>' : ''}</div>`,
+            ${k.key === 'mt' && d.chains && !l.bang ? `<div class="bc-cn-ghi">Nợ siêu thị là số dư sổ cái. Khách ở nhóm ${escapeHtml(d.meta.mt.group)} thì hoá đơn nào còn nợ
+                lấy theo bảng kê thanh toán đã nạp, hạn trả theo số ngày Kế toán khai cho từng khách. Chưa rõ hạn là hoá đơn chưa khai hạn và phần sổ cái cao
+                hơn bảng kê.</div>` : ''}</div>`,
     }, query);
 }
 
-/** Mười khách quá hạn nhiều nhất như top_overdue, kèm mã để tên là đường dẫn mở trang của khách. */
+/** Mười khách quá hạn nhiều nhất, là mười khách đầu của top_overdue, kèm mã để tên là đường dẫn mở trang của khách. */
 export function topQuaHan(d) {
-    return d.customers.filter((r) => r.basis === 'gl' && quaHan(r.overdue))
+    return d.customers.filter((r) => quaHan(r.overdue))
         .sort((a, b) => b.overdue - a.overdue || b.receivable - a.receivable).slice(0, 10)
         .map((r) => ({ ...r, channel: KENH[r.channel], unknown: r.buckets.unknown }));
 }
@@ -334,7 +335,7 @@ function oHan(n) {
 /**
  * Bảng hoá đơn / chứng từ còn lại. Màn hẹp chỉ có ba cột, thấy đủ mà không phải cuộn ngang: ngày nằm dưới số chứng từ, hạn dưới số ngày quá hạn, tổng
  * (cùng đã trả, trả hàng) dưới số còn lại. them: [khoá, nhãn] các cột tiền nữa; tong: { so: chữ đầu dòng cộng, con, tong, …them } — số.
- * khong: có khoản không phải hoá đơn, số còn lại không so được với tổng hoá đơn.
+ * khong: khoản này không phải hoá đơn (dòng cộng: có khoản như vậy), số còn lại không so được với tổng hoá đơn.
  */
 function bangChungTu(rows, { ten, nhanTen, nhanCon, nhanTong, them = [], tong, cho }) {
     const nho = hep(), st = cho.cu.hd || {}, chuaKhai = '<span class="bc-cn-mo">chưa khai hạn</span>';
@@ -358,41 +359,67 @@ function bangChungTu(rows, { ten, nhanTen, nhanCon, nhanTong, them = [], tong, c
 
 function thanKhach(d, cho) {
     const theoKe = d.meta.basis === 'statement', han = d.credit_limit, vuot = d.over_limit ? d.gl_balance - han : 0;
+    const cu = theoKe && d.statement === undefined;   // máy chủ bản cũ: nợ của khách siêu thị còn là số trên bảng kê
+    // Sổ cái so với bảng kê của chuỗi, cả hai kể cả chứng từ ghi ngày sau hôm nay: đúng phần đã vào Chưa rõ hạn hay đã bớt ở các hoá đơn. Dưới
+    // một nghìn đồng là số lẻ do làm tròn.
+    const soKe = theoKe && !cu, lech = soKe ? d.gl_balance - d.statement_open : 0, cao = lech >= 1000, thap = lech <= -1000;
+    const hon = d.above || 0;
     const the = [
         d.advance > 0.5 ? statCard({ label: 'Khách đang trả trước', icon: '💳', tone: 'success', value: dong(d.advance) })
             : statCard({ label: 'Còn phải thu', icon: '💳', value: dong(d.receivable) }),
         statCard({ label: 'Quá hạn', icon: '⏰', tone: quaHan(d.overdue) ? 'danger' : '', value: dong(d.overdue),
-            rows: d.max_days > 0 ? [['Xa nhất', `${fmtNum(d.max_days)} ngày`]] : [] }),
+            rows: [d.max_days > 0 && ['Xa nhất', `${fmtNum(d.max_days)} ngày`],
+                soKe && d.statement_overdue - d.overdue >= 1000 && ['Theo bảng kê', dong(d.statement_overdue)]].filter(Boolean) }),
         statCard({ label: 'Chưa rõ hạn', icon: '❔', value: dong(d.unknown),
-            rows: quaHan(d.unknown) ? [[theoKe ? 'Hoá đơn chưa khai hạn' : 'Không gắn được hoá đơn', '']] : [] }),
+            rows: theoKe ? [['Hoá đơn chưa khai hạn', d.unknown - hon], ['Sổ cái cao hơn bảng kê', hon]].filter(([, v]) => quaHan(v)).map(([ten, v]) => [ten, dong(v)])
+                : quaHan(d.unknown) ? [['Không gắn được hoá đơn', '']] : [] }),
         statCard({ label: 'Hạn mức', icon: '🚦', tone: d.over_limit ? 'danger' : '', value: han ? dong(han) : 'Chưa đặt',
             rows: vuot > 0.5 ? [['Đang vượt', `<span class="bc-txt-danger">${dong(vuot)}</span>`]]
                 : han ? [['Đã dùng', fmtPct(Math.max(d.gl_balance, 0) / han * 100)]] : [] }),
     ];
     const ghi = [];
-    if (theoKe) {
-        const lech = d.gl_balance - d.receivable;
-        ghi.push(`Nợ của khách này tính theo bảng kê thanh toán của chuỗi, như mục Kênh MT của app Kế toán. Số dư trên sổ cái:
-            <b>${dong(d.gl_balance)}</b>${co(lech) ? ` (${lech > 0 ? 'cao' : 'thấp'} hơn ${dong(Math.abs(lech))})` : ''}${co(d.gl_later || 0)
-            ? `, trong đó <b>${dong(d.gl_later)}</b> ghi ngày sau hôm nay` : ''}. Sổ chi tiết ở cuối trang${han ? ' và hạn mức tính theo' : ' là'} sổ cái.`);
+    if (cu) ghi.push(`Nợ của khách này tính theo bảng kê thanh toán của chuỗi. Số dư trên sổ cái: <b>${dong(d.gl_balance)}</b>.`);
+    if (soKe) {
+        ghi.push(`Nợ là số dư sổ cái. Tính từ bảng kê thanh toán đã nạp, như mục Kênh MT của app Kế toán, thì còn nợ
+            <b>${dong(d.statement)}</b>, ${cao || thap ? `sổ cái ${cao ? 'cao' : 'thấp'} hơn <b>${dong(Math.abs(lech))}</b>` : 'khớp với sổ cái'}${
+            co(d.gl_later) ? ` (sổ cái ${d.gl_later < 0 ? 'đã trừ' : 'gồm cả'} <b>${dong(Math.abs(d.gl_later))}</b> ghi ngày sau hôm nay)` : ''}.${
+            cao ? ` Có thể do chuỗi đã trả mà bút toán chưa duyệt, nợ cũ hoặc nợ đầu kỳ không có trong bảng kê, hoặc tiền trả cho khách này ghi vào khách khác
+                cùng chuỗi.`
+                : thap ? ` Có thể do tiền đã ghi sổ mà bảng kê chưa nạp hoặc chưa khớp được hoá đơn, tiền chuỗi báo đã trả còn chờ Kế toán xác nhận, chiết
+                khấu, phí chuỗi trừ, hàng trả lại chưa gắn hoá đơn hoặc thuộc hoá đơn đã trả đủ, hoặc tiền của khách khác cùng chuỗi ghi vào khách này.` : ''}`);
+        if ((cao || thap) && d.profile.chain) ghi.push(`Xem từng khoản lệch của cả chuỗi: app Kế toán, mục Kênh MT, mở ${escapeHtml(d.profile.chain)}, bấm Vì sao lệch.`);
+        if (quaHan(d.unknown - hon)) ghi.push(`Hoá đơn chưa khai hạn thì chưa tính là quá hạn. Khai số ngày ở app Kế toán: mục Kênh MT, mở chuỗi, Công nợ đến hạn, bấm Khai hạn
+            thanh toán.`);
     }
+    if (d.meta.mt_error) ghi.push(`Không đọc được bảng kê của chuỗi nên hạn trả và quá hạn ở trang này đang tính như các kênh khác, có thể khác ngày thường.`);
     if (quaHan(d.unallocated)) {
-        ghi.push(`Tiền khách đã trả mà chưa gắn vào hoá đơn nào: <b>${dong(d.unallocated)}</b>${theoKe ? ''
-            : d.advance > 0.5 ? ', nằm trong số trả trước ở trên' : ', đã trừ vào số còn phải thu ở trên'}.`);
+        ghi.push(`Tiền khách đã trả mà chưa gắn vào hoá đơn nào: <b>${dong(d.unallocated)}</b>${cu ? ''
+            : d.advance > 0.5 ? ', đã tính vào số trả trước ở trên' : ', đã trừ vào số còn phải thu ở trên'}.`);
     }
-    const rows = d.bills.map((b) => ({ so: b.name, ngay: b.posting_date, han: b.due_date, qua: b.days, tong: b.total, con: b.owed, tra: b.paid, lai: b.returned }));
-    const khong = !theoKe && quaHan(d.unknown);   // phần nợ không có hoá đơn nào ứng với
-    if (khong) rows.push({ so: '', khong: true, ngay: null, han: null, qua: null, tong: null, con: d.unknown });
+    // khong: tên của khoản nợ không có hoá đơn nào ứng với
+    const rows = d.bills.map((b) => ({ so: b.name, khong: b.ledger_only ? b.name : '', ngay: b.posting_date, han: b.due_date, qua: b.days,
+        tong: b.total, con: b.owed, tra: b.paid, lai: b.returned }));
+    if (!theoKe && quaHan(d.unknown)) {
+        rows.push({ so: '', khong: 'Nợ không gắn được hoá đơn', ngay: null, han: null, qua: null, tong: null, con: d.unknown });
+    }
+    const khong = rows.some((r) => r.khong);
+    const luatHan = ' Hạn trả = ngày hoá đơn + số ngày Kế toán khai cho khách, chưa khai thì theo hạn trên hoá đơn nếu sau ngày hoá đơn.';
     const bang = rows.length ? bangChungTu(rows, {
         cho, nhanTen: 'Hoá đơn', nhanTong: 'Tổng hoá đơn', nhanCon: 'Còn nợ', them: theoKe ? [['tra', 'Đã trả'], ['lai', 'Trả hàng']] : [],
-        ten: (r, nho) => (r.khong ? 'Nợ không gắn được hoá đơn' : escapeHtml(r.so) + phu(nho && fmtDate(r.ngay))),
+        ten: (r, nho) => (r.khong ? escapeHtml(r.khong) : escapeHtml(r.so) + phu(nho && fmtDate(r.ngay))),
         tong: { so: khong ? 'Cộng' : `Cộng ${fmtNum(d.bills.length)} hoá đơn`, khong, tong: cong(d.bills, (b) => b.total), con: d.receivable,
             ...(theoKe ? { tra: cong(d.bills, (b) => b.paid), lai: cong(d.bills, (b) => b.returned) } : {}) },
     }) : '';
     return {
         the, ghi, tuoi: d.receivable > 0.5, tieuDe: 'Hoá đơn còn nợ',
-        bang: bang || emptyState({ icon: '✅', title: 'Không có hoá đơn nào còn nợ' }),
-        cach: !bang ? '' : theoKe ? 'Còn nợ = tổng hoá đơn − đã trả − trả hàng, theo bảng kê của chuỗi.'
+        bang: bang || emptyState(soKe && d.statement >= 1000 ? { icon: '✅', title: 'Theo sổ cái thì không còn hoá đơn nào nợ',
+            message: `Tính từ bảng kê thì còn ${dong(d.statement)} chưa thấy trả, nhưng các khoản ghi giảm nợ trên sổ cái đã đủ trừ hết nên không tính là nợ.` }
+            : { icon: '✅', title: 'Không có hoá đơn nào còn nợ' }),
+        cach: !bang ? '' : thap ? `Nợ trên sổ cái ít hơn bảng kê: phần chênh đã bớt vào hoá đơn cũ nhất (hoá đơn nào chuỗi báo đã trả mà Kế toán chưa xác nhận thì bớt
+                trước). Vì vậy có hoá đơn còn nợ ít hơn trên bảng kê, hoặc không có trong bảng này.${luatHan}`
+            : rows.every((r) => r.khong) && theoKe ? 'Theo mục Kênh MT của app Kế toán thì không còn hoá đơn nào chưa trả, phần nợ này chỉ có trên sổ cái.'
+            : theoKe ? `Còn nợ = tổng hoá đơn − đã trả − trả hàng, theo bảng kê thanh toán đã nạp.${quaHan(hon) ? ` Dòng Cộng có thêm ${dong(hon)} sổ cái cao hơn
+                bảng kê, không ứng với hoá đơn nào.` : ''}${luatHan}`
             : `Theo sổ cái: tiền khách trả được trừ vào hoá đơn cũ nhất trước, nên số còn nợ của từng hoá đơn có thể khác phần Kế toán đã gắn tiền.
                 Hoá đơn không ghi hạn thì tính ${fmtNum(d.meta.due_days)} ngày từ ngày hoá đơn.${khong ? ` Phần nợ không gắn được hoá đơn thường là
                 số dư đầu kỳ hoặc bút toán: bấm Tất cả ở sổ bên dưới để xem.` : ''}`,
@@ -465,7 +492,7 @@ async function taiTrang({ ma, isCurrent }, m, veThan, cho, ep) {
     fill('ct-than', `${skeletonGrid(4, 104)}<div class="bc-mt-3">${skeleton(220)}</div>`);
     let d;
     try {
-        d = await api.call(m.goi, { [m.thamSo]: ma });
+        d = await api.call(m.goi, { [m.thamSo]: ma, ...m.them });
         if (!d) throw loiMayChu(0);
     } catch (err) {
         if (!isCurrent()) return;

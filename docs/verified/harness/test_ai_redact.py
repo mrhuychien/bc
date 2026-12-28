@@ -54,7 +54,8 @@ goc = {
 		{"customer": "Khách Vãng Lai Mới", "customer_id": "KHONG-CO-HO-SO", "amount": 1},
 		{"customer": ABC, "customer_id": "CUST-0002", "amount": 2},
 	]}},
-	"cong-no": {"receivables": {"mt": {"chains": [{"chain": "Saigon Co.op", "amount": 40_000_000}]},
+	"cong-no": {"receivables": {"chains": {"rows": [{"chain": "Saigon Co.op", "receivable": 38_000_000},
+		{"chain": "Chưa gán chuỗi", "receivable": 5_000_000}]},
 		"top_overdue": [{"customer": "Khách Lẻ Không Mã", "overdue": 5}]}},
 	"phai-tra": {"payables": {"ap": {"due": {"rows": [{"supplier": "NCC Bao bì (tên cũ)", "amount": 15_000_000}]},
 		"top": [{"supplier": "NCC Đường Lạ", "outstanding": 1}]}}},
@@ -71,8 +72,9 @@ eq("tên cũ cạnh customer_id đã biết → mã CỦA khách đó (KH#0001)"
 c("khách không có hồ sơ (cả tên lẫn mã) → mã MỚI, đánh số sau mã có sẵn", r1["customer"].startswith("KH#")
 	and r1["customer_id"].startswith("KH#") and int(r1["customer"][3:]) >= 3 and int(r1["customer_id"][3:]) >= 3, str(r1))
 eq("tên đã biết vẫn như cũ", (r2["customer"], r2["customer_id"]), ("KH#0002", "KH#0002"))
-ch = che["cong-no"]["receivables"]["mt"]["chains"][0]["chain"]
+ch = che["cong-no"]["receivables"]["chains"]["rows"][0]["chain"]
 c("nhãn chuỗi MT (khoá chain) → mã KH mới", ch.startswith("KH#") and ch not in ("KH#0001", "KH#0002"), ch)
+eq("siêu thị chưa khai chuỗi: nhãn cố định giữ nguyên", che["cong-no"]["receivables"]["chains"]["rows"][1]["chain"], "Chưa gán chuỗi")
 c("khách lẻ không mã (khoá customer) → mã KH mới", che["cong-no"]["receivables"]["top_overdue"][0]["customer"].startswith("KH#"),
 	str(che["cong-no"]["receivables"]["top_overdue"]))
 s_due = che["phai-tra"]["payables"]["ap"]["due"]["rows"][0]["supplier"]
@@ -92,7 +94,7 @@ eq("hoàn nguyên: mã mới ra đúng chuỗi đã che; mã dùng lại ra tên
 	(M.unmask(r1["customer"]), M.unmask(ch), M.unmask(s_due), M.unmask(s_top), M.unmask("KH#0001")),
 	("Khách Vãng Lai Mới", "Saigon Co.op", "NCC Bao bì (tên cũ)", "NCC Đường Lạ", LAN_ANH))
 che2 = M.mask(goc)
-eq("che lần hai (nhóm khác) cho cùng mã", (che2["cong-no"]["receivables"]["mt"]["chains"][0]["chain"],
+eq("che lần hai (nhóm khác) cho cùng mã", (che2["cong-no"]["receivables"]["chains"]["rows"][0]["chain"],
 	che2["tong-quan"]["top_customers"]["rows"][1]["customer"]), (ch, r1["customer"]))
 eq("tên cũ đã thành bí danh → giữa câu cũng ra cùng mã", M.mask_text("Gọi Đại lý Phúc Lộc (tên cũ) hôm nay"),
 	"Gọi KH#0001 hôm nay")

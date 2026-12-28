@@ -98,7 +98,7 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'server.py 816[45]' || true
 	# Chi tiết công nợ: danh sách từng khách (#/cong-no), từng nhà cung cấp (#/phai-tra) và trang của mỗi người, hai vai trên seed riêng
-	# (DB bc_test_cn_uit, cổng 8190 người xem / 8191 quản trị); lượt phụ "khong_mt": site không có bảng kê chuỗi, siêu thị theo sổ cái
+	# (DB bc_test_cn_uit, cổng 8190 người xem / 8191 quản trị); lượt phụ "khong_mt": site không có bảng kê chuỗi, siêu thị tính tuổi nợ như khách khác
 	pkill -f 'server.py 819[01]' || true; sleep 0.5
 	BC_TEST_DB=bc_test_cn_uit python3 -B seed_ui_cn.py >/dev/null || fail=1
 	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_cn_uit python3 -B server.py 8190 > /tmp/bc-ui-cn-v.log 2>&1 &)

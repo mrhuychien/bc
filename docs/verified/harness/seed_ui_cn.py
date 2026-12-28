@@ -7,15 +7,14 @@ BC_TEST_DB=bc_test_cn_ui python3 -B seed_ui_cn.py [khong_mt]
   chuyển qua chuyển lại không đổi nợ); KH-N02 vượt hạn mức; KH-N03 chỉ có nợ đầu kỳ, không hoá đơn; KH-N04 và KH-N05 trùng tên; KH-N06 tên rất dài;
   KH-N07 đã ngừng; KH-N08 đặt hạn mức chưa vượt; KH-N09 hoá đơn không ghi hạn; KH-N10 nợ đúng đến hôm nay, hôm qua, ngày mai;
   KH-N11 nợ hàng tỷ, lẻ đến từng đồng.
-- MT: ST-1, ST-2 của Chuỗi thử A theo bảng kê (đã trả, trả hàng); ST-3 của Chuỗi thử B chưa khai hạn; ST-4 đã trả hết theo bảng kê (sổ cái còn nợ);
-  hạn mức của ST-1 và ST-4 chỉ vượt theo sổ cái;
-  ST-5 thuộc nhóm con của MT nên theo sổ cái.
+- MT, nợ theo sổ cái như mọi khách: ST-1, ST-2 của Chuỗi thử A có dòng đã trả, trả hàng trên bảng kê, sổ cái cao hơn bảng kê; ST-3 của Chuỗi thử B chưa
+  khai hạn; ST-4 đã trả hết theo bảng kê mà sổ cái còn nợ; ST-1 và ST-4 vượt hạn mức; ST-5 thuộc nhóm con của MT, bảng kê không có khách này.
 - Du lịch 3 khách (một khách mã có dấu cách, &, %, +, #, /, '; một khách tên có HTML), Showroom 1, Khác 1.
 - Trả trước: ba khách (một đã ngừng, một khoản dưới 1 đồng không được hiện). Khách không nợ: KH-0.
 - Nhà cung cấp: 12 nơi đang nợ (hơn một trang), NCC-01 có tiền trả trước và hàng trả lại chưa trừ (ô tuổi nợ âm), NCC-02 mình chỉ trả trước, NCC-03 bản ghi
   đã xoá, NCC-04 đã ngừng, NCC-05 tên rất dài, NCC-06 nợ bằng bút toán, NCC-13 chi trước rồi mới đối trừ vào hoá đơn (chỉ còn HM-13-2),
   NCC-14 trả trước theo đơn mua hàng và nhận lại tiền thừa, NCC-0 không còn nợ.
-khong_mt: bỏ bảng kê chuỗi, siêu thị tính theo sổ cái.
+khong_mt: bỏ bảng kê chuỗi, tuổi nợ của siêu thị tính như các kênh khác.
 """
 import sys
 from datetime import date, timedelta
@@ -219,4 +218,4 @@ if __name__ == "__main__":
 	d, p = cn.get_receivables(refresh=1, detail=1), cn.get_payables(refresh=1, detail=1)
 	frappe.db.commit()
 	print(len(d["customers"]), "khách đang nợ;", len(d["advances"]), "trả trước;", len(p["suppliers"]), "nhà cung cấp;",
-		{c["key"]: c["customers"] for c in d["channels"]}, d["meta"]["mt"]["source"])
+		{c["key"]: c["customers"] for c in d["channels"]}, len(d["chains"]["rows"]) if d["chains"] else "không", "chuỗi")

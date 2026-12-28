@@ -143,11 +143,14 @@ from bc.api import ai as api  # noqa: E402
 # Lịch sử KPI: ảnh chụp hôm nay (collect thật) cho 60 ngày trước, hai KPI theo bậc thang (docstring).
 PACK_NAY = collect.build(TODAY)
 SNAP = registry.snapshot_kpis(PACK_NAY)
-c("ảnh chụp hôm nay có hai KPI dùng làm lệch chuẩn (khác 0, đủ lớn)", SNAP.get(KPI_A, 0) >= 10_000_000
-	and SNAP.get(KPI_B, 0) >= 20, {k: SNAP.get(k) for k in (KPI_A, KPI_B)})
+# Khoá trong ảnh chụp: KPI đã đổi cách tính có đuôi riêng (registry.khoa_anh); khoá tín hiệu và mọi chỗ khác vẫn là path.
+ANH_A, ANH_B = registry.khoa_anh(KPI_A), registry.khoa_anh(KPI_B)
+c("ảnh chụp hôm nay có hai KPI dùng làm lệch chuẩn (khác 0, đủ lớn); KPI phải thu ghi theo khoá mới, không ghi path cũ",
+	SNAP.get(ANH_A, 0) >= 10_000_000 and SNAP.get(ANH_B, 0) >= 20 and ANH_A == KPI_A + "@so-cai" and ANH_B == KPI_B
+	and KPI_A not in SNAP, {k: SNAP.get(k) for k in (KPI_A, ANH_A, ANH_B)})
 c("hai KPI không thuộc nhóm bỏ qua (cộng dồn / theo kỳ)", not any(__import__("bc.ai.detectors.kpi", fromlist=["x"])
 	.bo_qua(p) for p in (KPI_A, KPI_B)))
-A0, B0 = SNAP[KPI_A], SNAP[KPI_B]
+A0, B0 = SNAP[ANH_A], SNAP[ANH_B]
 KPI_CD = "tong-quan.summary.rows[0].sales"     # cộng dồn năm tài chính (KPI_TICH_LUY) → kpi.lech_chuan bỏ qua
 c("KPI cộng dồn dùng để soát có giá trị hôm nay", (SNAP.get(KPI_CD) or 0) > 0, SNAP.get(KPI_CD))
 for i in range(1, 61):
@@ -155,9 +158,9 @@ for i in range(1, 61):
 	s = dict(SNAP)
 	s[KPI_CD] = round(SNAP[KPI_CD] * 0.5)      # luỹ kế: nửa giá trị hôm nay suốt lịch sử — vẫn KHÔNG được báo
 	if ngay < d(2026, 9, 1):
-		s[KPI_A], s[KPI_B] = round(A0 * 0.4), B0 - 20
+		s[ANH_A], s[ANH_B] = round(A0 * 0.4), B0 - 20
 	elif ngay < d(2026, 10, 19):
-		s[KPI_A], s[KPI_B] = round(A0 * 0.5), B0 - 10
+		s[ANH_A], s[ANH_B] = round(A0 * 0.5), B0 - 10
 	insert(RUN, run_type="ngay", step="tong", status="ok", started=D.combine(ngay, datetime.time(5, 30)),
 		finished=D.combine(ngay, datetime.time(5, 40)), kpis=json.dumps(s))
 

@@ -18,8 +18,8 @@ qua desk API.
 - **Doanh số** = `net_total` (tiền hàng trước VAT, loại hoá đơn số dư đầu kỳ). Mọi màn có doanh số ghi
   rõ dòng này ở cuối trang (`salesBasisNote()` trong `lib/format.js`). Portal NPP và Kế toán dùng
   `grand_total` (gồm VAT) nên số ở đó cao hơn.
-- **Công nợ** tính như app **ketoan**: số dư sổ cái; riêng **MT theo bảng kê thanh toán của chuỗi**.
-  Tiền ở nhóm Công nợ GỒM VAT.
+- **Công nợ** tính như app **ketoan**: số dư sổ cái của từng khách, **kể cả siêu thị (MT)**. Bảng kê thanh toán của
+  chuỗi chỉ cho biết hoá đơn nào còn nợ. Tiền ở nhóm Công nợ GỒM VAT.
 - **Ngày Tết**: một nguồn duy nhất là **BC Settings › Ngày mùng 1 Tết**. Frontend nhận
   `BC_CONTEXT.tetDates` (lịch SX Tết tô mùng 1–3 theo bảng này, năm chưa khai mới dùng thuật toán âm
   lịch); app **pkd** đọc mềm bảng này (đè từng năm lên hằng số dự phòng của nó).
@@ -251,17 +251,25 @@ nhận từ client; cache dùng chung theo ngày.
   mới nhất; hạn = due_date, trống thì ngày HĐ + invoice_due_days); phần không gắn được hoá đơn → cột
   "Chưa rõ hạn". Tuổi nợ theo aging_bucket_1/2/3 (mặc định 30/60/90). DSO như `ketoan.get_dso` (nợ GL toàn
   công ty / doanh thu gồm VAT từ dso_window_days ngày trước, không cận trên — y như Kế toán).
-- **MT**: gọi thẳng helper của ketoan (`mt_debt._fetch/_enrich/_rollup/_orphan_returns` — không guard,
-  không phụ thuộc phiên); khách MT (nhóm = Ketoan Portal Settings.mt_customer_group) bị loại khỏi phần GL.
-  Không có bảng kê / helper lỗi → MT tính theo GL, trang ghi rõ.
+- **Siêu thị (MT)**: khách thuộc Ketoan Portal Settings.mt_customer_group cũng nợ theo số dư sổ cái. Bút toán tiền chuỗi trả chỉ
+  có một dòng tổng nên sổ cái không nói được trả hoá đơn nào; hoá đơn nào còn nợ lấy theo bảng kê thanh toán của chuỗi, gọi thẳng
+  helper của ketoan (`mt_debt._fetch/_enrich/_rollup/_orphan_returns/_customer_chain_map` — không guard, không phụ thuộc phiên). Hạn
+  trả không ở bảng kê: ngày hoá đơn + số ngày Kế toán khai cho khách (Kênh MT, mở chuỗi, Công nợ đến hạn, Khai hạn thanh toán), chưa
+  khai thì hạn trên hoá đơn nếu sau ngày hoá đơn, không có cả hai thì vào "Chưa rõ hạn".
+  Số dư chỉ rải lên các hoá đơn chuỗi còn nợ, mới nhất trước. Sổ cái **cao hơn** bảng kê: phần dư vào "Chưa rõ hạn", không tính là
+  quá hạn, vì có thể chuỗi đã trả mà bút toán chưa duyệt. Sổ cái **thấp hơn**: bớt ở hoá đơn chuỗi báo đã trả mà Kế toán chưa xác
+  nhận, rồi tới hoá đơn cũ nhất. Lệch dưới 1.000đ là số lẻ, dồn vào hoá đơn cũ nhất. Site chưa có bảng kê, hoặc đọc bảng kê bị lỗi
+  (trang ghi rõ) → rải lên hoá đơn như khách khác, số nợ không đổi. Khách ở kênh MT mà không thuộc đúng nhóm đó (vd nhóm con) thì
+  Kế toán không có bảng kê: cũng rải như khách khác.
+- **Bảng "Siêu thị (MT) theo chuỗi"**: nợ trên sổ cái của các khách trong chuỗi đặt cạnh số chuỗi còn nợ theo bảng kê (đúng số ở mục
+  Kênh MT của app Kế toán, đến hôm nay), cột cuối là phần chênh. Cộng cột Phải thu = kênh MT ở bảng tuổi nợ. Khách chưa khai chuỗi
+  nằm ở dòng "Chưa gán chuỗi". Xem từng khoản lệch ở app Kế toán: mục Kênh MT, mở từng chuỗi, Vì sao lệch (khách chưa khai chuỗi thì
+  không có ở đó).
 - **Đối chiếu với sổ cái** (khối ngay dưới các ô số): ô Phải thu không phải số dư tài khoản phải thu, khối này kể từng khoản khác nhau.
-  Phải thu − tiền khách trả trước + (siêu thị theo sổ cái − theo bảng kê) − chứng từ ghi ngày sau hôm nay đã nằm trong hai ô đầu + bút
-  toán không gắn với khách nào = số dư sổ cái đến hôm nay. Khách còn nợ mà có tiền chưa gắn hoá đơn thì tiền đó đã trừ vào nợ của khách
-  ấy; chỉ khách trả nhiều hơn nợ mới nằm ở Khách trả trước. Bảng kê không lấy hoá đơn ghi sau hôm nay, còn hàng trả và tiền chuỗi trả thì
-  trừ hết, không xét ngày.
-  Khoản bằng 0 thì không hiện, cộng không đủ thì có dòng "Khoản chưa rõ". Kế toán khai một TK phải thu thì chỉ tính TK đó, TK phải thu
-  khác còn số dư được kể tên ở ghi chú. Phần lệch của siêu thị xem từng khoản ở app Kế toán: mục Kênh MT, mở từng chuỗi, Vì sao lệch (khách
-  MT chưa khai chuỗi thì không có ở đó).
+  Phải thu − tiền khách trả trước − chứng từ ghi ngày sau hôm nay đã nằm trong hai ô đầu + bút toán không gắn với khách nào = số dư sổ
+  cái đến hôm nay. Khách còn nợ mà có tiền chưa gắn hoá đơn thì tiền đó đã trừ vào nợ của khách ấy; chỉ khách trả nhiều hơn nợ mới nằm
+  ở Khách trả trước. Khoản bằng 0 thì không hiện, cộng không đủ thì có dòng "Khoản chưa rõ". Kế toán khai một TK phải thu thì chỉ tính TK
+  đó, TK phải thu khác còn số dư được kể tên ở ghi chú.
 - **Tự so với ERPNext**: mở General Ledger, ngày cuối là hôm nay, đúng các tài khoản ghi trong khối, xem dòng Closing. Accounts Receivable
   cùng ngày thì phải cộng thêm dòng "Bút toán không gắn với khách nào". Cây tài khoản lấy mọi ngày, Trial Balance mặc định lấy đến hết
   năm tài chính, nên cả hai có chứng từ ghi ngày sau hôm nay. Tài khoản con của 131 không mang loại Receivable thì bc không tính. Ô DSO
@@ -277,9 +285,9 @@ nhận từ client; cache dùng chung theo ngày.
 - **Từng nhà cung cấp** (ở Phải trả & quỹ, trang `#/phai-tra?ncc=<mã>`): như trên, theo từng chứng từ chưa tất toán (hoá đơn
   mua, trả trước, tiền họ trả lại, bút toán). Tiền họ trả lại không phải khoản mình trả trễ: không ghi quá hạn, vẫn xếp ô tuổi nợ
   theo ngày chứng từ.
-- Số của từng người tính bằng chính các hàm làm nên số tổng nên cộng lại đúng số tổng. Khách MT theo bảng kê của chuỗi, trang
-  của khách ghi thêm số dư sổ cái, phần chênh và phần ghi ngày sau hôm nay. "Vượt hạn mức" so số dư sổ cái với hạn mức, như cảnh báo của Kế toán; siêu thị
-  hết nợ theo bảng kê mà sổ cái còn vượt hạn mức thì không có trong danh sách, ô "Cần lưu ý" ghi riêng số siêu thị đó.
+- Số của từng người tính bằng chính các hàm làm nên số tổng nên cộng lại đúng số tổng. Trang của một siêu thị ghi thêm số còn nợ theo
+  bảng kê, phần chênh với sổ cái và phần ghi ngày sau hôm nay; sổ cái cao hơn thì bảng hoá đơn có dòng cuối "Sổ cái cao hơn bảng kê".
+  "Vượt hạn mức" so số dư sổ cái với hạn mức, như cảnh báo của Kế toán.
 - **Sổ chi tiết** luôn là sổ cái. Hoá đơn ghi đủ hai bên (hoá đơn trả tiền ngay vừa tăng vừa giảm), chứng từ khác chỉ lấy phần
   chênh, chênh 0 thì bỏ — như "Show Net Values in Party Account" của ERPNext. Một kỳ liệt kê tối đa 1.000 chứng từ mới nhất,
   số dư vẫn tính trên mọi chứng từ. Không trả diễn giải, số hoá đơn của bên bán, tên người lập.
@@ -288,10 +296,15 @@ nhận từ client; cache dùng chung theo ngày.
   `get_supplier`, `get_supplier_ledger`.
 - **Nhớ tạm**: chỉ hai danh sách (theo TTL cache). Trang và sổ của một người luôn tính mới, nên số ở đầu trang và số cuối của sổ
   không lệch nhau; ↻ Làm mới ở trang một người bỏ luôn bản nhớ của danh sách bên đó.
-- **Khác tab Công nợ của app kd**: kd cộng mọi công ty, tính MT theo sổ cái, coi phần nợ không gắn được hoá đơn là quá hạn, lấy
-  phần còn nợ ghi trên từng hoá đơn (kế toán đã đối trừ hoá đơn nào); ở đây một công ty, MT theo bảng kê, phần không gắn được để
-  riêng ở "Chưa rõ hạn", số dư xếp vào các hoá đơn mới nhất như Kế toán (hoá đơn đã đối trừ xong vẫn có thể nằm trong danh sách
-  còn nợ). Cùng một khách mà hai app ra hai số là do vậy.
+- **So với tab Công nợ của app kd**: tổng nợ của một khách như nhau vì cả hai lấy số dư sổ cái (kd cộng mọi công ty, mọi tài khoản có ghi
+  khách; ở đây một công ty, các tài khoản phải thu). kd không đếm khách nợ dưới 1.000đ, ở đây đếm đủ.
+  Khác ở phần quá hạn: kd coi phần nợ không gắn được hoá đơn là quá hạn, lấy phần còn nợ ghi trên từng hoá đơn (kế toán đã đối trừ
+  hoá đơn nào); ở đây phần không gắn được để riêng ở "Chưa rõ hạn", số dư xếp vào các hoá đơn mới nhất như Kế toán (hoá đơn đã đối
+  trừ xong vẫn có thể nằm trong danh sách còn nợ), siêu thị thì xếp vào các hoá đơn chuỗi còn nợ theo bảng kê. Siêu thị còn khác ở
+  hạn trả: kd lấy hạn ghi trên hoá đơn, trùng ngày hoá đơn thì hôm sau đã là quá hạn; ở đây lấy số ngày Kế toán khai cho khách, chưa
+  khai mà hạn trên hoá đơn không sau ngày hoá đơn thì vào "Chưa rõ hạn".
+- **Trước `bc-p12-r6`** nợ siêu thị ở trang này là số trên bảng kê của chuỗi. Trợ lý AI không so tổng phải thu, phải thu ròng, nợ quá
+  hạn, tỷ lệ và số khách quá hạn với những ngày tính theo cách cũ (`registry.KPI_DOI_CACH`).
 
 ## ATTP (`#/attp`)
 
@@ -636,7 +649,7 @@ ngưỡng đỏ ở `#/ai`.
 | `gia.ban_lech` | Dòng hoá đơn bán 7 ngày có đơn giá (theo đơn vị kho, **tiền công ty** — hoá đơn ngoại tệ đã quy đổi) thấp hơn trung vị 90 ngày trước của cùng mã × kênh quá 15% (cần ≥ 5 dòng nền; bỏ giá 0, trả hàng) |
 | `gia.chiet_khau_cao` | Dòng hoá đơn bán 7 ngày có chiết khấu dòng > 15% (giá trị các dòng tính bằng tiền công ty) |
 | `gia.mua_tang` | Giá mua bình quân 30 ngày của một mã tăng > 10% so 90 ngày trước đó (chỉ mã mua ≥ 20 triệu trong 30 ngày) |
-| `kpi.lech_chuan` | Một trong 70 chỉ số đầu màn lệch khỏi trung vị 28 ngày quá 3 lần độ lệch trung vị (MAD), đủ lớn để không phải nhiễu; cần ≥ 14 ngày ảnh chụp (lời nêu số ngày có số thật sự làm nền). Một tín hiệu / chỉ số, nằm ở **mảng của chỉ số đó** (ẩn theo mảng đó). Bỏ chỉ số cộng dồn trong kỳ và tỷ lệ tính trên kỳ tới hôm nay (đổi kỳ là đổi nền). Ngày màn nguồn của chỉ số lỗi (hoặc lịch sử tụt dưới 14 ngày) → tín hiệu đang mở **giữ nguyên**, không đóng rồi mở lại |
+| `kpi.lech_chuan` | Một trong 70 chỉ số đầu màn lệch khỏi trung vị 28 ngày quá 3 lần độ lệch trung vị (MAD), đủ lớn để không phải nhiễu; cần ≥ 14 ngày ảnh chụp (lời nêu số ngày có số thật sự làm nền). Một tín hiệu / chỉ số, nằm ở **mảng của chỉ số đó** (ẩn theo mảng đó). Bỏ chỉ số cộng dồn trong kỳ và tỷ lệ tính trên kỳ tới hôm nay (đổi kỳ là đổi nền). Ngày màn nguồn của chỉ số lỗi (hoặc lịch sử tụt dưới 14 ngày) → tín hiệu đang mở **giữ nguyên**, không đóng rồi mở lại; trừ chỉ số vừa đổi cách tính (năm chỉ số phải thu, `registry.KPI_DOI_CACH`): tín hiệu cũ đóng |
 
 Nhóm Kiểm soát chỉ gọi mô hình khi có tín hiệu và không nhận nhận định tự do (như nhóm Hệ thống). Lịch sử chỉ số
 không bao giờ gửi mô hình (có số của mọi mảng). Gói số chỉ có số đếm, số tiền, ngày, mã chứng từ, mã + tên hàng, tên
@@ -852,7 +865,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r5` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p12-r6` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -885,8 +898,8 @@ hình giả), chưa chạy tài khoản chỉ đọc trên MariaDB của bench t
 ## Kiểm thử
 
 Bộ thử chạy SQL thật trên MariaDB với schema sinh từ DocType JSON của ERPNext v16 + các app (không cần
-bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 31 và từng khách / từng nhà cung cấp 186 (code ketoan thật
-cho MT) + giao diện 3.390 (+ 800 lượt site không có bảng kê chuỗi), ATTP 15 (so vi sai với `tong_quan`
+bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 31 và từng khách / từng nhà cung cấp 234 (code ketoan thật
+cho MT) + giao diện 3.744 (+ 801 lượt site không có bảng kê chuỗi), ATTP 15 (so vi sai với `tong_quan`
 / `so_lieu` của sx thật), ngày Tết 6 + 58 (bảng ngày Tết mặc định 2023–2045 và bảng các năm trước đó dùng cho số cũ: liền một dãy, khớp âm lịch
 Việt Nam từng năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 23,
 vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
@@ -896,11 +909,11 @@ lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 119 (+ 123 lượt
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 790 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 107
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1049 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
 giao diện Playwright chung 160 (desktop + điện thoại), khung chung của mọi màn (chỗ cuộn, câu báo lỗi) 444, tab mở trước deploy 22; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 298 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
-**Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 237 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 385 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.624, trang nạp 340, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 2.300 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
-928, mã giả khách / NCC 71, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 175, quy tắc 675 (kinh doanh 189,
-kho 182, công nợ 126, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật
+**Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 243 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 507 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.624, trang nạp 340, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 2.300 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
+928, mã giả khách / NCC 72, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 176, quy tắc 683 (kinh doanh 189,
+kho 182, công nợ 134, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật
 tĩnh 65, giao diện hai màn 268 + 183 (lượt "đã cũ"); P2: nền dùng chung 123, cửa gọi OpenAI 140, phản biện 84, nhóm
-Kiểm soát 98, chỉ số lệch chuẩn 69, bản tin tuần / tháng 161, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 150, máy hỏi đáp 190, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 65. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
+Kiểm soát 98, chỉ số lệch chuẩn 81, bản tin tuần / tháng 165, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 150, máy hỏi đáp 190, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 74. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
 `docs/verified/harness/run_all.sh` (xem README trong thư mục đó).
 
 ## Cài đặt / deploy
@@ -913,7 +926,8 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r5`** (mở màn khác thì màn mới bắt đầu từ đầu trang, Quay lại / Tiến / F5 về đúng chỗ đang xem: `lib/cho-cuon.js`; hết phiên,
+Dấu build hiện tại **`bc-p12-r6`** (Phải thu tính nợ siêu thị theo số dư sổ cái như mọi khách, ở cả danh sách, trang từng khách và Trợ lý AI;
+bảng Siêu thị theo chuỗi đặt số sổ cái cạnh số trên bảng kê — không cần migrate; `bc-p12-r5`: mở màn khác thì màn mới bắt đầu từ đầu trang, Quay lại / Tiến / F5 về đúng chỗ đang xem: `lib/cho-cuon.js`; hết phiên,
 mất mạng, máy chủ bận, máy chủ chưa cập nhật xong đều báo bằng một câu tiếng Việt kèm nút Tải lại trang hoặc Thử lại: `lib/loi.js`; màn Phải thu có
 khối đối chiếu với sổ cái — không cần migrate; iPhone dưới iOS 16.4 nhận bản mới từ lần mở thứ hai; `bc-p12-r4`: Lịch sử bán hàng: khách, mã cũ
 chưa khớp để “—” ở năm đã sang hệ thống mới, không tính Δ %; cổng số cũ cho app khác lên phiên bản 2: app pkd bản có tab Lịch sử bán hàng cần bc từ bản này, cập nhật bc trước — không cần migrate; `bc-p12-r3`: Tỉnh
@@ -927,7 +941,9 @@ view cũ mà gọi API mới: với p10-r3, view r2 của Nhập TP / Báo cáo 
 "30 ngày gần nhất" cạnh số đã tính từ mốc (`from` giữ nghĩa cửa sổ gốc theo hợp đồng) — sau deploy bấm F5 tab đang mở; CDN
 có cache `/assets/bc/bc/views/*` bất kể query thì purge thư mục đó. Với p11-r1, tab mở trước deploy mà CHƯA từng mở Theo ngày, nay
 bấm sang, thì nhận view mới chạy trên `lib/` cũ: màn vẫn tải đủ số (view tự gọi `get_daily_report`) nhưng thiếu kiểu trình bày
-mới của `shell.css` cho tới khi F5; tab đã mở Theo ngày từ trước thì giữ màn cũ (`get_daily` còn nguyên) tới khi F5. Các màn Báo cáo sản xuất / Theo ngày không cần `migrate` (chỉ đọc bảng có sẵn); site chưa cài sx
+mới của `shell.css` cho tới khi F5; tab đã mở Theo ngày từ trước thì giữ màn cũ (`get_daily` còn nguyên) tới khi F5. Với p12-r6, danh
+sách Phải thu trong tab mở trước deploy đã là số mới, riêng khối Siêu thị theo chuỗi còn ghi Kế toán chưa có bảng kê; bấm vào một siêu thị thì trang
+báo cách tính nợ vừa đổi, bảo tải lại trang. Các màn Báo cáo sản xuất / Theo ngày không cần `migrate` (chỉ đọc bảng có sẵn); site chưa cài sx
 thì màn Báo cáo sản xuất báo "chưa có số liệu".
 
 Sau khi cài: mở `/app/bc-settings`, kiểm tra nhóm hàng + bảng ngày Tết (đã seed

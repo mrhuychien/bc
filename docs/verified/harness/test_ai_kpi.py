@@ -39,6 +39,8 @@ PCT, TIEN, SO = "cong-no.receivables.kpis.overdue_pct", "cong-no.receivables.kpi
 	"cong-no.receivables.kpis.overdue_customers"
 TL, TK = "tong-quan.summary.rows[0].sales", "tong-quan.summary.meta.growth.net"
 QUA30 = "kiem-ke.overview.kho.tong.qua_30"
+# Khoá trong ảnh chụp: ba KPI này đã đổi cách tính (siêu thị theo sổ cái) nên khoá khác path; path thường = số theo cách cũ.
+A_PCT, A_TIEN, A_SO = (registry.khoa_anh(p) for p in (PCT, TIEN, SO))
 MOI = []
 
 
@@ -87,6 +89,21 @@ c("KPI_TICH_LUY là frozenset", isinstance(registry.KPI_TICH_LUY, frozenset))
 audit = open(os.path.join(BC_ROOT, "docs", "ai-rules-audit.md"), encoding="utf-8").read()
 eq("docs/ai-rules-audit.md ghi phân loại của ĐỦ 70 path", sorted(p for p in P_KPI if f"`{p}`" not in audit), [])
 eq("NO_SEND có (tro-ly, kpi)", (T, "kpi") in registry.NO_SEND, True)
+DOI = {f"cong-no.receivables.kpis.{k}": f"cong-no.receivables.kpis.{k}@so-cai"
+	for k in ("receivable", "net", "overdue", "overdue_pct", "overdue_customers")}
+eq("khoá ảnh chụp: năm KPI phải thu có đuôi @so-cai, 65 KPI còn lại = path", {p: registry.khoa_anh(p) for p in P_KPI
+	if registry.khoa_anh(p) != p}, DOI)
+eq("khoá ảnh chụp không trùng nhau, không trùng path nào", (len({registry.khoa_anh(p) for p in P_KPI}),
+	set(DOI.values()) & P_KPI), (70, set()))
+_kn = {"receivable": 218, "net": 208, "overdue": 120, "overdue_pct": 55.0, "overdue_customers": 4, "over_limit": 1}
+_anh = lambda mt: registry.snapshot_kpis({"cong-no": {"receivables": {"kpis": _kn, "meta": {"mt": mt}}}})  # noqa: E731
+_K = "cong-no.receivables.kpis."
+eq("snapshot_kpis ghi theo khoá mới, không ghi path cũ", _anh({"error": None}), {_K + "receivable@so-cai": 218,
+	_K + "net@so-cai": 208, _K + "overdue@so-cai": 120, _K + "overdue_pct@so-cai": 55.0,
+	_K + "overdue_customers@so-cai": 4, _K + "over_limit": 1})
+eq("không đọc được bảng kê chuỗi (meta.mt.error) → không lưu ba số quá hạn; phải thu / ròng / vượt hạn mức vẫn lưu",
+	_anh({"error": "error"}), {_K + "receivable@so-cai": 218, _K + "net@so-cai": 208, _K + "over_limit": 1})
+eq("KPI_THEO_BANG_KE nằm trong KPI_DOI_CACH", registry.KPI_THEO_BANG_KE - set(registry.KPI_DOI_CACH), set())
 
 # ═══ B. Detector ═════════════════════════════════════════════════════════════
 print("\nB. Detector kpi trên BC AI Run thật — hôm nay 27/10, lịch sử [29/9, 26/10]")
@@ -112,34 +129,34 @@ NGAY20 = [d("2026-10-07") + datetime.timedelta(days=i) for i in range(20)]
 # overdue (tiền): 29/9 (đầu biên — ngày thứ 14) + 14/10 … 26/10 (13 ngày), đều 100 triệu.
 # overdue_customers (số): chỉ 13 ngày 14/10 … 26/10 → thiếu lịch sử. Cộng dồn (TL) và tỷ lệ theo kỳ (TK): đủ 20 ngày.
 for i, ng in enumerate(NGAY20):
-	k = {PCT: GT_PCT[i], TL: 1e9 + i, TK: 5.0, QUA30: 2}
+	k = {A_PCT: GT_PCT[i], TL: 1e9 + i, TK: 5.0, QUA30: 2}
 	if ng >= d("2026-10-14"):
-		k.update({TIEN: 100_000_000, SO: 3})
+		k.update({A_TIEN: 100_000_000, A_SO: 3})
 	run(datetime.datetime.combine(ng, datetime.time(5, 30)), k)
-run(dt("2026-09-29 00:00:00"), {TIEN: 100_000_000})                  # đầu biên: vào lịch sử
-run(dt("2026-09-28 23:59:59"), {TIEN: 1, SO: 1, PCT: 99})              # ngoài cửa sổ
+run(dt("2026-09-29 00:00:00"), {A_TIEN: 100_000_000})                # đầu biên: vào lịch sử
+run(dt("2026-09-28 23:59:59"), {A_TIEN: 1, A_SO: 1, A_PCT: 99})        # ngoài cửa sổ
 # Cùng ngày 26/10: lượt muộn hơn (14:00) thắng lượt 05:30 (giá trị lạ ở 05:30 không được dùng).
-run(dt("2026-10-26 04:00:00"), {PCT: 77, TIEN: 1})
-run(dt("2026-10-26 14:00:00"), {PCT: 20, TIEN: 100_000_000, SO: 3, TL: 1e9 + 19, TK: 5.0, QUA30: 2})
+run(dt("2026-10-26 04:00:00"), {A_PCT: 77, A_TIEN: 1})
+run(dt("2026-10-26 14:00:00"), {A_PCT: 20, A_TIEN: 100_000_000, A_SO: 3, TL: 1e9 + 19, TK: 5.0, QUA30: 2})
 # Không vào lịch sử: lượt hỏng, bản tin tuần / tháng / hỏi đáp, dòng gọi mô hình, lượt HÔM NAY, JSON hỏng.
-run(dt("2026-10-25 20:00:00"), {PCT: 555}, status="loi")
+run(dt("2026-10-25 20:00:00"), {A_PCT: 555}, status="loi")
 for rt in ("tuan", "thang", "hoi-dap"):
-	run(dt("2026-10-25 21:00:00"), {PCT: 666}, run_type=rt)
-run(dt("2026-10-25 22:00:00"), {PCT: 777}, step="tai-chinh")
-run(dt("2026-10-27 01:00:00"), {PCT: 888})
+	run(dt("2026-10-25 21:00:00"), {A_PCT: 666}, run_type=rt)
+run(dt("2026-10-25 22:00:00"), {A_PCT: 777}, step="tai-chinh")
+run(dt("2026-10-27 01:00:00"), {A_PCT: 888})
 run(dt("2026-10-24 23:00:00"), None, raw="null")                       # JSON null / danh sách / NULL: bỏ dòng,
 run(dt("2026-10-23 23:00:00"), None, raw="[1, 2]")                     # ảnh chụp sớm hơn trong ngày vẫn giữ
 run(dt("2026-10-22 23:00:00"), None, raw=NULL)
-run(dt("2026-10-10 23:30:00"), {PCT: "20", TIEN: True})                # không phải số → bỏ giá trị, ngày vẫn tính
+run(dt("2026-10-10 23:30:00"), {A_PCT: "20", A_TIEN: True})            # không phải số → bỏ giá trị, ngày vẫn tính
 
 ls = KD.lich_su(TODAY)
 eq("lịch sử: 29/9 + 7/10 … 26/10 (21 ngày), không ngày ngoài cửa sổ / hôm nay", sorted(ls), sorted([d("2026-09-29")]
 	+ NGAY20))
 eq("cùng ngày: lượt muộn nhất thắng (26/10 14:00); lượt hỏng / tuần / tháng / hỏi đáp / dòng nhóm không vào",
-	(ls[d("2026-10-26")][PCT], ls[d("2026-10-25")][PCT]), (20, GT_PCT[18]))
+	(ls[d("2026-10-26")][A_PCT], ls[d("2026-10-25")][A_PCT]), (20, GT_PCT[18]))
 eq("10/10: dòng 23:30 (giá trị không phải số) thắng; 22, 23, 24/10: dòng NULL / danh sách / null muộn hơn KHÔNG đè "
-	"ảnh chụp 05:30", (ls[d("2026-10-10")], ls[d("2026-10-22")][PCT], ls[d("2026-10-23")][PCT], ls[d("2026-10-24")][PCT]),
-	({PCT: "20", TIEN: True}, GT_PCT[15], GT_PCT[16], GT_PCT[17]))
+	"ảnh chụp 05:30", (ls[d("2026-10-10")], ls[d("2026-10-22")][A_PCT], ls[d("2026-10-23")][A_PCT],
+	ls[d("2026-10-24")][A_PCT]), ({A_PCT: "20", A_TIEN: True}, GT_PCT[15], GT_PCT[16], GT_PCT[17]))
 
 PACK_NAY = {"cong-no": {"receivables": {"kpis": {"overdue_pct": 23.5, "overdue": 104_000_000, "overdue_customers": 9}}},
 	"tong-quan": {"summary": {"rows": [{"sales": 9e12}], "meta": {"growth": {"net": -80.0}}}},
@@ -159,6 +176,45 @@ eq("chuỗi phẳng, hôm nay bằng trung vị → lệch 0, trung vị 0 khôn
 	{k: rows.get(QUA30, {}).get(k) for k in ("trung_vi", "mad", "lech", "so_mad")},
 	{"trung_vi": 2, "mad": 0, "lech": 0, "so_mad": 0.0})
 eq("pack None → không lỗi, không dòng", KD.d_kpi({"now": NOW, "today": TODAY, "pack": None})["rows"], [])
+eq("lịch sử toàn số theo cách mới: overdue_customers thiếu ngày (13) nhưng KHÔNG phải vừa đổi cách tính", out["doi_cach"], [])
+
+
+# ── B2. Vừa đổi cách tính: số theo cách cũ (khoá = path) và số theo cách mới không bao giờ nằm chung một dãy ──
+def lui(n_cu, n_moi, trong=0):
+	"""Lịch sử giả: n_cu ngày theo cách cũ rồi trong ngày trống rồi n_moi ngày theo cách mới, ngày cuối = hôm qua."""
+	ds, ng = {}, TODAY - datetime.timedelta(days=1)
+	for _i in range(n_moi):
+		ds[ng] = {A_PCT: 20.0, A_TIEN: 100_000_000, QUA30: 2}
+		ng -= datetime.timedelta(days=1)
+	ng -= datetime.timedelta(days=trong)
+	for _i in range(n_cu):
+		ds[ng] = {PCT: 90.0, TIEN: 900_000_000, SO: 50, QUA30: 2}
+		ng -= datetime.timedelta(days=1)
+	return ds
+
+
+def soi(ds, pack=None):
+	"""(dòng {path: (trung vị, n)}, doi_cach) của detector trên lịch sử giả."""
+	goc = KD.lich_su
+	KD.lich_su = lambda today: ds
+	try:
+		r = KD.d_kpi({"now": NOW, "today": TODAY, "pack": pack or PACK_NAY})
+	finally:
+		KD.lich_su = goc
+	return {x["path"]: (x["trung_vi"], x["n"]) for x in r["rows"]}, sorted(r["doi_cach"])
+
+
+BA = sorted([PCT, TIEN, SO])
+eq("ngày đầu sau khi đổi (28 ngày số cũ, chưa số mới): không so, ba KPI ghi vào doi_cach; KPI không đổi vẫn so đủ",
+	soi(lui(28, 0)), ({QUA30: (2, 28)}, BA))
+eq("13 ngày số mới: vẫn chưa so", soi(lui(15, 13)), ({QUA30: (2, 28)}, BA))
+eq("14 ngày số mới: so lại, trung vị chỉ của số mới (20 điểm, không lẫn 90); số khách quá hạn chưa có số mới → còn chờ",
+	soi(lui(14, 14)), ({PCT: (20.0, 14), TIEN: (100_000_000, 14), QUA30: (2, 28)}, [SO]))
+eq("thiếu ngày thường (10 ngày số mới, không còn số cũ trong cửa sổ): không so, KHÔNG phải vừa đổi cách tính",
+	soi(lui(0, 10)), ({}, []))
+eq("hôm nay không đọc được bảng kê (ba số quá hạn không có hôm nay): không dòng, cũng không vào doi_cach",
+	soi(lui(28, 0), {"cong-no": {"receivables": {**PACK_NAY["cong-no"]["receivables"], "meta": {"mt": {"error": "error"}}}}}),
+	({}, []))
 
 # ═══ C. Quy tắc ══════════════════════════════════════════════════════════════
 print("\nC. kpi.lech_chuan trên gói dựng tay")
@@ -246,6 +302,9 @@ eq("khối nguồn của KPI _error (kiem-ke.overview) → mọi KPI của khố
 	([f"{K}:{TIEN}"], True, False, True))
 p = dat({T: {"kpi": {"cua_so": 28, "rows": []}}}, PCT, 30)
 eq("có số hôm nay nhưng lịch sử < 14 ngày (không có dòng) → giữ", f"{K}:{PCT}" in keep_(chay(p)), True)
+p = dat(dat({T: {"kpi": {"cua_so": 28, "rows": [], "doi_cach": [PCT]}}}, PCT, 30), TIEN, 5_000_000)
+eq("KPI vừa đổi cách tính (doi_cach) → KHÔNG giữ: tín hiệu cũ nói số theo cách cũ nên đóng; KPI khác chưa đủ lịch sử vẫn giữ",
+	(f"{K}:{PCT}" in keep_(chay(p)), f"{K}:{TIEN}" in keep_(chay(p))), (False, True))
 eq("đánh giá được, không lệch → không giữ (đóng như thường)", keep_(chay(GP(PCT, 20, 20, 1))) & {f"{K}:{PCT}"}, set())
 p = GP(PCT, 99, 20, 1)
 p["cong-no"]["receivables"]["kpis"]["overdue_pct"] = "99"
@@ -367,7 +426,7 @@ eq("Insight: mảng cong-no, route #/cong-no, sections_used cong-no, lời AI (�
 	row.sections_used, row.source, row.title), ("cong-no", "#/cong-no", "cong-no", "ai",
 	"Tỷ lệ nợ quá hạn khác thường so với 28 ngày qua"))
 eq("ảnh chụp KPI hôm nay được lưu ở dòng tổng (nền cho ngày mai)", json.loads(frappe.db.sql(
-	"SELECT kpis FROM `tabBC AI Run` WHERE name = %s", (o.get("run"),))[0][0]).get(PCT), 23.5)
+	"SELECT kpis FROM `tabBC AI Run` WHERE name = %s", (o.get("run"),))[0][0]).get(A_PCT), 23.5)
 
 frappe.session.user = "Administrator"
 fa = {x["signal_key"]: x for x in api.get_feed()["insights"]}

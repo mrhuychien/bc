@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
-"""bc.api.cn — Công nợ cho Ban lãnh đạo (đã chốt: tính như app ketoan, MT theo bảng kê chuỗi).
+"""bc.api.cn — Công nợ cho Ban lãnh đạo: mọi khách, cả siêu thị, nợ theo số dư SỔ CÁI như app ketoan.
 
 Phải thu (get_receivables):
-- Ngoài MT: số dư GL từng khách trên TK phải thu (Ketoan Portal Settings.receivable_account, trống
-  thì mọi TK loại Receivable) — y như ketoan.api.receivables. Quá hạn phân bổ FIFO như danh sách công
-  nợ của Kế toán (_allocate_open): số dư còn lại thuộc các hoá đơn MỚI nhất, hoá đơn cũ coi như đã trả;
-  hạn = due_date, trống thì ngày HĐ + invoice_due_days. Phần dư không gắn được hoá đơn (vd nợ đầu kỳ
-  ghi bằng bút toán) → cột "Chưa rõ hạn".
-- MT: số còn nợ theo bảng kê thanh toán của chuỗi — GỌI THẲNG helper của ketoan (mt_debt._fetch/
-  _enrich/_rollup/_orphan_returns: không guard, không phụ thuộc phiên) để khớp màn của Kế toán; khách
-  MT (Customer.customer_group = Ketoan Portal Settings.mt_customer_group) bị loại khỏi phần GL để không
-  đếm 2 lần. Site chưa có bảng kê → MT tính theo GL như kênh khác (meta.mt.source = "gl").
+- Nợ của một khách = số dư GL trên TK phải thu (Ketoan Portal Settings.receivable_account, trống thì mọi TK
+  loại Receivable) — y như ketoan.api.receivables. Quá hạn phân bổ FIFO như danh sách công nợ của Kế toán
+  (_allocate_open): số dư còn lại thuộc các hoá đơn MỚI nhất, hoá đơn cũ coi như đã trả; hạn = due_date,
+  trống thì ngày HĐ + invoice_due_days. Phần dư không gắn được hoá đơn (vd nợ đầu kỳ ghi bằng bút toán) →
+  cột "Chưa rõ hạn".
+- Siêu thị (Customer.customer_group = Ketoan Portal Settings.mt_customer_group): bút toán tiền chuỗi trả chỉ
+  có một dòng tổng nên sổ cái không cho biết trả hoá đơn nào, bảng kê thanh toán của chuỗi thì cho biết. Vì
+  vậy số dư chỉ rải lên các hoá đơn chuỗi CÒN NỢ theo bảng kê (mt_statement, allocate); hạn như mục Kênh MT của
+  Kế toán: ngày HĐ + số ngày khai cho khách, chưa khai thì hạn trên HĐ, không có cả hai → "Chưa rõ hạn".
+  Phần sổ cái cao hơn bảng kê → "Chưa rõ hạn", không phải quá hạn: có thể chuỗi đã trả mà bút toán chưa
+  duyệt. Site chưa có bảng kê, hay đọc hỏng (meta.mt.error) → rải như khách khác.
 - Kênh: theo nhóm khách HIỆN TẠI (công nợ không có snapshot trên hoá đơn) qua channel_of() của bc.
 - DSO: công thức ketoan.get_dso — nợ GL toàn công ty / doanh thu gồm VAT (base_grand_total) cửa sổ
   dso_window_days ngày × số ngày.
@@ -33,7 +35,7 @@ import re
 import frappe
 from frappe.utils import cint, flt, getdate, nowdate
 
-from bc.api._common import CHANNEL_LABELS, _guard, channel_of, iso, pct, run_cached
+from bc.api._common import CHANNEL_LABELS, _guard, channel_of, forget_cached, iso, pct, run_cached
 
 KT = "Ketoan Portal Settings"
 CHUNK = 300  # số khách mỗi lượt quét hoá đơn FIFO
@@ -42,8 +44,11 @@ BUCKET_KEYS = ("current", "b1", "b2", "b3", "over", "unknown")
 BOOKED = "IF({0}.base_rounding_adjustment != 0 AND {0}.base_rounded_total != 0, {0}.base_rounded_total, {0}.base_grand_total)"
 # Phần còn nợ của một hoá đơn mua, bằng đồng: outstanding_amount ghi theo loại tiền của tài khoản phải trả.
 UNPAID = "outstanding_amount * IF(party_account_currency = currency, COALESCE(NULLIF(conversion_rate, 0), 1), 1)"
-MT_BASIS = ("Số còn nợ MT tính từ dòng thanh toán trên bảng kê chuỗi đã nạp (như mục Kênh MT của app Kế toán), "
-	"không phải số dư TK 131 trên sổ cái.")
+MT_BASIS = ("Khách MT cũng nợ theo số dư sổ cái như mọi khách. Riêng hoá đơn nào còn nợ thì lấy theo bảng kê thanh toán của chuỗi, hạn trả "
+	"theo số ngày Kế toán khai cho khách, chưa khai thì theo hạn trên hoá đơn; "
+	"above là phần sổ cái ghi cao hơn bảng kê, đã nằm trong unknown (chưa rõ hạn), không phải nợ quá hạn.")
+NO_CHAIN = "Chưa gán chuỗi"
+ODD = 1000  # dưới ngần này đồng là số lẻ: sổ cái ghi tổng hoá đơn đã làm tròn, bảng kê và tiền khách chuyển thì không
 
 
 # ─── Cấu hình ketoan (đọc mềm) ───────────────────────────────────────────────
@@ -119,7 +124,7 @@ def _mt_debt():
 		return None
 	if not frappe.db.has_column("Customer", "custom_mt_chain"):
 		return None
-	if not all(hasattr(mt_debt, f) for f in ("_fetch", "_enrich", "_rollup", "_orphan_returns", "einv_available")):
+	if not all(hasattr(mt_debt, f) for f in ("_fetch", "_enrich", "_rollup", "_orphan_returns", "_customer_chain_map", "einv_available")):
 		return None  # API riêng của ketoan đổi — báo "chưa có" thay vì số sai
 	return mt_debt
 
@@ -132,16 +137,18 @@ def _round(d: dict) -> dict:
 	return {k: round(flt(v), 2) + 0.0 for k, v in d.items()}  # + 0.0: không trả về -0.0
 
 
-# ─── FIFO như ketoan.receivables (_fifo_invoice_rows + _allocate_open) ──────────
-def _fifo_rows(comp: str, customers: list, due_days: int) -> dict:
-	"""{customer: [hoá đơn mới → cũ]} — cùng SQL ketoan, chia lượt thay cho LIMIT 20000 toàn cục
+# ─── Số dư nằm ở hoá đơn nào ──────────────────────────────────────────────────
+# Một hoá đơn: name, posting_date, due (None = chưa rõ hạn), days = số ngày quá hạn (None như trên), total, open = nhiều nhất còn nợ ngần này.
+def _fifo_rows(comp: str, customers: list, due_days: int, today) -> dict:
+	"""{customer: [hoá đơn mới → cũ]} — cùng SQL ketoan (_fifo_invoice_rows), chia lượt thay cho LIMIT 20000 toàn cục
 	(ketoan cắt theo tên khách: khách cuối bảng chữ cái mất hoá đơn → phần dư thành "quá hạn")."""
 	out: dict = {}
 	due = "COALESCE(si.due_date, DATE_ADD(si.posting_date, INTERVAL %(due_days)s DAY))"
 	for i in range(0, len(customers), CHUNK):
 		for r in frappe.db.sql(
 			f"""
-			SELECT si.customer, si.name, si.posting_date, {BOOKED.format("si")} AS grand_total, {due} AS due
+			SELECT si.customer, si.name, si.posting_date, {BOOKED.format("si")} AS total, {BOOKED.format("si")} AS open, {due} AS due,
+				DATEDIFF(%(today)s, {due}) AS days
 			FROM `tabSales Invoice` si
 			WHERE si.docstatus = 1 AND si.company = %(company)s
 			  AND si.customer IN %(customers)s
@@ -149,37 +156,84 @@ def _fifo_rows(comp: str, customers: list, due_days: int) -> dict:
 			  AND si.base_grand_total > 0
 			ORDER BY si.customer ASC, {due} DESC, si.posting_date DESC, si.creation DESC, si.name DESC
 			""",
-			{"company": comp, "customers": tuple(customers[i:i + CHUNK]), "due_days": due_days},
+			{"company": comp, "customers": tuple(customers[i:i + CHUNK]), "due_days": due_days, "today": today},
 			as_dict=True,
 		):
 			out.setdefault(r.customer, []).append(r)
 	return out
 
 
-def allocate(rows: list, balance: float, today) -> tuple[list, float]:
-	"""Phân số dư vào hoá đơn mới nhất trước (ketoan _allocate_open). Trả ([(số tiền, số ngày quá hạn)], phần dư)."""
-	remaining = flt(balance)
-	out = []
-	if remaining <= 0.5:
-		return out, 0.0
-	for r in rows:
-		if remaining <= 0.5:
+def mt_statement(comp: str, today, customer: str | None = None) -> tuple:
+	"""Bảng kê thanh toán của các chuỗi, đọc bằng code ketoan (không guard, không phụ thuộc phiên): (dict | None, lỗi | None).
+	Site chưa có bảng kê → (None, None), đọc hỏng → (None, "error").
+
+	{open: {khách: [hoá đơn chuỗi còn nợ, mới → cũ; thêm paid, returned, review = tiền chuỗi báo đã trả mà Kế toán chưa xác nhận]}, cả hoá
+	   đơn ghi ngày sau hôm nay vì sổ cái cũng có,
+	 total, overdue, chains {chuỗi: {statement, statement_overdue, einv_pending}}, pending_review: tổng hợp của ketoan trên các hoá đơn đến
+	   hôm nay — đúng số ở mục Kênh MT của app Kế toán,
+	 orphan_return_count, orphan_return_amount, einv_known,
+	 chain: {khách: chuỗi}}. customer: chỉ của một khách, không có hàng trả chưa gắn hoá đơn gốc và einv_known."""
+	md = _mt_debt()
+	if not md:
+		return None, None
+	try:
+		rows = md._enrich(md._fetch(comp, "9999-12-31", **({"customer": customer} if customer else {})), today)
+		roll = md._rollup([r for r in rows if getdate(r["posting_date"]) <= today])
+		st = {"total": flt(roll["total"]), "overdue": flt(roll["overdue"]), "pending_review": flt(roll["pending_review"]),
+			"chains": {c["chain"] or NO_CHAIN: {"statement": flt(c["amount"]), "statement_overdue": flt(c["overdue"]), "einv_pending": flt(c["einv_pending"])}
+				for c in roll["chains"]}}
+		if not customer:
+			loose = md._orphan_returns(comp, today)
+			st.update(orphan_return_count=cint(loose["orphan_return_count"]), orphan_return_amount=flt(loose["orphan_return_amount"]),
+				einv_known=bool(md.einv_available()))
+		chain = md._customer_chain_map()[0]
+		open_: dict = {}
+		for r in reversed(rows):
+			open_.setdefault(r["customer"], []).append(frappe._dict(name=r["name"], posting_date=r["posting_date"], due=r["due_date"],
+				days=r["days_overdue"], total=r["grand_total"], open=r["remaining"], review=r["paid_review"],
+				paid=flt(r["paid"]) - flt(r["clawed_back"]), returned=flt(r["returned"])))
+		return {**st, "open": open_, "chain": chain}, None
+	except Exception:
+		# Fail closed: báo lỗi và rải như khách khác, không dùng nửa bảng kê.
+		frappe.log_error(frappe.get_traceback(), "bc.cn MT theo bảng kê")
+		return None, "error"
+
+
+def allocate(rows: list, balance: float, statement: bool = False) -> tuple[list, float]:
+	"""Phân số dư vào hoá đơn mới nhất trước (ketoan _allocate_open). Trả ([(hoá đơn, còn nợ)], phần dư).
+
+	statement: rows là hoá đơn chuỗi còn nợ theo bảng kê (mt_statement). Sổ cái thấp hơn bảng kê thì bớt trước ở hoá đơn chuỗi đã báo trả mà Kế
+	toán chưa xác nhận, rồi mới tới hoá đơn cũ nhất. Phần dư dưới ODD là số lẻ: dồn vào hoá đơn cũ nhất."""
+	rest, out, owed = flt(balance), [], [flt(r.open) for r in rows]
+	if statement:
+		short = sum(owed) - rest
+		for i in reversed(range(len(rows))):
+			cut = max(0.0, min(short, owed[i], flt(rows[i].review)))
+			owed[i] -= cut
+			short -= cut
+	for r, most in zip(rows, owed):
+		if rest <= 0.5:
 			break
-		amt = min(remaining, flt(r.grand_total))
-		remaining -= amt
-		due = getdate(r.due) if r.due else getdate(r.posting_date)
-		out.append((amt, (today - due).days))
-	return out, (remaining if remaining > 0.5 else 0.0)
+		if most > 0.005:
+			out.append((r, min(rest, most)))
+			rest -= out[-1][1]
+	if statement and out and 0 < rest < ODD:
+		out[-1] = (out[-1][0], out[-1][1] + rest)
+		rest = 0.0
+	return out, (rest if rest > 0.5 else 0.0)
 
 
-def spread(rows: list, balance: float, today, limits) -> dict:
-	"""Số dư của một khách chia vào hoá đơn (allocate) rồi vào các ô tuổi nợ. limits = buckets()."""
-	parts, rest = allocate(rows, balance, today)
+def spread(rows: list, balance: float, limits, statement: bool = False) -> dict:
+	"""Số dư của một khách chia vào hoá đơn (allocate) rồi vào các ô tuổi nợ. limits = buckets().
+	max_days: quá hạn xa nhất; hoá đơn chỉ còn số lẻ (ODD) thì không kể, trừ khi mọi hoá đơn quá hạn đều vậy."""
+	parts, rest = allocate(rows, balance, statement)
 	bk = _empty_buckets()
-	for amt, days in parts:
-		bk[bucket_of(days, *limits)] += amt
+	for r, amt in parts:
+		bk[bucket_of(r.days, *limits)] += amt
 	bk["unknown"] += rest
-	return {"parts": parts, "buckets": bk, "overdue": _overdue(bk), "max_days": max((d for _, d in parts if d > 0), default=0)}
+	late = [(r.days, amt) for r, amt in parts if (r.days or 0) > 0]
+	return {"parts": parts, "rest": rest, "buckets": bk, "overdue": _overdue(bk),
+		"max_days": max([days for days, amt in late if amt >= ODD] or [days for days, _ in late], default=0)}
 
 
 def _overdue(bk: dict) -> float:
@@ -187,76 +241,67 @@ def _overdue(bk: dict) -> float:
 
 
 # ─── Phải thu ────────────────────────────────────────────────────────────────
-def _gl_balances(comp: str, exclude_mt: bool, customer: str | None = None) -> list:
-	"""Số dư khác 0 của từng khách trên sổ cái; customer: chỉ của một khách."""
-	p = {"company": comp, "mt_group": mt_group(), "customer": customer}
+def debt_channel(group: str | None, mt) -> str:
+	"""Kênh của một khách ở các màn công nợ. mt: khách thuộc nhóm Kế toán coi là siêu thị (mt_group) → luôn là kênh MT."""
+	return "mt" if mt else channel_of(group)
+
+
+def _gl_balances(comp: str, today, customer: str | None = None) -> list:
+	"""Số dư của từng khách trên sổ cái: bal mọi ngày, later phần ghi ngày sau hôm nay; mt: thuộc nhóm siêu thị, so bằng SQL như Kế toán.
+	Cả hai số bằng 0 thì bỏ. customer: chỉ của một khách."""
+	p = {"company": comp, "today": today, "customer": customer, "mt_group": mt_group()}
 	racc = _racc(p)
-	nomt = "AND COALESCE(c.customer_group, '') != %(mt_group)s" if exclude_mt else ""
 	join, who = ("STRAIGHT_JOIN", "AND gle.party = %(customer)s") if customer else ("JOIN", "")  # một khách: đọc sổ của khách đó trước
 	return frappe.db.sql(
 		f"""
 		SELECT MAX(c.name) AS customer, MAX(COALESCE(c.customer_name, gle.party)) AS customer_name,
-			MAX(c.customer_group) AS customer_group, SUM(gle.debit - gle.credit) AS bal
+			MAX(c.customer_group) AS customer_group, MAX(c.customer_group = %(mt_group)s) AS mt, SUM(gle.debit - gle.credit) AS bal,
+			SUM(IF(gle.posting_date > %(today)s, gle.debit - gle.credit, 0)) AS later
 		FROM `tabGL Entry` gle
 		{join} `tabAccount` acc ON acc.name = gle.account
 		{join} `tabCustomer` c ON c.name = gle.party
 		WHERE gle.is_cancelled = 0 AND gle.company = %(company)s
-		  AND gle.party_type = 'Customer' AND {racc} {nomt} {who}
+		  AND gle.party_type = 'Customer' AND {racc} {who}
 		GROUP BY gle.party
-		HAVING ROUND(SUM(gle.debit - gle.credit), 2) != 0
+		HAVING ROUND(SUM(gle.debit - gle.credit), 2) != 0 OR ROUND(later, 2) != 0
 		""",
 		p,
 		as_dict=True,
 	)
 
 
-def _mt_gl_total(comp: str) -> float:
-	"""Số dư TK phải thu của khách MT trên sổ cái — để đối chiếu với số theo bảng kê."""
-	p = {"company": comp, "mt_group": mt_group()}
-	racc = _racc(p)
-	return flt(frappe.db.sql(
-		f"""SELECT SUM(gle.debit - gle.credit) FROM `tabGL Entry` gle
-		    JOIN `tabAccount` acc ON acc.name = gle.account
-		    JOIN `tabCustomer` c ON c.name = gle.party
-		    WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Customer'
-		      AND {racc} AND c.customer_group = %(mt_group)s""", p)[0][0])
-
-
-def _ledger(comp: str, today, statement: bool) -> dict:
-	"""Vì sao Phải thu khác sổ cái: phải thu − khách trả trước − later + (mt − MT theo bảng kê) + no_customer = balance.
-	Nợ ở ô DSO = balance + later + mt_later − no_customer (khách đã xoá hồ sơ thì ô DSO vẫn tính).
+def _ledger(comp: str, today) -> dict:
+	"""Vì sao Phải thu khác sổ cái: phải thu − khách trả trước − later + no_customer = balance.
+	Nợ ở ô DSO = balance + later − no_customer (khách đã xoá hồ sơ thì ô DSO vẫn tính).
 
 	{balance: số dư các tài khoản phải thu ĐẾN HÔM NAY, later: chứng từ ghi ngày sau hôm nay đang nằm trong phải thu / trả trước,
-	 mt, mt_later: phần của khách MT trong balance và phần ghi ngày sau hôm nay (bảng kê không lấy hoá đơn ghi sau hôm nay nên later không kể
-	 khách MT); null khi MT cũng tính theo sổ cái, no_customer: phần không gắn khách nào,
+	 no_customer: phần không gắn khách nào,
 	 accounts: [{account, balance, counted}] counted = False: tài khoản phải thu khác, còn số dư mà ở đây không tính vì Kế toán khai một tài khoản}
 	"""
 	rows = frappe.db.sql(
 		"""
 		SELECT gle.account, %(chosen)s = '' OR gle.account = %(chosen)s AS counted, gle.posting_date > %(today)s AS later,
-			SUM(gle.debit - gle.credit) AS bal, CASE WHEN c.name IS NULL THEN '' WHEN c.customer_group = %(mt_group)s THEN 'mt' ELSE 'gl' END AS who
+			SUM(gle.debit - gle.credit) AS bal, c.name IS NULL AS stray
 		FROM `tabAccount` acc
 		JOIN `tabGL Entry` gle ON gle.account = acc.name
 		LEFT JOIN `tabCustomer` c ON c.name = gle.party AND gle.party_type = 'Customer'
 		WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND (acc.account_type = 'Receivable' OR acc.name = %(chosen)s)
-		GROUP BY gle.account, counted, later, who
+		GROUP BY gle.account, counted, later, stray
 		""",
-		{"company": comp, "today": today, "mt_group": mt_group(), "chosen": kt("receivable_account") or ""}, as_dict=True)
+		{"company": comp, "today": today, "chosen": kt("receivable_account") or ""}, as_dict=True)
 	accounts: dict = {}
 	for r in rows:
 		if not r.later:
 			key = (r.account, bool(r.counted))
 			accounts[key] = accounts.get(key, 0.0) + flt(r.bal)
 
-	def total(later: int, *who) -> float:
-		return round(sum(flt(r.bal) for r in rows if r.counted and cint(r.later) == later and r.who in who), 2) + 0.0
+	def total(later: int, *stray) -> float:
+		return round(sum(flt(r.bal) for r in rows if r.counted and cint(r.later) == later and cint(r.stray) in stray), 2) + 0.0
 
 	return {
-		"balance": total(0, "gl", "mt", ""),
-		"later": total(1, "gl") if statement else total(1, "gl", "mt"),
-		"mt": total(0, "mt") if statement else None,
-		"mt_later": total(1, "mt") if statement else None,
-		"no_customer": total(0, ""),
+		"balance": total(0, 0, 1),
+		"later": total(1, 0),
+		"no_customer": total(0, 1),
 		"accounts": [{"account": a, "balance": round(b, 2) + 0.0, "counted": counted}
 			for (a, counted), b in sorted(accounts.items(), key=lambda x: (-abs(x[1]), x[0]))],
 	}
@@ -328,61 +373,27 @@ def credit_limits(comp: str, customer: str | None = None) -> dict:
 		{"company": comp, "customer": customer})}
 
 
-def mt_rows(md, comp: str, today, customer: str | None = None) -> list:
-	"""Hoá đơn MT còn nợ theo bảng kê của chuỗi, đủ hạn và số ngày quá hạn; customer: chỉ của một khách."""
-	return md._enrich(md._fetch(comp, today, **({"customer": customer} if customer else {})), today)
+def _add(rows: dict, key: str, **parts) -> None:
+	row = rows.setdefault(key, {})
+	for k, v in parts.items():
+		row[k] = row.get(k, 0.0) + v
 
 
-def mt_spread(rows: list, limits) -> dict:
-	"""Như spread() nhưng từ các dòng của mt_rows(): chuỗi khai hạn thì có tuổi nợ, chưa khai thì "Chưa rõ hạn"."""
-	bk = _empty_buckets()
-	for r in rows:
-		bk[bucket_of(r.get("days_overdue"), *limits)] += flt(r.get("remaining"))
-	return {"buckets": bk, "overdue": _overdue(bk), "max_days": max((r["days_overdue"] for r in rows if (r.get("days_overdue") or 0) > 0), default=0)}
+def _chain_block(chains: dict, st: dict, detail) -> dict:
+	"""Siêu thị theo chuỗi, xem get_receivables. chains: {chuỗi: các số đã cộng}, st: mt_statement()."""
+	keys = ["receivable", "overdue", "unknown", "above"]
+	if detail:
+		keys += ["advance", "balance", "statement", "statement_overdue"] + (["einv_pending"] if st["einv_known"] else [])
+	rows = [{"chain": name, **_round({k: c.get(k) for k in keys})} for name, c in chains.items()]
+	rows = sorted((r for r in rows if any(r[k] for k in keys)), key=lambda r: (-r["overdue"], -r["receivable"], r["chain"]))
+	return {"rows": rows, **({"pending_review": round(st["pending_review"], 2), "orphan_return_count": st["orphan_return_count"],
+		"orphan_return_amount": round(st["orphan_return_amount"], 2), "einv_known": st["einv_known"]} if detail else {})}
 
 
-def _mt_block(md, comp: str, today, rows: list, b1, b2, b3) -> dict:
-	"""MT theo bảng kê chuỗi — gọi helper ketoan, gom về cùng bộ cột tuổi nợ với các kênh khác. rows: mt_rows()."""
-	roll = md._rollup(rows)
-	roll.update(md._orphan_returns(comp, today))
-	bk = _empty_buckets()
-	n_overdue = 0
-	for r in rows:
-		amt = flt(r.get("remaining"))
-		days = r.get("days_overdue")
-		bk[bucket_of(days, b1, b2, b3)] += amt
-	customers_overdue = {r.get("customer") for r in rows if (r.get("days_overdue") or 0) > 0}
-	n_overdue = len(customers_overdue)
-	einv_known = bool(md.einv_available())
-	chains = [{
-		"chain": c.get("chain") or "Chưa gán chuỗi",
-		"amount": round(flt(c.get("amount")), 2),
-		"overdue": round(flt(c.get("overdue")), 2),
-		"count": cint(c.get("count")),
-		"unknown_term": cint(c.get("unknown_term")),
-		"einv_pending": round(flt(c.get("einv_pending")), 2) if einv_known else None,
-	} for c in roll.get("chains") or []]
-	return {
-		"buckets": bk,
-		"total": flt(roll.get("total")),
-		"overdue": flt(roll.get("overdue")),
-		"customers": len({r.get("customer") for r in rows}),
-		"overdue_customers": n_overdue,
-		"chains": chains,
-		"invoice_count": cint(roll.get("total_count")),
-		"unknown_term_amount": flt(roll.get("unknown_term_amount")),
-		"pending_review": flt(roll.get("pending_review")),
-		"orphan_return_count": cint(roll.get("orphan_return_count")),
-		"orphan_return_amount": flt(roll.get("orphan_return_amount")),
-		"einv_known": einv_known,
-	}
-
-
-def _customer_row(customer: str, channel: str, receivable: float, debt: dict, chain=None) -> dict:
-	"""Một dòng của danh sách từng khách. debt: spread() | mt_spread(); chain: chuỗi siêu thị khi tính theo bảng kê, None = theo sổ cái."""
-	return {"customer_id": customer, "channel": channel, "chain": chain or None, "receivable": round(receivable, 2),
-		"overdue": round(debt["overdue"], 2), "max_days": debt["max_days"], "buckets": _round(debt["buckets"]),
-		"basis": "gl" if chain is None else "statement"}
+def _customer_row(customer: str, channel: str, chain: str | None, receivable: float, debt: dict) -> dict:
+	"""Một dòng của danh sách từng khách. debt: spread(). basis: trang mở từ trước lần cập nhật còn lọc theo khoá này."""
+	return {"customer_id": customer, "channel": channel, "chain": chain, "receivable": round(receivable, 2), "overdue": round(debt["overdue"], 2),
+		"max_days": debt["max_days"], "buckets": _round(debt["buckets"]), "basis": "gl"}
 
 
 def _name_people(comp: str, customers: list, advances: list, over: list) -> None:
@@ -399,22 +410,46 @@ def _name_people(comp: str, customers: list, advances: list, over: list) -> None
 	advances.sort(key=lambda r: (-r["amount"], r["customer_id"]))
 
 
+def list_key(comp: str, today, detail=0) -> dict:
+	"""Tham số khoá cache của hai danh sách. v tăng khi cách tính đổi: vừa cập nhật xong không ai còn nhận bản tính theo cách cũ."""
+	return {"c": comp, "d": iso(today), "v": 2, **({"detail": 1} if detail else {})}
+
+
+def forget_list(method: str, comp: str, today) -> None:
+	"""Bấm Làm mới: bỏ cả hai bản nhớ tạm của danh sách. Màn hình đọc bản detail=1, ô hỏi của Trợ lý AI đọc bản kia; trang của một người
+	thì quay về danh sách cũng thấy số mới."""
+	for detail in (0, 1):
+		forget_cached(method, list_key(comp, today, detail))
+
+
+def _top_overdue(people: list) -> list:
+	"""30 khách quá hạn nhiều nhất (prompt.MAX_LIST), rồi mọi khách khác có hoá đơn quá hạn hơn 90 ngày: quy tắc cn.qua_han_lon của Trợ lý AI
+	đếm khách nợ lâu ở danh sách này, mà các siêu thị nợ lớn có thể chiếm hết 30 chỗ đầu."""
+	owing = sorted((x for x in people if x["overdue"] > 0.5), key=lambda x: (-x["overdue"], -x["receivable"]))
+	return owing[:30] + [x for x in owing[30:] if x["max_days"] > 90]
+
+
 @frappe.whitelist()
 def get_receivables(refresh=0, detail=0):
-	"""Phải thu khách hàng: KPI, tuổi nợ theo kênh, top khách quá hạn, MT theo chuỗi.
+	"""Phải thu khách hàng: KPI, tuổi nợ theo kênh, top khách quá hạn, siêu thị theo chuỗi. Mọi số nợ là số dư sổ cái.
 
-	{meta: {company, as_of, buckets[{key,label}], mt: {source: statement|gl, basis, gl_total}},
+	{meta: {company, as_of, buckets[{key,label}], due_days, mt: {error: đọc bảng kê của chuỗi bị lỗi, group, basis}},
 	 kpis: {receivable, advances, net, overdue, overdue_pct, unknown, overdue_customers, dso{...},
 	        unallocated, over_limit},
 	 channels: [{key, label, receivable, overdue, customers, overdue_customers, buckets{...}}],
-	 top_overdue: [{customer, channel, receivable, overdue, unknown, max_days}] (10, ngoài MT),
-	 mt: {chains[...], total, overdue, invoice_count, pending_review, orphan_return_*, einv_known} | null}
+	 top_overdue: [{customer, channel, receivable, overdue, unknown, max_days}] (xem _top_overdue),
+	 chains: {rows: [{chain, receivable, overdue, unknown, above: phần của unknown không ở hoá đơn nào, tức sổ cái cao hơn bảng kê}]}, cộng = kênh MT;
+	   null: site chưa có bảng kê, hoặc meta.mt.error}
 	detail=1 thêm:
 	 customers: [{customer_id, customer, channel (khoá), chain, closed, receivable, overdue, max_days, buckets{...}, credit_limit | null,
-	              over_limit, basis: gl | statement}] mọi khách đang nợ, nợ nhiều trước; cộng theo kênh = channels,
-	 advances: [{customer_id, customer, channel, closed, amount}] khách trả trước; cộng = kpis.advances (bỏ các khoản dưới 0,5đ),
-	 ledger: {balance, later, mt, mt_later, no_customer, accounts[...]} để nói vì sao Phải thu khác sổ cái (_ledger).
-	 over_limit so số dư SỔ CÁI với hạn mức như kpis.over_limit; khách MT hết nợ theo bảng kê thì có trong kpi mà không có dòng.
+	              over_limit, basis}] mọi khách đang nợ, nợ nhiều trước; cộng theo kênh = channels,
+	 advances: [{customer_id, customer, channel, chain, closed, amount}] khách trả trước; cộng = kpis.advances (bỏ các khoản dưới 0,5đ),
+	 chains.rows[]: advance: khách trong chuỗi đang trả trước, balance: số dư sổ cái ĐẾN HÔM NAY (receivable − advance − phần ghi ngày sau),
+	   statement, statement_overdue: còn nợ, quá hạn theo bảng kê đến hôm nay, einv_pending: phần của statement trên hoá đơn chưa có số hoá
+	   đơn điện tử, chỉ khi einv_known,
+	 chains: pending_review: tiền chuỗi báo đã trả mà Kế toán chưa xác nhận, orphan_return_count, orphan_return_amount: hàng trả chưa gắn hoá
+	   đơn gốc — cả hai bảng kê chưa trừ, einv_known,
+	 ledger: {balance, later, no_customer, accounts[...]} để nói vì sao Phải thu khác sổ cái (_ledger).
 	"""
 	_guard("cong-no")
 	comp = company()
@@ -422,39 +457,33 @@ def get_receivables(refresh=0, detail=0):
 	detail = cint(detail)
 
 	def build():
-		limits = b1, b2, b3 = buckets()
-		due_days = cint(kt("invoice_due_days")) or 30
-		md = _mt_debt()
-		mt = None
-		mt_error = None
-		statement = []
-		if md:
-			try:
-				statement = mt_rows(md, comp, today)
-				mt = _mt_block(md, comp, today, statement, b1, b2, b3)
-			except Exception:
-				# Fail closed: báo "chưa có số" thay vì nửa số; MT quay về GL để tổng không hụt.
-				frappe.log_error(frappe.get_traceback(), "bc.cn MT theo bảng kê")
-				mt, mt_error, statement = None, "error", []
-		balances = _gl_balances(comp, exclude_mt=mt is not None)
-		positive = [r for r in balances if flt(r.bal) > 0.5]
-		fifo = _fifo_rows(comp, [r.customer for r in positive], due_days)
+		limits, due_days = buckets(), cint(kt("invoice_due_days")) or 30
+		st, mt_error = mt_statement(comp, today)
+		balances = _gl_balances(comp, today)
+		by_statement = {r.customer for r in balances if st and r.mt}
+		fifo = _fifo_rows(comp, [r.customer for r in balances if flt(r.bal) > 0.5 and r.customer not in by_statement], due_days, today)
 
 		ch = {k: {"key": k, "label": CHANNEL_LABELS[k], "receivable": 0.0, "overdue": 0.0, "customers": 0,
 			"overdue_customers": 0, "buckets": _empty_buckets()} for k in CHANNEL_LABELS}
+		chains: dict = {}
 		advances = 0.0
 		people, customers, prepaid = [], [], []
 		for r in balances:
-			bal = flt(r.bal)
-			key = channel_of(r.customer_group)
+			bal, key, stated = flt(r.bal), debt_channel(r.customer_group, r.mt), r.customer in by_statement
+			in_chain = bool(st) and key == "mt"
+			chain = st["chain"].get(r.customer) if in_chain else None
+			if in_chain:
+				_add(chains, chain or NO_CHAIN, balance=bal - flt(r.later), advance=max(-bal, 0.0))
 			if bal <= 0.5:
-				advances += -bal if bal < 0 else 0.0
+				advances += max(-bal, 0.0)
 				if bal < -0.5:
-					prepaid.append({"customer_id": r.customer, "channel": key, "amount": round(-bal, 2)})
+					prepaid.append({"customer_id": r.customer, "channel": key, "chain": chain, "amount": round(-bal, 2)})
 				continue
-			debt = spread(fifo.get(r.customer, []), bal, today, limits)
+			debt = spread((st["open"] if stated else fifo).get(r.customer, []), bal, limits, stated)
 			bk, overdue = debt["buckets"], debt["overdue"]
-			customers.append(_customer_row(r.customer, key, bal, debt))
+			if in_chain:
+				_add(chains, chain or NO_CHAIN, receivable=bal, overdue=overdue, unknown=bk["unknown"], above=debt["rest"])
+			customers.append(_customer_row(r.customer, key, chain, bal, debt))
 			c = ch[key]
 			c["receivable"] += bal
 			c["overdue"] += overdue
@@ -464,14 +493,8 @@ def get_receivables(refresh=0, detail=0):
 				c["buckets"][k] += v
 			people.append({"customer": r.customer_name, "channel": CHANNEL_LABELS[key], "receivable": round(bal, 2),
 				"overdue": round(overdue, 2), "unknown": round(bk["unknown"], 2), "max_days": debt["max_days"]})
-		if mt:
-			c = ch["mt"]
-			c["receivable"] += mt["total"]
-			c["overdue"] += mt["overdue"]
-			c["customers"] += mt["customers"]
-			c["overdue_customers"] += mt["overdue_customers"]
-			for k, v in mt["buckets"].items():
-				c["buckets"][k] += v
+		for name, c in (st["chains"] if st else {}).items():
+			_add(chains, name, **c)
 
 		channels = []
 		for c in ch.values():
@@ -483,13 +506,10 @@ def get_receivables(refresh=0, detail=0):
 		receivable = sum(c["receivable"] for c in channels)
 		overdue = sum(c["overdue"] for c in channels)
 		unknown = sum(c["buckets"]["unknown"] for c in channels)
-		people.sort(key=lambda x: (x["overdue"], x["receivable"]), reverse=True)
-		mt_meta = {"source": "statement" if mt else "gl", "basis": MT_BASIS if mt else None, "error": mt_error,
-			"group": mt_group(), "gl_total": round(_mt_gl_total(comp), 2) if mt else None}
 		over = _over_limit(comp)
 		out = {
-			"meta": {"company": comp, "as_of": iso(today), "buckets": bucket_labels(b1, b2, b3), "mt": mt_meta,
-				"due_days": due_days},
+			"meta": {"company": comp, "as_of": iso(today), "buckets": bucket_labels(*limits), "due_days": due_days,
+				"mt": {"error": mt_error, "group": mt_group(), "basis": MT_BASIS if st else None}},
 			"kpis": {
 				"receivable": round(receivable, 2),
 				"advances": round(advances, 2),
@@ -503,20 +523,17 @@ def get_receivables(refresh=0, detail=0):
 				"over_limit": len(over),
 			},
 			"channels": channels,
-			"top_overdue": [x for x in people if x["overdue"] > 0.5][:10],
-			"mt": mt,
+			"top_overdue": _top_overdue(people),
+			"chains": _chain_block(chains, st, detail) if st else None,
 		}
 		if detail:
-			by_customer: dict = {}
-			for r in statement:
-				by_customer.setdefault(r["customer"], []).append(r)
-			for c, rows in by_customer.items():
-				customers.append(_customer_row(c, "mt", sum(flt(r["remaining"]) for r in rows), mt_spread(rows, limits), rows[0].get("chain") or ""))
 			_name_people(comp, customers, prepaid, over)
-			out.update(customers=customers, advances=prepaid, ledger=_ledger(comp, today, mt is not None))
+			out.update(customers=customers, advances=prepaid, ledger=_ledger(comp, today))
 		return out
 
-	return run_cached("cn.get_receivables", {"c": comp, "d": iso(today), **({"detail": 1} if detail else {})}, build, refresh)
+	if cint(refresh):
+		forget_list("cn.get_receivables", comp, today)
+	return run_cached("cn.get_receivables", list_key(comp, today, detail), build, refresh)
 
 
 # ─── Phải trả + quỹ ──────────────────────────────────────────────────────────
@@ -696,4 +713,6 @@ def get_payables(refresh=0, detail=0):
 			out["suppliers"] = _suppliers(vouchers, limits)
 		return out
 
-	return run_cached("cn.get_payables", {"c": comp, "d": iso(today), **({"detail": 1} if detail else {})}, build, refresh)
+	if cint(refresh):
+		forget_list("cn.get_payables", comp, today)
+	return run_cached("cn.get_payables", list_key(comp, today, detail), build, refresh)

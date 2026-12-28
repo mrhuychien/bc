@@ -259,7 +259,8 @@ def lech_chuan(pack, cfg):
 	first_seen mới — tuổi "tồn" của bản tin và phản biện không bị xoá). Không đánh giá được = khối nguồn của chính KPI
 	(`<mảng>.<khối>`) lỗi / vắng, hoặc có số hôm nay mà lịch sử < 14 ngày (khoảng trống lượt chạy), hoặc dòng của
 	detector có mà số hôm nay / trung vị / MAD không đọc được. KPI có khối nguồn tốt mà không có số hôm nay (danh sách
-	rỗng — không còn gì để so) và KPI đánh giá được mà không lệch → đóng như thường."""
+	rỗng — không còn gì để so) và KPI đánh giá được mà không lệch → đóng như thường. KPI vừa đổi cách tính (doi_cach của
+	detector) cũng đóng: tín hiệu cũ nói về số tính theo cách cũ."""
 	from bc.ai.detectors.kpi import KPI_THEO_KY      # hằng số (không SQL ở đây)
 
 	if cfg.vang is None:
@@ -267,8 +268,9 @@ def lech_chuan(pack, cfg):
 	cua_so = _n(pack, f"{K}.cua_so") or CUA_SO
 	out, gap = [], set()
 	dong = {r.get("path"): r for r in _rows(pack, K) if isinstance(r, dict) and isinstance(r.get("path"), str)}
+	doi_cach = resolve(pack, f"{K}.doi_cach", None) or []
 	for path in _KPI:
-		if path in KPI_TICH_LUY or path in KPI_THEO_KY or path in dong:
+		if path in KPI_TICH_LUY or path in KPI_THEO_KY or path in dong or path in doi_cach:
 			continue
 		khoi = ".".join(strip_index(path).split(".")[:2])
 		if not source_ok(pack, khoi) or _n(pack, path) is not None:

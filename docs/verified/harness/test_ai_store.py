@@ -851,12 +851,17 @@ c("không khối nào _error; collect không gọi clear_last_message; không gh
 	(loi_cua(pack), dem_clear, frappe.LOGGED[:3]))
 khac = [(s, n) for s, n, m, f, kw in BANG if bo_meta(pack[s][n]) != bo_meta(getattr(api(m), f)(refresh=1, **kw))]
 c("mỗi khối = đúng payload method đó trả khi gọi thẳng (AI thấy đúng cái màn hình thấy)", not khac, khac)
-# Số tính tay từ seed (test_cn.seed): phải thu NPP-A 80 + NPP-B 80 + DL-1 20 + MT 40 = 220 triệu; quá hạn 40 + 30 +
-# 20 + 30 (MT) = 120 → 120 / 220 = 54,5%; phải trả PI1 30 + PI2 15 = 45; quỹ tiền mặt 100 − 20 = 80, ngân hàng 500.
+# Số tính tay từ seed (test_cn.seed): phải thu NPP-A 80 + NPP-B 80 + DL-1 20 + siêu thị 38 (sổ cái 50 + 10 − 20 − 2) = 218
+# triệu; quá hạn 40 + 30 + 20 + 30 (siêu thị) = 120 → 120 / 218 = 55,05 → 55,0%; phải trả PI1 30 + PI2 15 = 45; quỹ tiền mặt
+# 100 − 20 = 80, ngân hàng 500.
 M = 1_000_000
 k = pack["cong-no"]["receivables"]["kpis"]
-c("cong-no.receivables.kpis: phải thu 220 triệu, quá hạn 120 triệu = 54,5%", (k["receivable"], k["overdue"],
-	k["overdue_pct"]) == (220 * M, 120 * M, 54.5), k)
+c("cong-no.receivables.kpis: phải thu 218 triệu, quá hạn 120 triệu = 55,0%", (k["receivable"], k["overdue"],
+	k["overdue_pct"]) == (218 * M, 120 * M, 55.0), k)
+c("gói gửi trợ lý: siêu thị theo chuỗi chỉ có bốn số, không danh sách từng khách, không khối bảng kê cũ",
+	pack["cong-no"]["receivables"]["chains"] == {"rows": [{"chain": "Saigon Co.op", "receivable": 38.0 * M, "overdue": 30.0 * M,
+	"unknown": 0.0, "above": 0.0}]} and not {"mt", "customers", "advances", "ledger"} & set(pack["cong-no"]["receivables"]),
+	pack["cong-no"]["receivables"].get("chains"))
 c("cong-no.receivables.top_overdue[0]: NPP-A quá hạn 40 triệu, xa nhất 26 ngày (path có chỉ số dùng được)",
 	(registry.resolve(pack, "cong-no.receivables.top_overdue[0].overdue"),
 	registry.resolve(pack, "cong-no.receivables.top_overdue[0].max_days")) == (40 * M, 26))
@@ -1003,7 +1008,7 @@ c("… 3 lần clear_last_message, 3 dòng Error Log chỉ ghi PermissionError",
 frappe.session.user = ADMIN
 pack = collect.build()
 c("Administrator qua _guard kể cả mảng đang ẩn: đủ 26 khối có số", loi_cua(pack) == []
-	and pack["cong-no"]["receivables"]["kpis"]["receivable"] == 220 * M, loi_cua(pack))
+	and pack["cong-no"]["receivables"]["kpis"]["receivable"] == 218 * M, loi_cua(pack))
 frappe.session.user = "nguoi-la@example.com"            # không có vai BC Viewer / System Manager
 pack = collect.build()
 c("người không có quyền: cả 26 mục _error, vẫn không ném lỗi", len(loi_cua(pack)) == 26

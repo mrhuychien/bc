@@ -285,7 +285,7 @@ _PCT_CUOI = {"pct", "percent"}                                        # "*_rate"
 _TIEN_DUNG = {"value", "amount", "sales", "net", "returns", "overdue", "receivable", "total", "gia_tri", "tien",
 	"debt", "revenue", "cash", "bank", "balance", "unallocated", "advances", "outstanding", "cogs", "opening",
 	"closing", "gt", "thuc_nhan", "chua_tra", "da_tra", "moi_chuyen", "moi_diem", "mat_duong", "einv_pending",
-	"pending_review", "unknown", "rate", "ledger_bin_diff"}                              # "rate" = đơn giá sổ (đồng), không phải tỷ lệ
+	"pending_review", "unknown", "above", "rate", "ledger_bin_diff"}                     # "rate" = đơn giá sổ (đồng), không phải tỷ lệ
 _TIEN_DAU = {"value", "gt", "amount", "dt"}
 _TIEN_CUOI = {"value", "amount", "total", "tien", "sales", "revenue", "debt"}
 _BUCKET = {"current", "over", "unknown", "b1", "b2", "b3"}             # cột tuổi nợ (buckets.*) là tiền

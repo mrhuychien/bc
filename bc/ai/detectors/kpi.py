@@ -12,6 +12,8 @@ BC AI Run.kpis + giá trị hôm nay = registry.snapshot_kpis(ctx["pack"]). Quy 
   (trung vị |giá trị − trung vị|, KHÔNG nhân hệ số), lech (hôm nay − trung vị), so_mad (|lech| / max(mad, 1% |trung
   vị|); mẫu 0 → None), n (số ngày lịch sử của KPI)}. Số làm tròn 6 chữ số lẻ (khử sai số dấu phẩy động, không đổi phép
   so của quy tắc). so_ngay = số ngày có ảnh chụp.
+- Ảnh chụp ghi theo registry.khoa_anh(path). doi_cach: path của các KPI vừa đổi cách tính mà chưa đủ số theo cách mới: trong
+  28 ngày còn số theo cách cũ, không so được với nhau.
 - Khối này nằm trong registry.NO_SEND: số của MỌI mảng, không bao giờ gửi mô hình.
 
 Hiệu năng: BC AI Run chỉ vài dòng mỗi ngày (giữ ≤ 400 ngày); lọc started trong dải 28 ngày.
@@ -61,7 +63,7 @@ def bo_qua(path: str) -> bool:
 
 
 def lich_su(today) -> dict:
-	"""{ngày: {path: số}} — ảnh chụp muộn nhất mỗi ngày trong [today − 28, today − 1]."""
+	"""{ngày: {registry.khoa_anh(path): số}} — ảnh chụp muộn nhất mỗi ngày trong [today − 28, today − 1]."""
 	today = getdate(today)
 	tu = datetime.datetime.combine(today - datetime.timedelta(days=CUA_SO), datetime.time())
 	den = datetime.datetime.combine(today, datetime.time())
@@ -88,13 +90,16 @@ def d_kpi(ctx):
 		return {"available": False}
 	ls = lich_su(ctx["today"])
 	nay = registry.snapshot_kpis(ctx.get("pack") or {})
-	rows = []
+	rows, doi_cach = [], []
 	for path, kieu, nhan in registry.KPIS:
-		x = nay.get(path)
+		khoa = registry.khoa_anh(path)
+		x = nay.get(khoa)
 		if x is None or bo_qua(path):
 			continue
-		vals = [v for v in (_so(d.get(path)) for _ngay, d in sorted(ls.items())) if v is not None]
+		vals = [v for v in (_so(d.get(khoa)) for _ngay, d in sorted(ls.items())) if v is not None]
 		if len(vals) < NGAY_MIN:
+			if khoa != path and any(path in d for d in ls.values()):
+				doi_cach.append(path)
 			continue
 		med = statistics.median(vals)
 		mad = statistics.median([abs(v - med) for v in vals])
@@ -102,4 +107,4 @@ def d_kpi(ctx):
 		lech = x - med
 		rows.append({"path": path, "kieu": kieu, "nhan": nhan, "hom_nay": x, "trung_vi": _r(med), "mad": _r(mad),
 			"lech": _r(lech), "so_mad": _r(abs(lech) / mau) if mau > 0 else None, "n": len(vals)})
-	return {"so_ngay": len(ls), "cua_so": CUA_SO, "ngay_min": NGAY_MIN, "rows": rows}
+	return {"so_ngay": len(ls), "cua_so": CUA_SO, "ngay_min": NGAY_MIN, "rows": rows, "doi_cach": doi_cach}

@@ -549,14 +549,30 @@ KPI_TICH_LUY: frozenset = frozenset({
 })
 
 
+# KPI vừa đổi cách tính → đuôi của khoá trong ảnh chụp, để số tính theo hai cách không bao giờ nằm chung một dãy so sánh.
+# Phải thu: siêu thị tính theo sổ cái, trước đó theo bảng kê của chuỗi (cn.get_receivables). Đổi cách tính lần nữa → đuôi mới.
+KPI_DOI_CACH: dict = {f"cong-no.receivables.kpis.{k}": "@so-cai"
+	for k in ("receivable", "net", "overdue", "overdue_pct", "overdue_customers")}
+# Hôm nào không đọc được bảng kê của chuỗi thì hạn trả của siêu thị chỉ là tạm tính: không lưu ba số này.
+KPI_THEO_BANG_KE: frozenset = frozenset(f"cong-no.receivables.kpis.{k}" for k in ("overdue", "overdue_pct", "overdue_customers"))
+
+
+def khoa_anh(path: str) -> str:
+	"""Khoá của một KPI trong ảnh chụp (snapshot_kpis, BC AI Run.kpis). Mọi chỗ khác, kể cả khoá tín hiệu, dùng path."""
+	return path + KPI_DOI_CACH.get(path, "")
+
+
 def snapshot_kpis(pack: dict) -> dict:
-	"""{path: giá trị số} của các KPI phân giải được (None / không phải số → bỏ)."""
+	"""{khoa_anh(path): giá trị số} của các KPI phân giải được (None / không phải số → bỏ)."""
 	out = {}
+	hong = resolve(pack, "cong-no.receivables.meta.mt.error", None)
 	for path, _kind, _label in KPIS:
+		if hong and path in KPI_THEO_BANG_KE:
+			continue
 		v = resolve(pack, path, None)
 		if isinstance(v, Decimal):          # cột Float đọc bằng SQL thô trả Decimal
 			v = float(v)
 		if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
 			continue
-		out[path] = v
+		out[khoa_anh(path)] = v
 	return out

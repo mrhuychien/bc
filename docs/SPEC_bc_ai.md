@@ -341,7 +341,8 @@ Một lượt chạy ngày = 1 dòng tổng (`step = "tong"`) + 1 dòng / lượ
 
 `KPIS` (registry trong `registry.py`): ~40 path chọn tay kèm kiểu + nhãn (phải thu, quá hạn, DSO, phải trả, quỹ, tồn
 kho, tồn chết, hết hạn, tồn âm, doanh số luỹ kế, tỷ lệ trả hàng, đơn chờ giao, tỷ lệ giao, quân số, số đèn đỏ ATTP…).
-`kpis` = `{path: giá trị}` của ngày đó.
+`kpis` = `{path: giá trị}` của ngày đó. KPI đổi cách tính thì khoá có thêm đuôi (`registry.KPI_DOI_CACH`, vd
+`…kpis.receivable@so-cai`): số tính theo hai cách không bao giờ nằm chung một dãy so sánh.
 
 ### 6.3 `BC AI Brief` (autoname `hash`; chỉ System Manager)
 

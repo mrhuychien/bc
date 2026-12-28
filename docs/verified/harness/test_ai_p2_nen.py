@@ -494,7 +494,7 @@ frappe.db.sql(f"DELETE FROM `tab{RUN}`")
 frappe.db.sql(f"DELETE FROM `tab{BRIEF}`")
 # NOW = 27/10/2026: lùi 180 ngày → 30/04/2026 (test_ai_store); lùi 400 ngày: 365 ngày → 27/10/2025, thêm 35 ngày
 # (27 ngày về 30/09, 8 ngày về 22/09) → mốc 22/09/2025 00:00.
-K = json.dumps({"cong-no.receivables.kpis.overdue": 1})
+K = json.dumps({registry.khoa_anh("cong-no.receivables.kpis.overdue"): 1})
 for name, step, started, kpis in (
 		("K-400", "tong", "2025-09-22 00:00:00", K),          # đúng 400 ngày, có KPI → giữ
 		("K-401", "tong", "2025-09-21 23:59:59", K),          # 401 ngày → xoá

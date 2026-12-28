@@ -11,7 +11,7 @@ Giả lập sát Frappe v16 thật hơn bộ giả chung (chỉ trong file này)
 - frappe.get_traceback như v16 (traceback.format_exception; with_context kèm biến cục bộ như developer_mode) và
   frappe.log_error như v16 (message rỗng → tự lấy get_traceback(with_context=True)) — để soát lộ khoá / đề bài.
 
-Số kỳ vọng TÍNH TAY từ seed (test_cn: phải thu 220 tr, quá hạn 120 tr, ứng trước 10 tr; test_vc: 28 đơn chờ quá 3
+Số kỳ vọng TÍNH TAY từ seed (test_cn: phải thu 218 tr, quá hạn 120 tr, ứng trước 10 tr; test_vc: 28 đơn chờ quá 3
 ngày; …) — phép tính ghi trong comment. Hôm nay giả 27/10/2026 10:30 (đổi ở phần vòng đời).
 
 Chạy: BC_TEST_DB=bc_test_ai_pipeline python3 -B test_ai_pipeline.py
@@ -390,10 +390,10 @@ mo = {r.signal_key for r in frappe.db.sql(f"SELECT signal_key FROM `tab{INSIGHT}
 	as_dict=True)}
 eq("tín hiệu mở = đúng 23 khoá tính tay", mo, KEYS)
 a = R("cn.qua_han_ty_le")
-# 120 tr / 220 tr = 54,545…% → "54,5%"; 120.000.000 ≥ 1e8 → "120 triệu"; 220.000.000 → "220 triệu"
-eq("lời quy tắc thay số kiểu VN (54,5% · 120 triệu · 220 triệu)", (a.source, a.title, a.severity),
-	("quy-tac", "Nợ quá hạn chiếm 54,5% tổng phải thu", "do"))
-c("thân: quá hạn 120 triệu, tổng phải thu 220 triệu", "120 triệu" in a.body and "220 triệu" in a.body, a.body)
+# 120 tr / 218 tr = 55,045…% → "55,0%"; 120.000.000 ≥ 1e8 → "120 triệu"; 218.000.000 → "218 triệu"
+eq("lời quy tắc thay số kiểu VN (55,0% · 120 triệu · 218 triệu)", (a.source, a.title, a.severity),
+	("quy-tac", "Nợ quá hạn chiếm 55,0% tổng phải thu", "do"))
+c("thân: quá hạn 120 triệu, tổng phải thu 218 triệu", "120 triệu" in a.body and "218 triệu" in a.body, a.body)
 eq("vc.cho_qua_han: 28 đơn chờ giao quá 3 ngày (seed test_vc)", R("vc.cho_qua_han").title, "28 đơn chờ giao quá 3 ngày")
 eq("cn.phai_tra_qua_han: 30.000.000 ≥ 1e6 → '30 triệu'", R("cn.phai_tra_qua_han").title,
 	"30 triệu tiền hàng nhà cung cấp đã quá hạn chưa trả")
@@ -404,8 +404,10 @@ eq("mọi tín hiệu: source quy-tac", frappe.db.sql(f"SELECT DISTINCT source F
 	(("quy-tac",),))
 eq("nhận định tự do của lượt trước → dong", R("ai:cong-no.receivables.kpis.net").status, "dong")
 k = json.loads(t.kpis)
-eq("kpis: phải thu 220.000.000, quá hạn 54,5 (bước 8 chạy)", (k.get("cong-no.receivables.kpis.receivable"),
-	k.get("cong-no.receivables.kpis.overdue_pct")), (220000000.0, 54.5))
+ANH = registry.khoa_anh       # khoá của một KPI trong ảnh chụp: KPI đã đổi cách tính có đuôi riêng
+eq("kpis: phải thu 218.000.000, quá hạn 55,0 (bước 8 chạy), ghi theo khoá của cách tính mới", (k.get(
+	ANH("cong-no.receivables.kpis.receivable")), k.get(ANH("cong-no.receivables.kpis.overdue_pct")),
+	"cong-no.receivables.kpis.receivable" in k), (218000000.0, 55.0, False))
 c("lock nhả sau lượt chạy", frappe.cache().get_value(LOCK_KEY) is None)
 c("user trả về như cũ sau lượt chạy", frappe.session.user == "viewer@example.com", frappe.session.user)
 eq("rank 1 là tín hiệu đỏ", R(frappe.db.sql(f"SELECT signal_key FROM `tab{INSIGHT}` WHERE `rank` = 1")[0][0]).severity,
@@ -473,12 +475,12 @@ eq("số tín hiệu gửi mỗi nhóm = số tín hiệu mở của nhóm (vc 7
 tt = tong(run2)
 eq("run_type tay lưu ở dòng tổng và mọi dòng con", {r.run_type for r in rows_of(run2)}, {"tay"})
 a = R("cn.qua_han_ty_le")
-eq("S1: lời AI, số thật (54,5% · 120 triệu · 220 triệu · 30 triệu)", (a.source, a.title, a.body),
-	("ai", "Nợ quá hạn 54,5%", "Quá hạn 120 triệu, tổng phải thu 220 triệu, phải trả quá hạn 30 triệu."))
+eq("S1: lời AI, số thật (55,0% · 120 triệu · 218 triệu · 30 triệu)", (a.source, a.title, a.body),
+	("ai", "Nợ quá hạn 55,0%", "Quá hạn 120 triệu, tổng phải thu 218 triệu, phải trả quá hạn 30 triệu."))
 eq("S1: mô hình hạ đỏ → vàng: vẫn đỏ", a.severity, "do")
 eq("S1: priority 9 → kẹp 5", a.priority, 5)
 eq("S1: advice 'trong 7 ngày' được giữ", a.advice, "Kế toán: thúc thu trong 7 ngày.")
-eq("S1: rule_title giữ lời quy tắc", a.rule_title, "Nợ quá hạn chiếm 54,5% tổng phải thu")
+eq("S1: rule_title giữ lời quy tắc", a.rule_title, "Nợ quá hạn chiếm 55,0% tổng phải thu")
 c("S1: paths gồm path của lời AI (phai-tra…overdue_total)", "phai-tra.payables.ap.due.overdue_total"
 	in json.loads(a.paths) and "cong-no.receivables.kpis.overdue_pct" in json.loads(a.paths), a.paths)
 eq("S1: sections_used = cong-no + phai-tra", set(a.sections_used.splitlines()), {"cong-no", "phai-tra"})
@@ -496,8 +498,8 @@ fa = fr.get("ai:cong-no.receivables.top_overdue.overdue")
 c("tự do: khoá = 'ai:' + path đầu của thân bỏ chỉ số [0]; mảng cong-no; đỏ; source ai", fa is not None
 	and (fa.section, fa.route, fa.severity, fa.source, fa.audience) == ("cong-no", "#/cong-no", "do", "ai",
 	"lanh-dao") and "{{" not in fa.body and ("triệu" in fa.body or " đ" in fa.body), fa)
-eq("tự do F_b: phải thu ròng 220 − 10 = 210 triệu", fr["ai:cong-no.receivables.kpis.net"].body,
-	"Phải thu ròng 210 triệu sau ứng trước.")
+eq("tự do F_b: phải thu ròng 218 − 10 = 208 triệu", fr["ai:cong-no.receivables.kpis.net"].body,
+	"Phải thu ròng 208 triệu sau ứng trước.")
 eq("tự do F_c: mảng phai-tra, route #/phai-tra", (fr["ai:phai-tra.payables.cash.total"].section,
 	fr["ai:phai-tra.payables.cash.total"].route), ("phai-tra", "#/phai-tra"))
 c("tự do F_d (priority 3, thứ 4) bị cắt, không tạo dòng", R("ai:phai-tra.payables.ap.total") is None)
@@ -531,13 +533,13 @@ eq("chi phí mỗi lượt gọi 0,0045 USD, cost_known 1, token 1000 / 100", {(
 eq("dòng con: provider claude, run_id = dòng tổng", {(r.provider, r.run_id) for r in cc.values()}, {("claude", run2)})
 eq("dòng con: signals = số tín hiệu đã gửi", [cc[g].signals for g in NHOM], [0, 0, 7, 4, 5, 6, 1])
 k = json.loads(tt.kpis)
-PATHS = {p for p, _k, _l in registry.KPIS}
-c("kpis: JSON {path KPI: số}, mọi khoá thuộc registry.KPIS, mọi giá trị là số",
+PATHS = {ANH(p) for p, _k, _l in registry.KPIS}
+c("kpis: JSON {khoá ảnh chụp: số}, mọi khoá là khoa_anh của một KPI trong registry.KPIS, mọi giá trị là số",
 	k and set(k) <= PATHS and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in k.values()), k)
-# ứng trước 10 tr → ròng 210 tr; 4 khách quá hạn; DSO 244,9; 1 hoá đơn mua quá hạn 30 tr
-eq("kpis: số tính tay", [k.get(p) for p in ("cong-no.receivables.kpis.net", "cong-no.receivables.kpis.overdue_customers",
+# ứng trước 10 tr → ròng 208 tr; 4 khách quá hạn; DSO 244,9; 1 hoá đơn mua quá hạn 30 tr
+eq("kpis: số tính tay", [k.get(ANH(p)) for p in ("cong-no.receivables.kpis.net", "cong-no.receivables.kpis.overdue_customers",
 	"cong-no.receivables.kpis.dso.dso", "phai-tra.payables.ap.due.overdue_total", "phai-tra.payables.ap.due.overdue_count",
-	"van-chuyen.overview.giao.cho_qua_han.qua_n")], [210000000.0, 4, 244.9, 30000000.0, 1, 28])
+	"van-chuyen.overview.giao.cho_qua_han.qua_n")], [208000000.0, 4, 244.9, 30000000.0, 1, 28])
 eq("dòng tổng: error trống khi mọi quy tắc chạy được", tt.error, None)
 
 print("D2. Lượt sau (cùng ngày, 15:00): tự do không nêu lại → dong; bo-qua không gửi; dang-xu-ly gửi kèm trạng thái")
@@ -557,10 +559,10 @@ eq("dang-xu-ly (cn.vuot_han_muc) gửi kèm trang_thai dang-xu-ly", rules_tc.get
 eq("dang-xu-ly giữ trạng thái", R("cn.vuot_han_muc").status, "dang-xu-ly")
 eq("tự do không nêu lại → dong (F_a, F_c); nêu lại → mo (F_b)", (R("ai:cong-no.receivables.top_overdue.overdue").status,
 	R("ai:phai-tra.payables.cash.total").status, R("ai:cong-no.receivables.kpis.net").status), ("dong", "dong", "mo"))
-eq("F_b: lời mới của lượt này", R("ai:cong-no.receivables.kpis.net").body, "Ròng 210 triệu.")
+eq("F_b: lời mới của lượt này", R("ai:cong-no.receivables.kpis.net").body, "Ròng 208 triệu.")
 eq("lượt sau cùng ngày: seen_count không tăng", R("cn.qua_han_ty_le").seen_count, seen_truoc)
 eq("lượt sau không nhận lời AI cho S1 → về lời quy tắc", (R("cn.qua_han_ty_le").source, R("cn.qua_han_ty_le").title),
-	("quy-tac", "Nợ quá hạn chiếm 54,5% tổng phải thu"))
+	("quy-tac", "Nợ quá hạn chiếm 55,0% tổng phải thu"))
 eq("so_ngay của tín hiệu mới hôm nay = 0", rules_tc["cn.qua_han_ty_le"]["so_ngay"], 0)
 frappe.db.set_value(INSIGHT, R("cn.dso_cao").name, {"status": "mo"})
 frappe.db.set_value(INSIGHT, R("cn.vuot_han_muc").name, {"status": "mo"})
@@ -672,7 +674,7 @@ def ca_bo(nhan, status, error=None):
 	eq(f"{nhan}: dòng tổng ok, 23 tín hiệu, có kpis", (t.status, t.signals, bool(json.loads(t.kpis or "{}"))),
 		("ok", 23, True))
 	eq(f"{nhan}: lời quy tắc (source quy-tac, số đã thay)", (R("cn.qua_han_ty_le").source,
-		R("cn.qua_han_ty_le").title), ("quy-tac", "Nợ quá hạn chiếm 54,5% tổng phải thu"))
+		R("cn.qua_han_ty_le").title), ("quy-tac", "Nợ quá hạn chiếm 55,0% tổng phải thu"))
 	eq(f"{nhan}: tự do cũ → dong", R("ai:nhan-su.overview.bhxh.rui_ro").status, "dong")
 	eq(f"{nhan}: trả ai = {status}", out["ai"], status)
 	return out
@@ -899,7 +901,7 @@ frappe.db.sql("UPDATE `tabBC AI Rule` SET idx = 2 WHERE rule_key = %s", (K,))
 luu()
 chay()
 r = R(K)
-eq("31/10 ngưỡng 90 / 95 (54,5 không vượt): dong, closed_on 31/10", (r.status, r.closed_on), ("dong",
+eq("31/10 ngưỡng 90 / 95 (55,0 không vượt): dong, closed_on 31/10", (r.status, r.closed_on), ("dong",
 	D(2026, 10, 31, 10, 30)))
 frappe.db.sql("DELETE FROM `tabBC AI Rule` WHERE rule_key = %s", (K,))
 luu()
@@ -944,7 +946,7 @@ t = tong(out["run"])
 eq("dòng tổng loi, error = tên loại lỗi, có finished", (t.status, t.error, t.finished is not None),
 	("loi", "ValueError", True))
 c("dòng tổng còn sau ROLLBACK (đã commit trước)", t.name == out["run"])
-eq("phần ghi dở bị rollback", R(K).title, "Nợ quá hạn chiếm 54,5% tổng phải thu")
+eq("phần ghi dở bị rollback", R(K).title, "Nợ quá hạn chiếm 55,0% tổng phải thu")
 c("có Error Log bc.ai run_daily", any(r[0] == "bc.ai run_daily" for r in LOG[n_log:]), LOG[n_log:])
 c("khoá được nhả", frappe.cache().get_value(LOCK_KEY) is None)
 out = chay()
@@ -1241,7 +1243,7 @@ eq("dòng tai-chinh: rejected 2 (sai kiểu + chủ đề bỏ qua; lặp tín h
 eq("cn.qua_han_ty_le vẫn bo-qua", R("cn.qua_han_ty_le").status, "bo-qua")
 frappe.session.user = "viewer@example.com"
 vw = API.get_feed()["insights"]
-eq("người xem: không thẻ nào nói tỷ lệ nợ quá hạn 54,5%", [i["title"] for i in vw if "54,5" in i["title"] + i["body"]],
+eq("người xem: không thẻ nào nói tỷ lệ nợ quá hạn 55,0%", [i["title"] for i in vw if "55,0" in i["title"] + i["body"]],
 	[])
 frappe.db.set_value(INSIGHT, R("cn.qua_han_ty_le").name, {"status": "mo"})
 luu()
@@ -1349,8 +1351,8 @@ def build_q(today=None):
 	ds.append({"item_code": "HAN-NL", "qty": -5.0, "rate": 30000.0, "value_abs": 150000.0})
 	GIA_SO["i"] = len(ds) - 1
 	pack["ton-kho"]["overview"]["zz_moi"] = 7
-	pack["cong-no"]["receivables"]["mt"]["chains"].append({"chain": "Chưa gán chuỗi", "amount": 5000000.0,
-		"overdue": 0.0, "count": 1, "unknown_term": 0, "einv_pending": 0.0})
+	pack["cong-no"]["receivables"]["chains"]["rows"].append({"chain": "Chưa gán chuỗi", "receivable": 5000000.0,
+		"overdue": 0.0, "unknown": 0.0, "above": 0.0})
 	GIA_SO["pack"] = pack
 	return pack
 
@@ -1449,10 +1451,10 @@ eq("E8: path SAU thuộc tín hiệu đang mở (không bỏ qua) và đối ch�
 	("ai:" + KN + "unallocated", "ai:phai-tra.payables.cash.total")], ["mo", "mo"])
 eq("E8+E1: dòng tai-chinh rejected 5 (3 bỏ qua + 2 ngoặc nhọn; lặp không tính), insights_ai 3",
 	(cc["tai-chinh"].rejected, cc["tai-chinh"].insights_ai), (5, 3))
-eq("E8: không lời AI nào mang số của chủ đề bỏ qua (54,5% / 120 triệu / 220 triệu)", [k for k, t in TEXT_AI
-	if k.startswith("ai:") and any(x in t for x in ("54,5", "120 triệu", "220 triệu"))], [])
+eq("E8: không lời AI nào mang số của chủ đề bỏ qua (55,0% / 120 triệu / 218 triệu)", [k for k, t in TEXT_AI
+	if k.startswith("ai:") and any(x in t for x in ("55,0", "120 triệu", "218 triệu"))], [])
 eq("E8: người xem không thấy thẻ tự do nào nói số bị bỏ qua", [i["title"] for i in vw if i["source"] == "ai"
-	and any(x in i["title"] + i["body"] for x in ("54,5", "120 triệu", "220 triệu"))], [])
+	and any(x in i["title"] + i["body"] for x in ("55,0", "120 triệu", "218 triệu"))], [])
 
 # E1
 eq("E1: tự do có số trong ngoặc nhọn → không tạo", R("ai:phai-tra.payables.cash.bank"), None)

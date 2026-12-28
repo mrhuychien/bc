@@ -206,7 +206,7 @@ TRUOC_CHU = """
 PARTY_KEYS = {"customer", "customer_name", "customer_id", "khach", "khach_hang", "chain"}
 SUPPLIER_KEYS = {"supplier", "supplier_name", "supplier_id", "ncc", "nha_cung_cap"}
 # Nhãn CỐ ĐỊNH của bc.api.* nằm dưới khoá đối tác mà không phải đối tác (E6) — không bao giờ che. Đã soát bc/api/*.py:
-# cn.py ghi "Chưa gán chuỗi" vào "chain" cho hoá đơn chưa gán chuỗi MT.
+# cn.py ghi "Chưa gán chuỗi" (NO_CHAIN) vào "chain" cho các siêu thị chưa khai chuỗi.
 NHAN_CO_DINH = frozenset({"Chưa gán chuỗi"})
 
 TEN_TOI_THIEU = 6        # mask_text: tên MỘT từ ngắn hơn không thay trong chữ tự do (tên ≥ 2 từ thì luôn thay;

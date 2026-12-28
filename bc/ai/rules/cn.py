@@ -4,13 +4,15 @@
 Nguồn đã đối chiếu code bc.api.cn và view cong-no.js / phai-tra.js:
 - cong-no.receivables = cn.get_receivables: kpis{receivable, overdue, overdue_pct (đã ×100, 1 số lẻ, None khi
   phải thu 0), dso{debt, revenue, window_days, dso (ngày, None khi doanh thu 0)}, unallocated, over_limit (số
-  khách)}; top_overdue[{customer (TÊN THẬT), overdue, max_days, …}] ≤ 10 khách ngoài MT, xếp overdue giảm dần.
+  khách)}; top_overdue[{customer (TÊN THẬT), overdue, max_days, …}] 30 khách của mọi kênh quá hạn nhiều nhất, thêm mọi
+  khách khác có hoá đơn quá hạn hơn 90 ngày; xếp overdue giảm dần.
+  Mọi khách, kể cả siêu thị, nợ theo số dư sổ cái. meta.mt.error: hôm nay không đọc được bảng kê của chuỗi.
 - phai-tra.payables = cn.get_payables: meta.due_ahead (= 14), ap.due{overdue_total, overdue_count (số HOÁ ĐƠN),
   upcoming_total, upcoming_count}, cash.total (Σ số dư TK tiền mặt + ngân hàng, có thể âm).
 Mọi số tiền VND GỒM VAT.
 
 Luật:
-- Giá trị None / thiếu / không phải số → không tín hiệu, không bao giờ ném lỗi.
+- Giá trị None / thiếu / không phải số → không tín hiệu, không bao giờ ném lỗi (trừ NotRunnable có chủ đích ở _can_bang_ke).
 - Mọi số / tên từ dữ liệu trong lời là placeholder; số tự tính khai trong `tinh`, viết {{@tên|kiểu}}. Tên khách
   chỉ qua {{…customer|chu}} và chỉ ở thân (mã giả thay được). Không tên nhân viên.
 - Mốc phụ không nằm trong 2 ô ngưỡng của BC Settings là hằng số ở dưới (QUA_NGAY, NEU_KHACH).
@@ -20,7 +22,7 @@ from __future__ import annotations
 
 import math
 
-from bc.ai.registry import ph, resolve, rule
+from bc.ai.registry import NotRunnable, ph, resolve, rule
 
 R, P = "cong-no.receivables", "phai-tra.payables"
 
@@ -49,10 +51,17 @@ def _num(pack, path):
 	return _so(resolve(pack, path, None))
 
 
+def _can_bang_ke(pack) -> None:
+	"""Không đọc được bảng kê của chuỗi thì số quá hạn của siêu thị hôm đó chỉ là tạm tính: giữ nguyên tín hiệu cũ, không viết lại."""
+	if resolve(pack, f"{R}.meta.mt.error", None):
+		raise NotRunnable("bang-ke")
+
+
 # ─── Phải thu ────────────────────────────────────────────────────────────────
 @rule("cn.qua_han_ty_le", section="cong-no", sources=[R], vang=20, do=35, unit="%", label="Tỷ lệ nợ quá hạn")
 def qua_han_ty_le(pack, cfg):
 	"""Nợ quá hạn chiếm quá 20% (vàng) / 35% (đỏ) tổng phải thu."""
+	_can_bang_ke(pack)
 	v = _num(pack, f"{R}.kpis.overdue_pct")
 	muc = cfg.muc(v)
 	if not muc:
@@ -70,10 +79,11 @@ def qua_han_ty_le(pack, cfg):
 @rule("cn.qua_han_lon", section="cong-no", sources=[R], vang=50_000_000, unit="đ",
 	label="Khách nợ quá hạn lâu với số tiền lớn")
 def qua_han_lon(pack, cfg):
-	"""Khách (top 10 quá hạn, ngoài MT) có hoá đơn quá hạn quá 90 ngày và nợ quá hạn ≥ 50 triệu → GỘP 1 tín hiệu.
+	"""Khách có hoá đơn quá hạn quá 90 ngày và nợ quá hạn ≥ 50 triệu → GỘP 1 tín hiệu.
 
 	`overdue` của payload là nợ quá hạn ở MỌI tuổi nợ của khách (không riêng phần > 90 ngày) → lời nói rõ như vậy,
-	không câu nào ngụ ý số tiền là phần quá 90 ngày."""
+	không câu nào ngụ ý số tiền là phần quá 90 ngày. Số khách ở tiêu đề chỉ đếm khách nợ từ ngưỡng, nên thân nói ngưỡng ra."""
+	_can_bang_ke(pack)
 	rows = resolve(pack, f"{R}.top_overdue", None)
 	if not isinstance(rows, list):
 		return []
@@ -93,13 +103,14 @@ def qua_han_lon(pack, cfg):
 	muc = "do" if any(m == "do" for _o, _i, m in hit) else "vang"
 	ten = [f"khách {ph(f'{R}.top_overdue[{i}].customer', 'chu')} nợ {ph(f'{R}.top_overdue[{i}].overdue', 'tien')}"
 		for _o, i, _m in hit if _chu(rows[i].get("customer"))][:NEU_KHACH]
-	detail = "Tổng nợ quá hạn ở mọi tuổi nợ của các khách này là {{@tong|tien}}"
+	detail = "Đây là các khách nợ quá hạn từ {{@nguong|tien}}, tổng nợ quá hạn ở mọi tuổi nợ là {{@tong|tien}}"
 	if ten:
 		detail += f", nhiều nhất {', '.join(ten)}"
 	detail += "; cần thu hồi gấp trước khi thành nợ khó đòi."
-	return [cfg.signal(muc, "{{@so_khach|so}} khách có hoá đơn quá hạn hơn {{@so_ngay|so}} ngày",
+	return [cfg.signal(muc, "{{@so_khach|so}} khách nợ lớn có hoá đơn quá hạn hơn {{@so_ngay|so}} ngày",
 		detail=detail, paths=[f"{R}.top_overdue[{i}].max_days" for _o, i, _m in hit[:NEU_KHACH]],
-		tinh={"so_khach": len(hit), "so_ngay": QUA_NGAY, "tong": round(sum(o for o, _i, _m in hit), 2)})]
+		tinh={"so_khach": len(hit), "so_ngay": QUA_NGAY, "nguong": min(x for x in (cfg.vang, cfg.do) if x is not None),
+			"tong": round(sum(o for o, _i, _m in hit), 2)})]
 
 
 @rule("cn.vuot_han_muc", section="cong-no", sources=[R], vang=0, unit="khách", label="Khách nợ vượt hạn mức tín dụng")
@@ -137,7 +148,7 @@ def chua_phan_bo(pack, cfg):
 	if not muc:
 		return []
 	return [cfg.signal(muc, f"{ph(path, 'tien')} tiền khách trả chưa gắn vào hoá đơn",
-		detail="Kế toán cần gắn khoản này vào hoá đơn, nếu không nợ quá hạn của khách bị báo cao hơn thực tế.")]
+		detail="Nợ và nợ quá hạn đã trừ khoản này rồi, Kế toán chỉ còn cần gắn vào đúng hoá đơn để biết khách đã trả hoá đơn nào.")]
 
 
 # ─── Phải trả ────────────────────────────────────────────────────────────────

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """bc.api.cn_ct — Công nợ của MỘT khách, MỘT nhà cung cấp: các số tổng, hoá đơn (chứng từ) còn nợ, sổ chi tiết công nợ.
 
-Tính bằng chính các hàm làm nên danh sách ở bc.api.cn, nên số ở trang của một người là số trên dòng của người đó. Khách siêu thị tính
-theo bảng kê của chuỗi (basis = statement) như Kế toán; riêng sổ chi tiết thì luôn là sổ cái.
+Tính bằng chính các hàm làm nên danh sách ở bc.api.cn, nên số ở trang của một người là số trên dòng của người đó. Ai cũng nợ theo số dư
+sổ cái; khách siêu thị thì hoá đơn nào còn nợ lấy theo bảng kê của chuỗi (basis = statement).
 Chỉ trả số chứng từ, ngày, số tiền: không diễn giải, không số hoá đơn của bên bán, không tên người lập.
 
 Không nhớ tạm như danh sách: trang gọi hai method, đổi kỳ của sổ lại gọi thêm. Mỗi lượt một bản nhớ thì vừa ghi thêm chứng từ là phần trên và
@@ -19,19 +19,14 @@ from frappe import _
 from frappe.utils import cint, cstr, flt, getdate, nowdate
 
 from bc.api import cn
-from bc.api._common import CHANNEL_LABELS, _guard, channel_of, forget_cached, iso
+from bc.api._common import CHANNEL_LABELS, _guard, iso
 
 MAX_ROWS = 1000  # số chứng từ mới nhất liệt kê trong một kỳ của sổ
+ABOVE = "Sổ cái cao hơn bảng kê"
 
 
 def _money(v) -> float:
 	return round(flt(v), 2) + 0.0  # + 0.0: không trả về -0.0
-
-
-def _forget_list(method: str, comp: str, today) -> None:
-	"""Vừa bấm Làm mới ở trang một người: quay về danh sách cũng thấy số mới, không phải bản nhớ tạm từ trước đó."""
-	for detail in ({}, {"detail": 1}):
-		forget_cached(method, {"c": comp, "d": iso(today), **detail})
 
 
 # ─── Khách hàng ──────────────────────────────────────────────────────────────
@@ -43,73 +38,57 @@ def _customer(customer) -> dict:
 	return who
 
 
-def _later(comp: str, today, customer: str) -> float:
-	"""Phần của số dư sổ cái một khách do chứng từ ghi ngày sau hôm nay."""
-	p = {"company": comp, "customer": customer, "today": today}
-	racc = cn._racc(p)
-	return flt(frappe.db.sql(
-		f"""SELECT SUM(gle.debit - gle.credit) FROM `tabGL Entry` gle STRAIGHT_JOIN `tabAccount` acc ON acc.name = gle.account
-		    WHERE gle.is_cancelled = 0 AND gle.company = %(company)s AND gle.party_type = 'Customer' AND gle.party = %(customer)s
-		      AND gle.posting_date > %(today)s AND {racc}""", p)[0][0])
-
-
-def _statement(comp: str, today, customer: str):
-	"""Hoá đơn còn nợ theo bảng kê của chuỗi; None: khách này tính theo sổ cái, cùng điều kiện với get_receivables."""
-	md = cn._mt_debt()
-	if not md or not frappe.db.exists("Customer", {"name": customer, "customer_group": cn.mt_group()}):
-		return None
-	try:
-		rows = cn.mt_rows(md, comp, today, customer)
-		cn._mt_block(md, comp, today, rows, *cn.buckets())  # danh sách cần cả bước này: hỏng thì trang cũng về sổ cái như danh sách
-		return rows
-	except Exception:
-		frappe.log_error(frappe.get_traceback(), "bc.cn_ct MT theo bảng kê")
-		return None
-
-
 @frappe.whitelist()
-def get_customer(customer, refresh=0):
-	"""Công nợ của một khách: nợ gồm những hoá đơn nào, quá hạn bao lâu.
+def get_customer(customer, refresh=0, v=1):
+	"""Công nợ của một khách: nợ gồm những hoá đơn nào, quá hạn bao lâu. v: trang đang mở viết lời giải thích theo cách tính nào.
 
-	{meta: {as_of, due_days, buckets[{key,label}], basis: gl | statement},
+	{meta: {as_of, due_days, buckets[{key,label}], basis: gl | statement: khách siêu thị, hoá đơn nào còn nợ lấy theo bảng kê của chuỗi,
+	  mt_error: khách siêu thị mà hôm nay không đọc được bảng kê nên đang rải như khách khác},
 	 profile: {customer_id, customer, channel_label, chain, closed},
 	 receivable, advance (khách trả trước), overdue, unknown, unallocated: tiền đã trả mà chưa gắn hoá đơn, gl_balance: số dư sổ cái,
-	 gl_later: phần của gl_balance ghi ngày sau hôm nay, chỉ có khi tính theo bảng kê (bảng kê không lấy hoá đơn ghi sau hôm nay),
 	 max_days, credit_limit | null, over_limit, buckets{...},
-	 bills: [{name, posting_date, due_date | null, days: số ngày quá hạn (≤ 0 = còn hạn, null = chưa khai hạn), total, owed,
-	   paid, returned: chỉ có khi tính theo bảng kê}]}
-	receivable = Σ bills.owed; theo sổ cái thì cộng thêm unknown (phần nợ không có hoá đơn nào ứng với).
+	 bills: [{name, posting_date, due_date | null, days: số ngày quá hạn (≤ 0 = còn hạn, null = chưa khai hạn), total, owed}]}
+	receivable = Σ bills.owed; basis = gl thì cộng thêm unknown (phần nợ không có hoá đơn nào ứng với).
+	Chỉ khi basis = statement:
+	 statement, statement_overdue: còn nợ, quá hạn theo bảng kê đến hôm nay, để đối chiếu,
+	 statement_open: như statement, thêm hoá đơn ghi ngày sau hôm nay; gl_balance − statement_open = above, hay (âm) phần đã bớt ở các hoá đơn,
+	 gl_later: phần của gl_balance ghi ngày sau hôm nay,
+	 above: phần sổ cái cao hơn bảng kê, nằm trong unknown và là dòng cuối của bills (ledger_only, không ngày, total = null),
+	 bills[].paid, returned: chuỗi đã trả, hàng trả lại theo bảng kê; sổ cái thấp hơn bảng kê thì owed ít hơn total − paid − returned.
 	"""
 	_guard("cong-no")
 	comp, today, who = cn.company(), getdate(nowdate()), _customer(customer)
 	c = who["name"]
 	if cint(refresh):
-		_forget_list("cn.get_receivables", comp, today)
+		cn.forget_list("cn.get_receivables", comp, today)
 	limits, due_days = cn.buckets(), cint(cn.kt("invoice_due_days")) or 30
-	found = cn._gl_balances(comp, exclude_mt=False, customer=c)
-	balance = flt(found[0].bal) if found else 0.0
-	statement = _statement(comp, today, c)
-	if statement is None:
-		invoices = cn._fifo_rows(comp, [c], due_days).get(c, []) if balance > 0.5 else []
-		debt = cn.spread(invoices, balance, today, limits)
-		receivable, advance = balance if balance > 0.5 else 0.0, -balance if balance < -0.5 else 0.0
-		channel, chain = channel_of(who["customer_group"]), None
-		bills = [{"name": r.name, "posting_date": iso(r.posting_date), "due_date": iso(r.due), "days": days,
-			"total": _money(r.grand_total), "owed": _money(owed)} for r, (owed, days) in zip(invoices, debt["parts"])]
+	found = cn._gl_balances(comp, today, c)
+	balance, later = (flt(found[0].bal), flt(found[0].later)) if found else (0.0, 0.0)
+	mt = bool(frappe.db.exists("Customer", {"name": c, "customer_group": cn.mt_group()}))
+	channel = cn.debt_channel(who["customer_group"], mt)
+	statement, mt_error = cn.mt_statement(comp, today, c) if channel == "mt" else (None, None)
+	stated = bool(statement and mt)  # cùng điều kiện với get_receivables
+	if stated and cint(v) < 2:  # tab mở từ trước lần cập nhật còn ghi "nợ tính theo bảng kê": không để số mới đi với lời cũ
+		frappe.throw(_("Cách tính nợ siêu thị vừa đổi. Tải lại trang để xem."))
+	if stated:
+		invoices = statement["open"].get(c, [])
 	else:
-		debt = cn.mt_spread(statement, limits)
-		receivable, advance = sum(flt(r["remaining"]) for r in statement), 0.0
-		channel, chain = "mt", statement[0].get("chain") if statement else None
-		bills = [{"name": r["name"], "posting_date": iso(r["posting_date"]), "due_date": r["due_date"], "days": r["days_overdue"],
-			"total": _money(r["grand_total"]), "owed": _money(r["remaining"]), "paid": _money(flt(r["paid"]) - flt(r["clawed_back"])),
-			"returned": _money(r["returned"])} for r in statement]
+		invoices = cn._fifo_rows(comp, [c], due_days, today).get(c, []) if balance > 0.5 else []
+	debt = cn.spread(invoices, balance, limits, stated)
+	bills = [{"name": r.name, "posting_date": iso(r.posting_date), "due_date": iso(r.due), "days": r.days, "total": _money(r.total), "owed": _money(owed),
+		**({"paid": _money(r.paid), "returned": _money(r.returned)} if stated else {})} for r, owed in debt["parts"]]
+	if stated and debt["rest"]:
+		bills.append({"name": ABOVE, "posting_date": None, "due_date": None, "days": None, "total": None, "owed": _money(debt["rest"]),
+			"paid": 0.0, "returned": 0.0, "ledger_only": True})
 	return {
-		"meta": {"as_of": iso(today), "due_days": due_days, "buckets": cn.bucket_labels(*limits), "basis": "gl" if statement is None else "statement"},
-		"profile": {"customer_id": c, "customer": who["customer_name"] or c, "channel_label": CHANNEL_LABELS[channel], "chain": chain or None,
-			"closed": bool(cint(who["disabled"]))},
-		"receivable": _money(receivable), "advance": _money(advance), "overdue": _money(debt["overdue"]),
+		"meta": {"as_of": iso(today), "due_days": due_days, "buckets": cn.bucket_labels(*limits), "basis": "statement" if stated else "gl",
+			"mt_error": bool(mt and mt_error)},
+		"profile": {"customer_id": c, "customer": who["customer_name"] or c, "channel_label": CHANNEL_LABELS[channel],
+			"chain": (statement["chain"].get(c) if statement else None) or None, "closed": bool(cint(who["disabled"]))},
+		"receivable": _money(balance if balance > 0.5 else 0), "advance": _money(-balance if balance < -0.5 else 0), "overdue": _money(debt["overdue"]),
 		"unknown": _money(debt["buckets"]["unknown"]), "unallocated": _money(cn._unallocated(comp, c)), "gl_balance": _money(balance),
-		**({} if statement is None else {"gl_later": _money(_later(comp, today, c))}),
+		**({"gl_later": _money(later), "statement": _money(statement["total"]), "statement_overdue": _money(statement["overdue"]),
+			"statement_open": _money(sum(flt(r.open) for r in invoices)), "above": _money(debt["rest"])} if stated else {}),
 		"max_days": debt["max_days"], "credit_limit": cn.credit_limits(comp, c).get(c), "over_limit": bool(cn._over_limit(comp, c)),
 		"buckets": cn._round(debt["buckets"]), "bills": bills,
 	}
@@ -147,7 +126,7 @@ def get_supplier(supplier, refresh=0):
 	_guard("phai-tra")
 	comp, today, who = cn.company(), getdate(nowdate()), _supplier(supplier)
 	if cint(refresh):
-		_forget_list("cn.get_payables", comp, today)
+		cn.forget_list("cn.get_payables", comp, today)
 	limits = cn.buckets()
 	rows = cn.open_vouchers(comp, today, who["name"])
 	return {

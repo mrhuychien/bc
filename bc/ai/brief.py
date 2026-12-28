@@ -212,7 +212,7 @@ def _so(v):
 
 
 def snapshots(tu: datetime.date, den: datetime.date) -> dict:
-	"""{ngày: {path: giá trị}} — ảnh chụp KPI của lượt chạy ngày MUỘN NHẤT mỗi ngày trong [tu, den] (dòng tổng status ok,
+	"""{ngày: {registry.khoa_anh(path): giá trị}} — ảnh chụp KPI của lượt chạy ngày MUỘN NHẤT mỗi ngày trong [tu, den] (dòng tổng status ok,
 	run_type ngay / tay). JSON hỏng / không phải dict → bỏ dòng đó."""
 	rows = frappe.db.sql(f"""SELECT started, kpis FROM `tab{RUN}`
 		WHERE step = 'tong' AND status = 'ok' AND run_type IN ('ngay', 'tay')
@@ -249,7 +249,10 @@ def kpi_rows(kind: str, tu: datetime.date, snaps: dict, tich_luy=None) -> dict:
 	n, kmin, kmax = KHOANG[kind]
 	out = {}
 	for path, _kieu, nhan in registry.KPIS:
-		v = [_cuoi_ky(snaps, path, *_ky_lui(kind, tu, i)) for i in range(SO_KY_LUI[kind])]
+		khoa = registry.khoa_anh(path)
+		if khoa != path and _cuoi_ky(snaps, khoa, *_ky_lui(kind, tu, 0)) is None:
+			khoa = path     # kỳ này còn là số theo cách tính cũ: so với các kỳ cũng theo cách cũ
+		v = [_cuoi_ky(snaps, khoa, *_ky_lui(kind, tu, i)) for i in range(SO_KY_LUI[kind])]
 		if v[0] is None:
 			continue
 		row = {"nhan": nhan, "gia_tri": v[0]}

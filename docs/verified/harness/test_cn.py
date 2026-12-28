@@ -98,30 +98,34 @@ if __name__ == "__main__":
 	d = cn.get_receivables(refresh=1)
 	ch = {x["key"]: x for x in d["channels"]}
 	k = d["kpis"]
-	c("MT tính theo bảng kê", d["meta"]["mt"]["source"] == "statement", d["meta"]["mt"])
+	c("meta: đọc được bảng kê của chuỗi, nhóm siêu thị là MT", d["meta"]["mt"]["error"] is None and d["meta"]["mt"]["group"] == "MT" and d["meta"]["mt"]["basis"],
+		d["meta"]["mt"])
 	c("NPP: phải thu 160, quá hạn 70", approx(ch["npp"]["receivable"], 160 * M) and approx(ch["npp"]["overdue"], 70 * M), ch["npp"])
 	b = ch["npp"]["buckets"]
 	c("NPP: trong hạn 40 · 1–30: 40 · 31–60: 30 · chưa rõ hạn 50",
 		approx(b["current"], 40 * M) and approx(b["b1"], 40 * M) and approx(b["b2"], 30 * M) and approx(b["unknown"], 50 * M), b)
 	c("Du lịch: 20 ở cột >90", approx(ch["dulich"]["buckets"]["over"], 20 * M), ch["dulich"])
-	c("MT: còn nợ 40 (50−20 + 10), quá hạn 30 ở 31–60",
-		approx(ch["mt"]["receivable"], 40 * M) and approx(ch["mt"]["buckets"]["b2"], 30 * M) and approx(ch["mt"]["overdue"], 30 * M), ch["mt"])
+	# Bảng kê còn 40 = INV6 30 + INV7 10. Sổ cái 38: 2 thiếu bớt ở INV7, tờ chuỗi báo đã trả mà Kế toán chưa xác nhận, không phải ở INV6 cũ hơn
+	c("MT nợ theo sổ cái 38 (50 + 10 − 20 − 2), quá hạn 30 ở 31–60, trong hạn 8",
+		approx(ch["mt"]["receivable"], 38 * M) and approx(ch["mt"]["buckets"]["b2"], 30 * M) and approx(ch["mt"]["overdue"], 30 * M)
+		and approx(ch["mt"]["buckets"]["current"], 8 * M), ch["mt"])
 	c("Kênh không nợ (Khác, Showroom) ẩn", "khac" not in ch and "showroom" not in ch, list(ch))
-	c("KPI: phải thu 220, trả trước 10, ròng 210, quá hạn 120, chưa rõ hạn 50",
-		approx(k["receivable"], 220 * M) and approx(k["advances"], 10 * M) and approx(k["net"], 210 * M)
-		and approx(k["overdue"], 120 * M) and approx(k["unknown"], 50 * M), k)
-	c("DSO = nợ GL 208 / doanh thu 310 × 365 = 244,9", k["dso"]["dso"] == 244.9 and approx(k["dso"]["debt"], 208 * M), k["dso"])
+	c("KPI: phải thu 218, trả trước 10, ròng 208, quá hạn 120 (55,0%), chưa rõ hạn 50",
+		approx(k["receivable"], 218 * M) and approx(k["advances"], 10 * M) and approx(k["net"], 208 * M)
+		and approx(k["overdue"], 120 * M) and k["overdue_pct"] == 55.0 and approx(k["unknown"], 50 * M), k)
+	c("DSO = nợ GL 208 / doanh thu 310 × 365 = 244,9; nợ ở đây đúng bằng phải thu ròng", k["dso"]["dso"] == 244.9 and approx(k["dso"]["debt"], k["net"]), k["dso"])
 	c("Vượt hạn mức: 1 khách (NPP-A 80 > 50)", k["over_limit"] == 1, k["over_limit"])
 	c("Tiền khách trả chưa gắn HĐ: 10", approx(k["unallocated"], 10 * M), k["unallocated"])
 	top = [x["customer"] for x in d["top_overdue"]]
-	c("Top quá hạn: NPP-A, NPP-B, DL-1 (không có khách MT)", top == ["NPP-A", "NPP-B", "DL-1"], top)
+	c("Top quá hạn có cả siêu thị: NPP-A 40, NPP-B 30 (nợ 80), COOP-1 30 (nợ 38), DL-1 20", top == ["NPP-A", "NPP-B", "COOP-1", "DL-1"], top)
 	c("NPP-A quá hạn xa nhất 26 ngày", d["top_overdue"][0]["max_days"] == 26, d["top_overdue"][0])
-	m = d["mt"]
-	c("MT theo chuỗi: Saigon Co.op 40 / quá hạn 30", m["chains"][0]["chain"] == "Saigon Co.op"
-		and approx(m["chains"][0]["amount"], 40 * M) and approx(m["chains"][0]["overdue"], 30 * M), m["chains"])
+	c("MT theo chuỗi: Saigon Co.op phải thu 38, quá hạn 30; không có detail thì chỉ bốn số", d["chains"] == {"rows": [
+		{"chain": "Saigon Co.op", "receivable": 38.0 * M, "overdue": 30.0 * M, "unknown": 0.0, "above": 0.0}]}, d["chains"])
+	m = cn.get_receivables(refresh=1, detail=1)["chains"]
+	c("… có detail: sổ cái 38, bảng kê 40 (chênh −2 = phiếu trả mồ côi), quá hạn theo bảng kê 30",
+		[m["rows"][0][x] for x in ("balance", "advance", "statement", "statement_overdue")] == [38 * M, 0, 40 * M, 30 * M], m)
 	c("MT: trả hàng mồ côi 1 phiếu 2tr; chờ xác nhận 5tr", m["orphan_return_count"] == 1
 		and approx(m["orphan_return_amount"], 2 * M) and approx(m["pending_review"], 5 * M), m)
-	c("Sổ cái MT 38 (chênh −2 = phiếu trả mồ côi)", approx(d["meta"]["mt"]["gl_total"], 38 * M), d["meta"]["mt"])
 
 	p = cn.get_payables(refresh=1)
 	ap = p["ap"]
@@ -144,18 +148,18 @@ if __name__ == "__main__":
 	c("DSO = 218 / 320 × 365 = 248,7", k["dso"]["dso"] == 248.7 and approx(k["dso"]["revenue"], 320 * M), k["dso"])
 	d = cn.get_receivables(refresh=1, detail=1)
 	k, s = d["kpis"], d["ledger"]
-	c("Đối chiếu với sổ cái: 230 − 10 trả trước − 10 hoá đơn ngày mai (28/10) + (38 − 40) siêu thị = 208 đến 27/10", [k["receivable"], k["advances"], s["later"], s["mt"],
-		s["no_customer"], s["balance"]] == [230 * M, 10 * M, 10 * M, 38 * M, 0, 208 * M], (k, s))
+	c("Đối chiếu với sổ cái: 228 − 10 trả trước − 10 hoá đơn ngày mai (28/10) = 208 đến 27/10", [k["receivable"], k["advances"], s["later"],
+		s["no_customer"], s["balance"]] == [228 * M, 10 * M, 10 * M, 0, 208 * M], (k, s))
 
-	print("\nB. Site chưa có bảng kê MT → MT tính theo sổ cái")
+	print("\nB. Site chưa có bảng kê MT → vẫn số dư đó, rải vào hoá đơn như khách khác")
 	reset(); seed(); drop_doctype("MT Payment Advice Line"); drop_doctype("MT Payment Advice")
 	d = cn.get_receivables(refresh=1)
 	ch = {x["key"]: x for x in d["channels"]}
-	c("source = gl, không có khối mt", d["meta"]["mt"]["source"] == "gl" and d["mt"] is None, d["meta"]["mt"])
-	c("MT theo GL: 38, quá hạn 28 (INV6 phần còn lại)", approx(ch["mt"]["receivable"], 38 * M)
+	c("không phải lỗi, không có phần theo chuỗi", d["meta"]["mt"] == {"error": None, "group": "MT", "basis": None} and d["chains"] is None, d["meta"]["mt"])
+	c("MT: 38, quá hạn 28 (INV6 phần còn lại)", approx(ch["mt"]["receivable"], 38 * M)
 		and approx(ch["mt"]["overdue"], 28 * M), ch["mt"])
 
-	print("\nC. Helper ketoan lỗi → không trả nửa số, MT quay về GL")
+	print("\nC. Helper ketoan lỗi → không trả nửa số, MT rải như khách khác")
 	reset(); seed()
 	from ketoan.api import mt_debt
 	orig = mt_debt._fetch
@@ -165,14 +169,15 @@ if __name__ == "__main__":
 	finally:
 		mt_debt._fetch = orig
 	ch = {x["key"]: x for x in d["channels"]}
-	c("error được báo, MT theo GL 38", d["meta"]["mt"]["error"] == "error" and approx(ch["mt"]["receivable"], 38 * M), d["meta"]["mt"])
+	c("error được báo, MT vẫn 38, quá hạn 28", d["meta"]["mt"]["error"] == "error" and d["chains"] is None and approx(ch["mt"]["receivable"], 38 * M)
+		and approx(ch["mt"]["overdue"], 28 * M), (d["meta"]["mt"], ch["mt"]))
 
-	print("\nD. Site không có ketoan (không Ketoan Portal Settings) → công ty từ Global Defaults, MT theo GL")
+	print("\nD. Site không có ketoan (không Ketoan Portal Settings) → công ty từ Global Defaults, MT rải như khách khác")
 	reset(); seed(); frappe.db.sql("DELETE FROM tabDocType WHERE name='Ketoan Portal Settings'")
 	frappe.INSTALLED_APPS.remove("ketoan")
 	try:
 		d = cn.get_receivables(refresh=1)
 	finally:
 		frappe.INSTALLED_APPS.append("ketoan")
-	c("Công ty = HGC từ Global Defaults; MT theo GL", d["meta"]["company"] == C and d["meta"]["mt"]["source"] == "gl", d["meta"])
+	c("Công ty = HGC từ Global Defaults; không có bảng kê", d["meta"]["company"] == C and d["meta"]["mt"]["error"] is None and d["chains"] is None, d["meta"])
 	c.done()

@@ -116,9 +116,9 @@ eq("mọi path quy tắc đọc có trên payload thật", [p for p in DOC if no
 r1 = chay(p1)
 s1 = {s.key: s for s in r1.signals}
 eq("cả 7 quy tắc chạy được", (r1.not_run, sorted(r1.ran)), ({}, sorted(CN)))
-# Phải thu 220 + 60 = 280; quá hạn 120 + 60 = 180 → 180 / 280 = 64,29% → 64,3 > 35 → đỏ
-eq("overdue_pct thật = 64,3", p1["cong-no"]["receivables"]["kpis"]["overdue_pct"], 64.3)
-eq("tỷ lệ quá hạn 64,3% → đỏ", s1["cn.qua_han_ty_le"].severity, "do")
+# Phải thu 218 (siêu thị 38 theo sổ cái) + 60 = 278; quá hạn 120 + 60 = 180 → 180 / 278 = 64,748% → 64,7 > 35 → đỏ
+eq("overdue_pct thật = 64,7", p1["cong-no"]["receivables"]["kpis"]["overdue_pct"], 64.7)
+eq("tỷ lệ quá hạn 64,7% → đỏ", s1["cn.qua_han_ty_le"].severity, "do")
 # DL-1: quá hạn 80tr, xa nhất 134 ngày > 90 và 80 ≥ 50 → 1 khách; NPP-A 40tr / 26 ngày, NPP-B 30tr / 57 ngày: không
 s = s1["cn.qua_han_lon"]
 eq("quá hạn lâu số lớn: vàng, 1 khách, tổng 80tr, mốc 90 ngày", (s.severity, tinh(s, p1, "so_khach"), tinh(s, p1, "tong"),
@@ -157,6 +157,42 @@ eq("lời thật dựng được", [ai_testlib.kiem_loi(x, p2) for x in s2.value
 print("   ví dụ:", loi(s, p2))
 
 
+print("\nA3. Ba mươi ba siêu thị quá hạn 40 ngày, mỗi nơi 100tr, đứng trước một NPP nợ 60tr quá hạn 200 ngày")
+# Danh sách quá hạn có 30 khách quá hạn nhiều nhất của mọi kênh: các siêu thị lớn không được đẩy khách nợ lâu ra khỏi chỗ quy tắc nhìn thấy.
+for i in range(1, 34):
+	insert("Customer", name=f"ST-THU-{i:02d}", customer_name=f"ST-THU-{i:02d}", customer_group="MT", custom_mt_chain="Chuỗi Thử",
+		custom_mt_credit_days=30)
+	test_cn.si(f"INV-ST-{i:02d}", f"ST-THU-{i:02d}", "MT", "2026-08-18", 100)       # hạn 17/09 → quá 13 + 27 = 40 ngày
+insert("Customer", name="NPP-CU", customer_name="NPP-CU", customer_group="NPP")
+test_cn.si("INV-CU", "NPP-CU", "NPP", "2026-03-11", 60, due="2026-04-10")       # quá 20 + 31 + 30 + 31 + 31 + 30 + 27 = 200 ngày
+p3 = pack_that()
+top = p3["cong-no"]["receivables"]["top_overdue"]
+eq("danh sách quá hạn: 30 siêu thị, rồi thêm hai khách quá hạn hơn 90 ngày là DL-1 80tr, NPP-CU 60tr", ([x["max_days"] for x in top[:30]],
+	{x["channel"] for x in top[:30]}, [(x["customer"], x["overdue"], x["max_days"]) for x in top[30:]]),
+	([40] * 30, {"MT"}, [("DL-1", 80 * TR, 134), ("NPP-CU", 60 * TR, 200)]))
+r3 = chay(p3, only=("cn.qua_han_lon",))
+s = {x.key: x for x in r3.signals}["cn.qua_han_lon"]
+# Quá 90 ngày và ≥ 50tr: DL-1 80 + NPP-CU 60 = 2 khách, 140tr; siêu thị 40 ngày không tính
+eq("quy tắc nợ lâu vẫn thấy đủ hai khách, tổng 140tr, nêu tên cả hai, không nêu siêu thị nào", (tinh(s, p3, "so_khach"),
+	tinh(s, p3, "tong"), "DL-1" in loi(s, p3), "NPP-CU" in loi(s, p3), "ST-THU" in loi(s, p3)), (2, 140 * TR, True, True, False))
+# Phải thu theo chuỗi của gói: Chuỗi Thử 33 × 100 đều quá hạn, Saigon Co.op 38 / 30
+eq("siêu thị theo chuỗi trong gói", p3["cong-no"]["receivables"]["chains"]["rows"], [
+	{"chain": "Chuỗi Thử", "receivable": 3300.0 * TR, "overdue": 3300.0 * TR, "unknown": 0.0, "above": 0.0},
+	{"chain": "Saigon Co.op", "receivable": 38.0 * TR, "overdue": 30.0 * TR, "unknown": 0.0, "above": 0.0}])
+# Hôm không đọc được bảng kê: hạn của siêu thị chỉ tạm tính, nên hai quy tắc nợ quá hạn giữ nguyên tín hiệu cũ; ba quy tắc phải thu kia vẫn chạy
+from ketoan.api import mt_debt  # noqa: E402
+
+that = mt_debt._fetch
+mt_debt._fetch = lambda *a, **k: 1 / 0
+try:
+	p3 = pack_that()
+finally:
+	mt_debt._fetch = that
+r3 = chay(p3)
+eq("không đọc được bảng kê: hai quy tắc nợ quá hạn không chạy, các quy tắc khác vẫn chạy", (p3["cong-no"]["receivables"]["meta"]["mt"]["error"], r3.not_run,
+	sorted(r3.ran)), ("error", {"cn.qua_han_ty_le": "khong-chay:bang-ke", "cn.qua_han_lon": "khong-chay:bang-ke"}, sorted(set(CN) - {"cn.qua_han_ty_le", "cn.qua_han_lon"})))
+
+
 # ═══ Pack dựng tay ═══════════════════════════════════════════════════════════
 def rc(top=None, **k):
 	kpis = {"receivable": 1000 * TR, "overdue": 250 * TR, "overdue_pct": 25.0, "over_limit": 0, "unallocated": 0.0,
@@ -186,6 +222,17 @@ eq("lời nêu % và hai số tiền", sorted(p for p, _k in registry.placeholde
 run, sig, pk = mot(rc(overdue_pct=40.0, overdue=None), K)
 eq("thiếu số tiền → thân không trích số, vẫn báo", (sig[K].severity, registry.placeholders(sig[K].detail)), ("do", []))
 tat(K, rc(overdue_pct=40.0))
+
+
+def bang_ke(loi, **k):
+	"""Gói mà site không có bảng kê (loi=None) hoặc đọc bảng kê bị lỗi."""
+	pk = rc(**k)
+	pk["cong-no"]["receivables"]["meta"] = {"mt": {"error": loi, "group": "MT", "basis": None}}
+	return pk
+
+
+eq("site không có bảng kê vẫn chạy như thường; đọc bảng kê bị lỗi thì không chạy", (muc(bang_ke(None, overdue_pct=40.0), K), muc(bang_ke("error", overdue_pct=40.0), K)),
+	("do", "KHONG-CHAY"))
 khong_chay(K, R, lambda: rc(overdue_pct=40.0))
 
 
@@ -226,8 +273,11 @@ eq("tên trống → vẫn báo, thân không nêu tên", (sig[K].severity, [k f
 # D12 (N6): NPP-C nợ quá hạn 100tr ở mọi tuổi (chỉ 1tr quá 149 ngày) → lời nói đúng số đó là gì.
 run, sig, pk = mot(rc(top=[kh("NPP-C", 100 * TR, 149)]), K)
 eq("D12: lời nói rõ tổng là nợ quá hạn ở mọi tuổi nợ, tiêu đề không có tiền", loi(sig[K], pk),
-	"1 khách có hoá đơn quá hạn hơn 90 ngày | Tổng nợ quá hạn ở mọi tuổi nợ của các khách này là 100 triệu, nhiều "
+	"1 khách nợ lớn có hoá đơn quá hạn hơn 90 ngày | Đây là các khách nợ quá hạn từ 50 triệu, tổng nợ quá hạn ở mọi tuổi nợ là 100 triệu, nhiều "
 	"nhất khách NPP-C nợ 100 triệu; cần thu hồi gấp trước khi thành nợ khó đòi.")   # G2: "hơn", "khách … nợ …"
+eq("thân nói đúng ngưỡng đang dùng: mặc định 50tr; quản trị đặt vàng 80tr; đặt cả đỏ 200tr thì vẫn là vàng",
+	[tinh(sg[K], g, "nguong") for _r, sg, g in (mot(rc(top=[kh("NPP-C", 300 * TR, 149)]), K, ov) for ov in (None, {"vang": 80 * TR}, {"vang": 80 * TR, "do": 200 * TR}))],
+	[50 * TR, 80 * TR, 80 * TR])
 c("D12: không câu nào gắn tiền với 'hơn 90 ngày'", not re.search(r"(quá hạn )?(trên|hơn) \S+ ngày,? tổng", loi(sig[K], pk)),
 	loi(sig[K], pk))
 eq("top rỗng / None / không phải list → chạy, không báo", (muc(rc(top=[]), K), muc(rc(top="x"), K)), (None, None))
@@ -235,6 +285,7 @@ pk = rc()
 pk["cong-no"]["receivables"]["top_overdue"] = None
 eq("top_overdue None → chạy, không báo", muc(pk, K), None)
 tat(K, rc(top=TOP))
+eq("không có bảng kê vẫn chạy; đọc bảng kê bị lỗi thì không chạy", (muc(bang_ke(None, top=TOP), K), muc(bang_ke("error", top=TOP), K)), ("vang", "KHONG-CHAY"))
 khong_chay(K, R, lambda: rc(top=TOP))
 
 
@@ -263,6 +314,9 @@ eq("99,99tr không; 100tr đúng mốc vàng; 5 tỷ vẫn vàng", [muc(rc(unall
 	5000 * TR, None)], [None, "vang", "vang", None])
 eq("ghi đè vàng 300tr / đỏ 1 tỷ", [muc(rc(unallocated=v), K, {"vang": 300 * TR, "do": 1000 * TR}) for v in
 	(200 * TR, 300 * TR, 1000 * TR)], [None, "vang", "do"])
+run, sig, pk = mot(rc(unallocated=150 * TR), K)
+eq("lời nói rõ nợ đã trừ khoản này, không bảo nợ quá hạn bị cao hơn thực tế", loi(sig[K], pk), "150 triệu tiền khách trả chưa gắn vào hoá đơn | "
+	"Nợ và nợ quá hạn đã trừ khoản này rồi, Kế toán chỉ còn cần gắn vào đúng hoá đơn để biết khách đã trả hoá đơn nào.")
 tat(K, rc(unallocated=200 * TR))
 khong_chay(K, R, lambda: rc(unallocated=200 * TR))
 

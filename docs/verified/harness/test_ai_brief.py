@@ -93,9 +93,12 @@ c("các path thử nằm trong KPIS; P3 cộng dồn, P1 / P2 / P6 / P8 thì kh�
 	and not {P1, P2, P6, P8} & set(registry.KPI_TICH_LUY))
 
 
-def run_row(started, kpis, status="ok", run_type="ngay", step="tong"):
-	insert(RUN, step=step, status=status, run_type=run_type, started=started, provider=None,
-		kpis=kpis if isinstance(kpis, str) else json.dumps(kpis))
+def run_row(started, kpis, status="ok", run_type="ngay", step="tong", cu=False):
+	"""kpis {path: số} ghi theo khoá của ảnh chụp, như registry.snapshot_kpis. cu: ghi thẳng path, như các lượt chạy trước khi
+	năm KPI phải thu đổi cách tính (siêu thị theo sổ cái)."""
+	if not isinstance(kpis, str):
+		kpis = json.dumps(kpis if cu else {registry.khoa_anh(k): v for k, v in kpis.items()})
+	insert(RUN, step=step, status=status, run_type=run_type, started=started, provider=None, kpis=kpis)
 
 
 def xoa(*doctypes):
@@ -164,7 +167,7 @@ SN = brief.snapshots(brief._ky_lui("tuan", TU, 7)[0], DEN)
 eq("ảnh chụp: đúng các ngày (bỏ rỗng, không phải dict, ngoài khoảng, lượt không phải ngày / tay ok)", sorted(SN),
 	[d(2026, 10, 4), d(2026, 10, 18), d(2026, 10, 25), d(2026, 11, 8), d(2026, 11, 13), d(2026, 11, 14),
 	d(2026, 11, 22)])
-eq("ảnh chụp 22/11 = của lượt MUỘN nhất trong ngày", SN[d(2026, 11, 22)][P1], 120000000)
+eq("ảnh chụp 22/11 = của lượt MUỘN nhất trong ngày", SN[d(2026, 11, 22)][registry.khoa_anh(P1)], 120000000)
 ROWS = brief.kpi_rows("tuan", TU, SN, tich_luy=frozenset({P3}))
 eq("P1 (tien): đủ phép so", ROWS[P1], {"nhan": NHAN[P1], "gia_tri": 120000000,
 	"tuan_truoc": 100000000, "d_tuan": 20000000, "d_tuan_pct": 20.0,                # W1: thứ Bảy 14/11 (CN thiếu)
@@ -199,6 +202,30 @@ run_row(D(2026, 11, 10, 5, 30), {P1: 80})
 eq("tuần thứ hai: so tuần trước, min / max 2 điểm, chưa có 4 tuần", brief.kpi_rows("tuan", TU,
 	brief.snapshots(d(2026, 9, 28), DEN))[P1], {"nhan": NHAN[P1], "gia_tri": 100, "tuan_truoc": 80, "d_tuan": 20,
 	"d_tuan_pct": 25.0, "min_8t": 80, "max_8t": 100})
+
+# Vừa đổi cách tính: số theo cách cũ (khoá = path) và theo cách mới không bao giờ so với nhau.
+def tuan_kpi(ngay, *ds):
+	"""kpi_rows của kỳ tuần khi hôm nay = ngay. ds: (ngày, {path: số}, theo cách cũ?)."""
+	xoa(RUN)
+	for ng, k, cu in ds:
+		run_row(D.combine(ng, datetime.time(5, 30)), k, cu=cu)
+	tu, den, _bd = brief.period("tuan", ngay)
+	return brief.kpi_rows("tuan", tu, brief.snapshots(brief._ky_lui("tuan", tu, 7)[0], den))
+
+
+CU1, CU2 = (d(2026, 11, 8), {P1: 80, P4: 6}, True), (d(2026, 11, 15), {P1: 100, P4: 5}, True)     # hai tuần trước, cách cũ
+MOI0 = (d(2026, 11, 22), {P1: 130, P4: 4}, False)
+R3 = tuan_kpi(d(2026, 11, 23), CU1, CU2, MOI0)
+eq("tuần đầu có số mới, các tuần trước chỉ có số cũ: KPI đổi cách tính chỉ nêu giá trị, KPI khác vẫn so bình thường",
+	(R3[P1], R3[P4]), ({"nhan": NHAN[P1], "gia_tri": 130}, {"nhan": NHAN[P4], "gia_tri": 4, "tuan_truoc": 5, "d_tuan": -1,
+	"d_tuan_pct": -20.0, "min_8t": 4, "max_8t": 6}))
+eq("đổi cách tính giữa tuần: giá trị cuối kỳ là số mới, dù số cũ còn ở đầu tuần", tuan_kpi(d(2026, 11, 23), CU2,
+	(d(2026, 11, 18), {P1: 777}, True), (d(2026, 11, 19), {P1: 125}, False), MOI0)[P1], {"nhan": NHAN[P1], "gia_tri": 130})
+eq("tuần sau nữa: tuần trước có cả số cũ (đầu tuần) lẫn số mới (cuối tuần) → so với số mới", tuan_kpi(d(2026, 11, 30), CU2,
+	(d(2026, 11, 17), {P1: 777}, True), MOI0, (d(2026, 11, 29), {P1: 143}, False))[P1], {"nhan": NHAN[P1], "gia_tri": 143,
+	"tuan_truoc": 130, "d_tuan": 13, "d_tuan_pct": 10.0, "min_8t": 130, "max_8t": 143})
+eq("viết lại bản tin của một tuần cũ (cả kỳ chỉ có số cũ): so cũ với cũ như trước đây", tuan_kpi(d(2026, 11, 16), CU1, CU2,
+	MOI0)[P1], {"nhan": NHAN[P1], "gia_tri": 100, "tuan_truoc": 80, "d_tuan": 20, "d_tuan_pct": 25.0, "min_8t": 80, "max_8t": 100})
 
 # ═══════════════════════════════════════════════════════════════════════════
 print("C. KPI tháng (hôm nay 2/11/2026 → kỳ tháng 10)")

@@ -117,7 +117,7 @@ const SCEN = {
     '/cong-no': async (page) => {
         await page.waitForSelector('#cn-kpis .bc-stat', { timeout: 15000 });
         const k = await page.textContent('#cn-kpis');
-        check('Phải thu: KPI 220 tr', k.includes('220 tr'), k.slice(0, 200));
+        check('Phải thu: KPI 218 tr, quá hạn 120 tr', k.includes('218 tr') && k.includes('120 tr'), k.slice(0, 200));
         const aging = await page.textContent('#cn-aging');
         check('Phải thu: bảng tuổi nợ có NPP, MT, Du lịch', ['NPP', 'MT', 'Du lịch'].every((x) => aging.includes(x)), aging.slice(0, 200));
         await page.waitForFunction(() => document.querySelector('#cn-chart')?.width > 0, null, { timeout: 15000 });
@@ -125,7 +125,7 @@ const SCEN = {
         const mt = await page.textContent('#cn-mt');
         check('Phải thu: MT theo chuỗi Saigon Co.op + cảnh báo trả hàng mồ côi', mt.includes('Saigon Co.op') && mt.includes('chưa gắn hoá đơn gốc'), mt.slice(0, 300));
         const top = await page.textContent('#cn-top');
-        check('Phải thu: top quá hạn có NPP-A, không có khách MT', top.includes('NPP-A') && !top.includes('COOP-1'), top.slice(0, 200));
+        check('Phải thu: top quá hạn có NPP-A và cả khách MT', top.includes('NPP-A') && top.includes('COOP-1'), top.slice(0, 200));
     },
     '/phai-tra': async (page) => {
         await page.waitForSelector('#pt-kpis .bc-stat', { timeout: 15000 });
