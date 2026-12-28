@@ -3,9 +3,9 @@
 
 Nguồn đã đối chiếu code bc.api.cn và view cong-no.js / phai-tra.js:
 - cong-no.receivables = cn.get_receivables: kpis{receivable, overdue, overdue_pct (đã ×100, 1 số lẻ, None khi
-  phải thu 0), dso{debt, revenue, window_days, dso (ngày, None khi doanh thu 0)}, unallocated, over_limit (số
-  khách)}; top_overdue[{customer (TÊN THẬT), overdue, max_days, …}] 30 khách của mọi kênh quá hạn nhiều nhất, thêm mọi
-  khách khác có hoá đơn quá hạn hơn 90 ngày; xếp overdue giảm dần.
+  phải thu 0), dso{debt, revenue, window_days, dso (ngày, None khi doanh thu 0)}, unallocated (đã trừ tiền trả lại
+  khách, âm khi trả lại nhiều hơn), over_limit (số khách)}; top_overdue[{customer (TÊN THẬT), overdue, max_days, …}]
+  30 khách của mọi kênh quá hạn nhiều nhất, thêm mọi khách khác có hoá đơn quá hạn hơn 90 ngày; xếp overdue giảm dần.
   Mọi khách, kể cả siêu thị, nợ theo số dư sổ cái. meta.mt.error: hôm nay không đọc được bảng kê của chuỗi.
 - phai-tra.payables = cn.get_payables: meta.due_ahead (= 14), ap.due{overdue_total, overdue_count (số HOÁ ĐƠN),
   upcoming_total, upcoming_count}, cash.total (Σ số dư TK tiền mặt + ngân hàng, có thể âm).

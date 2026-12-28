@@ -325,12 +325,24 @@ def _dso(comp: str, today) -> dict:
 
 
 def _unallocated(comp: str, customer: str | None = None) -> float:
-	"""Tiền trên phiếu thu, phiếu chi với khách chưa gắn vào chứng từ nào, như Kế toán. Hỏi một khách: trừ đi phần mình trả lại khách đó."""
-	amount, who = ("IF(payment_type = 'Pay', -unallocated_amount, unallocated_amount)", "AND party = %(customer)s") if customer else ("unallocated_amount", "")
+	"""Tiền khách trả chưa gắn vào chứng từ nào, đã trừ tiền mình trả lại khách mà cũng chưa gắn (phiếu chi). Âm: trả lại nhiều hơn thu.
+
+	ERPNext ghi unallocated_amount dương ở cả phiếu thu lẫn phiếu chi. Đối trừ phiếu thu với phiếu chi trả lại thì chỉ phiếu thu hạ số chưa gắn,
+	phiếu chi giữ nguyên; phần đã đối trừ nằm ở dòng của phiếu thu, hay của bút toán, trỏ tới phiếu chi. Không kể phần đó thì thu 10, trả lại 10,
+	đối trừ xong lại ra âm 10. Cùng cách tính với Kế toán (ketoan.api.receivables.unallocated_total) để hai app ra một số.
+	"""
+	who = "AND pe.party = %(customer)s" if customer else ""
 	return flt(frappe.db.sql(
-		f"""SELECT SUM({amount}) FROM `tabPayment Entry`
-		   WHERE docstatus = 1 AND party_type = 'Customer' AND company = %(company)s AND unallocated_amount > 0 {who}""",
-		{"company": comp, "customer": customer})[0][0])
+		f"""
+		SELECT SUM(IF(pe.payment_type = 'Pay', -1, 1) * (pe.unallocated_amount - IFNULL((
+				SELECT SUM(r.allocated_amount) FROM `tabPayment Entry Reference` r
+				WHERE r.reference_doctype = 'Payment Entry' AND r.reference_name = pe.name AND r.docstatus = 1), 0))
+			+ IFNULL((
+				SELECT SUM(a.credit_in_account_currency - a.debit_in_account_currency) FROM `tabJournal Entry Account` a
+				WHERE a.reference_type = 'Payment Entry' AND a.reference_name = pe.name AND a.party_type = pe.party_type AND a.docstatus = 1), 0))
+		FROM `tabPayment Entry` pe
+		WHERE pe.docstatus = 1 AND pe.party_type = 'Customer' AND pe.company = %(company)s AND pe.unallocated_amount > 0 {who}
+		""", {"company": comp, "customer": customer})[0][0])
 
 
 def limit_alert() -> bool:
@@ -412,7 +424,7 @@ def _name_people(comp: str, customers: list, advances: list, over: list) -> None
 
 def list_key(comp: str, today, detail=0) -> dict:
 	"""Tham số khoá cache của hai danh sách. v tăng khi cách tính đổi: vừa cập nhật xong không ai còn nhận bản tính theo cách cũ."""
-	return {"c": comp, "d": iso(today), "v": 2, **({"detail": 1} if detail else {})}
+	return {"c": comp, "d": iso(today), "v": 3, **({"detail": 1} if detail else {})}
 
 
 def forget_list(method: str, comp: str, today) -> None:
@@ -435,7 +447,7 @@ def get_receivables(refresh=0, detail=0):
 
 	{meta: {company, as_of, buckets[{key,label}], due_days, mt: {error: đọc bảng kê của chuỗi bị lỗi, group, basis}},
 	 kpis: {receivable, advances, net, overdue, overdue_pct, unknown, overdue_customers, dso{...},
-	        unallocated, over_limit},
+	        unallocated: tiền khách trả chưa gắn hoá đơn, đã trừ tiền trả lại khách; âm = trả lại nhiều hơn (_unallocated), over_limit},
 	 channels: [{key, label, receivable, overdue, customers, overdue_customers, buckets{...}}],
 	 top_overdue: [{customer, channel, receivable, overdue, unknown, max_days}] (xem _top_overdue),
 	 chains: {rows: [{chain, receivable, overdue, unknown, above: phần của unknown không ở hoá đơn nào, tức sổ cái cao hơn bảng kê}]}, cộng = kênh MT;
@@ -519,7 +531,7 @@ def get_receivables(refresh=0, detail=0):
 				"unknown": round(unknown, 2),
 				"overdue_customers": sum(c["overdue_customers"] for c in channels),
 				"dso": _dso(comp, today),
-				"unallocated": round(_unallocated(comp), 2),
+				"unallocated": round(_unallocated(comp), 2) + 0.0,
 				"over_limit": len(over),
 			},
 			"channels": channels,

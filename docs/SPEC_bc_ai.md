@@ -161,7 +161,7 @@ Commit file audit trước khi viết quy tắc. Ngưỡng là giá trị khởi
 | `cn.qua_han_lon` | cong-no | `receivables.top_overdue[]` (`max_days`, `overdue`) | có khách quá hạn > 90 ngày và ≥ 50 tr → gộp 1 tín hiệu, tối đa 5 khách | 0 |
 | `cn.vuot_han_muc` | cong-no | `receivables.kpis.over_limit` | > 0 | 1 |
 | `cn.dso_cao` | cong-no | `receivables.kpis.dso` | > 45 ngày / > 60 | 1 |
-| `cn.chua_phan_bo` | cong-no | `receivables.kpis.unallocated` | ≥ 100 tr | 1 |
+| `cn.chua_phan_bo` | cong-no | `receivables.kpis.unallocated` (đã trừ tiền trả lại khách) | ≥ 100 tr | 1 |
 | `cn.phai_tra_qua_han` | phai-tra | `payables.ap.due.overdue_total`, `overdue_count` | > 0 / ≥ 200 tr | 1 |
 | `cn.thieu_tien_14_ngay` | phai-tra | `payables.ap.due.{overdue_total,upcoming_total}` so `payables.cash.total` | phải trả 14 ngày > 80% quỹ / > 100% | 1 |
 | `kho.ton_am` | han-dung | `overview.am` | có mã âm / giá trị âm ≥ 20 tr | 0 |

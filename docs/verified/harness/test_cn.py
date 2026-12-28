@@ -89,9 +89,42 @@ def approx(a, b):
 	return abs(a - b) < 1
 
 
+# ─── Tiền khách trả chưa gắn vào chứng từ nào ────────────────────────────────
+def phieu(name, party, payment_type, chua_gan, **khac):
+	"""Một phiếu thu (Receive), phiếu chi (Pay) với khách, đã duyệt. chua_gan: unallocated_amount, ERPNext ghi dương ở cả hai loại phiếu."""
+	insert("Payment Entry", name=name, **{"docstatus": 1, "payment_type": payment_type, "party_type": "Customer", "party": party, "company": C,
+		"unallocated_amount": chua_gan * M, **khac})
+
+
+def dong_gan(phieu_thu, chung_tu, tien, loai="Payment Entry", docstatus=1):
+	"""Một dòng tham chiếu của phiếu thu, phiếu chi."""
+	insert("Payment Entry Reference", parent=phieu_thu, parenttype="Payment Entry", parentfield="references", docstatus=docstatus,
+		reference_doctype=loai, reference_name=chung_tu, allocated_amount=tien * M)
+
+
+def doi_tru(phieu_thu, phieu_chi, tien):
+	"""Kế toán đối trừ phiếu thu với phiếu chi trả lại (Payment Reconciliation). ERPNext v16 chỉ sửa phiếu thu: thêm dòng tham chiếu trỏ tới phiếu chi
+	và hạ số chưa gắn (update_reference_in_payment_entry); phiếu chi giữ nguyên unallocated_amount."""
+	dong_gan(phieu_thu, phieu_chi, tien)
+	frappe.db.sql("UPDATE `tabPayment Entry` SET unallocated_amount = unallocated_amount - %s WHERE name = %s", (tien * M, phieu_thu))
+
+
+def but_toan(phieu_chi, no=0, co=0, party_type="Customer", party="NPP-A", docstatus=1):
+	"""Một dòng bút toán trỏ vào phiếu: hoá đơn trả hàng, bút toán thu tiền đối trừ với phiếu chi thì ERPNext ghi kiểu này."""
+	insert("Journal Entry Account", parent=f"JV-{phieu_chi}", parenttype="Journal Entry", parentfield="accounts", docstatus=docstatus, party_type=party_type,
+		party=party if party_type else None, reference_type="Payment Entry", reference_name=phieu_chi, debit_in_account_currency=no * M,
+		credit_in_account_currency=co * M)
+
+
+def bo_phieu():
+	for bang in ("Payment Entry", "Payment Entry Reference", "Journal Entry Account"):
+		frappe.db.sql(f"DELETE FROM `tab{bang}`")
+
+
 if __name__ == "__main__":
 	c = Check()
 	from bc.api import cn
+	from bc.api.cn_ct import get_customer
 
 	print("A. Có ketoan + bảng kê MT")
 	reset(); seed()
@@ -150,6 +183,56 @@ if __name__ == "__main__":
 	k, s = d["kpis"], d["ledger"]
 	c("Đối chiếu với sổ cái: 228 − 10 trả trước − 10 hoá đơn ngày mai (28/10) = 208 đến 27/10", [k["receivable"], k["advances"], s["later"],
 		s["no_customer"], s["balance"]] == [228 * M, 10 * M, 10 * M, 0, 208 * M], (k, s))
+
+	print("\nA3. Tiền khách trả chưa gắn HĐ: phiếu chi trả lại tiền khách thì trừ, không cộng")
+	from ketoan.api import receivables
+	ke_toan = getattr(receivables, "unallocated_total", None)     # app Kế toán nằm cạnh bc phải ra cùng số, cả công ty lẫn từng khách
+	if not ke_toan:
+		print("  (bản ketoan nằm cạnh chưa có unallocated_total: không so được với Kế toán)")
+
+	def chua_gan(thay, *dung, **phan):
+		"""dung: số cả công ty (ô Cần lưu ý, quy tắc cn.chua_phan_bo) rồi số của từng khách trong phan (triệu đồng)."""
+		khach, dung = [k.replace("_", "-") for k in phan], (*dung, *phan.values())
+		co = {"bc": (cn.get_receivables(refresh=1)["kpis"]["unallocated"] / M, *(cn._unallocated(C, k) / M for k in khach))}
+		if ke_toan:
+			co["Kế toán"] = tuple(ke_toan(C, k) / M for k in (None, *khach))
+		c(f"{thay}: {', '.join(f'{v:g}' for v in dung)}", all(v == dung for v in co.values()), co)
+
+	A, B = "NPP-A", "NPP-B"
+	bo_phieu(); phieu("PT-1", A, "Receive", 10)
+	chua_gan("thu trước 10", 10, NPP_A=10)
+	phieu("PC-1", A, "Pay", 10)
+	chua_gan("… trả lại khách đủ 10, chưa phiếu nào gắn hoá đơn", 0, NPP_A=0)
+	bo_phieu(); phieu("PT-1", A, "Receive", 10); phieu("PC-1", B, "Pay", 4)
+	chua_gan("thu trước 10 của khách này, trả lại 4 cho khách kia", 6, NPP_A=10, NPP_B=-4)
+	bo_phieu()
+	phieu("PT-1", A, "Receive", 12); dong_gan("PT-1", "INV2", 18, "Sales Invoice")      # thu 30, gắn hoá đơn 18, còn 12
+	phieu("PC-1", A, "Pay", 5); dong_gan("PC-1", "RET-A", 4, "Sales Invoice")            # trả lại 9, gắn hoá đơn trả hàng 4, còn 5
+	phieu("PT-2", B, "Receive", 0); dong_gan("PT-2", "INV4", 20, "Sales Invoice")        # gắn hết
+	chua_gan("phiếu đã gắn một phần thì chỉ tính phần còn lại (thu 30 gắn 18, trả lại 9 gắn 4)", 7, NPP_A=7, NPP_B=0)
+	bo_phieu(); phieu("PT-1", A, "Receive", 3); phieu("PC-1", A, "Pay", 10)
+	chua_gan("trả lại nhiều hơn thu", -7, NPP_A=-7)
+
+	bo_phieu(); phieu("PT-1", A, "Receive", 10); phieu("PC-1", A, "Pay", 10); doi_tru("PT-1", "PC-1", 10)
+	chua_gan("Kế toán đã đối trừ phiếu thu 10 với phiếu chi 10 (phiếu chi vẫn ghi chưa gắn 10)", 0, NPP_A=0)
+	bo_phieu(); phieu("PT-1", A, "Receive", 10); phieu("PC-1", A, "Pay", 10); doi_tru("PT-1", "PC-1", 6)
+	chua_gan("… mới đối trừ 6", 0, NPP_A=0)
+	bo_phieu(); phieu("PT-1", A, "Receive", 25); phieu("PT-2", A, "Receive", 8); phieu("PC-1", A, "Pay", 10)
+	doi_tru("PT-1", "PC-1", 7); doi_tru("PT-2", "PC-1", 3)
+	chua_gan("… một phiếu chi 10 đối trừ vào hai phiếu thu 25 và 8", 23, NPP_A=23)
+	bo_phieu(); phieu("PC-1", A, "Pay", 10); but_toan("PC-1", co=6)
+	chua_gan("phiếu chi 10 đối trừ 6 với hoá đơn trả hàng, ERPNext ghi bằng bút toán", -4, NPP_A=-4)
+	but_toan("PC-1", co=4); but_toan("PC-1", co=1, party_type=None)
+	chua_gan("… thêm 4 là hết; dòng lãi lỗ tỷ giá của bút toán (không ghi khách) không tính", 0, NPP_A=0)
+
+	bo_phieu(); phieu("PT-1", A, "Receive", 10); phieu("PC-1", A, "Pay", 4)
+	dong_gan("PT-X", "PC-1", 4, docstatus=2); but_toan("PC-1", co=4, docstatus=2); but_toan("PC-1", co=4, docstatus=0)
+	phieu("PC-NHAP", A, "Pay", 50, docstatus=0); phieu("PC-HUY", A, "Pay", 50, docstatus=2)
+	phieu("PC-C2", A, "Pay", 50, company="HGC2"); phieu("PC-NCC", A, "Pay", 50, party_type="Supplier")
+	chua_gan("không tính phiếu nháp, phiếu huỷ, công ty khác, phiếu với nhà cung cấp; dòng gắn đã huỷ thì phần đó lại chưa gắn", 6, NPP_A=6)
+	bo_phieu(); phieu("PT-1", A, "Receive", 10); phieu("PC-1", A, "Pay", 10, unallocated_amount=10 * M + 0.004)
+	co = (str(cn.get_receivables(refresh=1)["kpis"]["unallocated"]), str(get_customer(A)["unallocated"]))
+	c("lệch vài phần nghìn đồng thì ra 0, không ra -0", co == ("0.0", "0.0"), co)
 
 	print("\nB. Site chưa có bảng kê MT → vẫn số dư đó, rải vào hoá đơn như khách khác")
 	reset(); seed(); drop_doctype("MT Payment Advice Line"); drop_doctype("MT Payment Advice")

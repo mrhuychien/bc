@@ -392,9 +392,11 @@ function thanKhach(d, cho) {
             thanh toán.`);
     }
     if (d.meta.mt_error) ghi.push(`Không đọc được bảng kê của chuỗi nên hạn trả và quá hạn ở trang này đang tính như các kênh khác, có thể khác ngày thường.`);
-    if (quaHan(d.unallocated)) {
-        ghi.push(`Tiền khách đã trả mà chưa gắn vào hoá đơn nào: <b>${dong(d.unallocated)}</b>${cu ? ''
-            : d.advance > 0.5 ? ', đã tính vào số trả trước ở trên' : ', đã trừ vào số còn phải thu ở trên'}.`);
+    if (co(d.unallocated)) {   // máy chủ đã trừ tiền trả lại khách: âm là trả lại nhiều hơn khách trả
+        const [chu, oTraTruoc, oConNo] = d.unallocated > 0
+            ? ['Tiền khách đã trả mà chưa gắn vào hoá đơn nào', 'đã tính vào số trả trước', 'đã trừ vào số còn phải thu']
+            : ['Tiền trả lại khách nhiều hơn tiền khách trả, tính trên các phiếu chưa gắn hoá đơn', 'đã trừ vào số trả trước', 'đã cộng vào số còn phải thu'];
+        ghi.push(`${chu}: <b>${dong(Math.abs(d.unallocated))}</b>${cu ? '' : `, ${d.advance > 0.5 ? oTraTruoc : oConNo} ở trên`}.`);
     }
     // khong: tên của khoản nợ không có hoá đơn nào ứng với
     const rows = d.bills.map((b) => ({ so: b.name, khong: b.ledger_only ? b.name : '', ngay: b.posting_date, han: b.due_date, qua: b.days,
