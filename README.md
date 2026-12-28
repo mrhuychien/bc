@@ -574,9 +574,12 @@ nhật được", để số cũ không bị đọc như số sáng nay.
   và dòng code). Chỉ `bc/ai/llm/` được gọi mạng và đọc khoá. Khoá dán lỗi (có dấu cách, xuống dòng) được coi như
   chưa có khoá — lượt chạy ghi `khong-khoa`.
 - Gửi đi chỉ có payload của bc (đã qua luật riêng tư của từng màn: không tên nhân viên, lương gộp nhóm, số tài
-  khoản đã che). Tên khách và nhà cung cấp được thay bằng mã `KH#0001`, `NCC#0001` trước khi gửi và đổi lại khi lưu
-  (`ai_mask_parties`, mặc định bật):
+  khoản đã che). Tên khách, chuỗi siêu thị và nhà cung cấp được thay bằng mã `KH#0001`, `NCC#0001` trước khi gửi và đổi
+  lại khi lưu (`ai_mask_parties`, mặc định bật):
   - tên trên hồ sơ, mã hồ sơ, và cả tên cũ còn nằm trên hoá đơn đã duyệt (khách đổi tên) về cùng một mã;
+  - tên chuỗi siêu thị khai trên khách (`custom_mt_chain`) và trên bảng kê thanh toán (`MT Payment Advice`): mỗi chuỗi một
+    mã `KH#…`, dùng chung cho câu hỏi, kết quả SQL và gói số màn Phải thu; chuỗi trùng tên một khách thì dùng mã của khách
+    đó. Nhãn "Chưa gán chuỗi" để nguyên;
   - tên nằm giữa một câu (vd "Nguồn: <tên NCC>" trong số ATTP) cũng được thay, khi đứng riêng thành từ và đủ dài
     (từ 2 từ hoặc 6 ký tự);
   - ô nào mang tên khách / NCC / chuỗi siêu thị mà không khớp hồ sơ nào thì vẫn được cấp mã mới — không để lọt;
@@ -606,7 +609,7 @@ nhật được", để số cũ không bị đọc như số sáng nay.
 | `ai_claude_model_deep` | Model viết bản tin tuần / tháng (trống = dùng model ngày) | `claude-opus-5-5` |
 | `ai_openai_model` | Model OpenAI phản biện. **Trống = phản biện tắt** | trống |
 | `ai_cap_openai_usd`, `ai_cycle_day_openai` | Trần chi / kỳ và ngày bắt đầu kỳ của OpenAI (như Claude) | 90 USD, ngày 1 |
-| `ai_mask_parties` | Thay tên khách / NCC bằng mã trước khi gửi | bật |
+| `ai_mask_parties` | Thay tên khách / chuỗi siêu thị / NCC bằng mã trước khi gửi | bật |
 | `ai_max_signals` | Số tín hiệu tối đa gửi mỗi nhóm (đỏ trước, mới trước) | 40 |
 | `ai_cap_claude_usd`, `ai_cycle_day_claude` | Trần chi mỗi kỳ và ngày bắt đầu kỳ; đã chi tới trần thì thôi gọi (đặt 0 = chặn hết) | 90 USD, ngày 1 |
 | `ai_prices` | Giá mỗi model (USD / 1 triệu token vào, ra). Model chưa khai giá: vẫn chạy, chi phí ghi "chưa khai giá" và không tính vào trần | Sonnet 5.5: 2 / 10, Opus 5.5: 4 / 20 |
@@ -791,8 +794,8 @@ lấy được.
   chặn mà không cần kể tên; `get_schema` theo cùng luật. Tên trong dấu `` ` `` có ký tự `#` bị chặn (`` `#mysql50#…` `` là
   cách MariaDB mở một bảng dưới tên khác, né mọi luật theo tên). Câu bị chặn → lý do ngắn cho mô
   hình, mô hình viết lại câu khác. Chạy dạng `SET STATEMENT max_statement_time=10 FOR SELECT * FROM (<câu>) AS _t LIMIT
-  …`: ≤ 200 dòng, ≤ 40.000 ký tự. Ô chuỗi được che tên khách / NCC và tên người (không phân biệt hoa thường — `UPPER(tên)`
-  cũng che) **rồi mới** cắt 200 ký tự (cắt trước thì tên nằm ở chỗ cắt lọt một nửa); cột người
+  …`: ≤ 200 dòng, ≤ 40.000 ký tự. Ô chữ được che tên khách / chuỗi siêu thị / NCC và tên người (không phân biệt hoa thường
+  — `UPPER(tên)` cũng che) **rồi mới** cắt 200 ký tự (cắt trước thì tên nằm ở chỗ cắt lọt một nửa); cột người
   (`owner`, `modified_by`, tên cột có `user`, `employee_name`, `full_name`) thành `NV#01…`, đổi lại khi hiển thị.
 
 **Đối chiếu số.** Sau khi có câu trả lời (còn mã giả), máy chủ tách mọi con số kèm đơn vị (tỷ, triệu, nghìn, %, đ, và
@@ -811,8 +814,9 @@ tuyệt đối ("giảm 12,3%" khớp số −12,34); một số tự tính tìn
 phải "đúng nghĩa".
 
 **Riêng tư.** Gửi Claude chỉ có: đề bài hệ thống, câu hỏi + tối đa 3 lượt hỏi đáp trước (trình duyệt giữ, ≤ 4.000 ký
-tự, máy chủ không lưu), kết quả công cụ đã cắt, đã che. Câu hỏi, lịch sử, bối cảnh công ty, ô chuỗi của kết quả SQL
-được che **ngặt**, che xong mới cắt: mọi tên khách / NCC đã biết và tên người đã biết (tài khoản, nhân viên). Tên so theo
+tự, máy chủ không lưu), kết quả công cụ đã cắt, đã che. Câu hỏi, lịch sử, bối cảnh công ty, ô chữ của kết quả SQL được
+che **ngặt**, che xong mới cắt: mọi tên khách / chuỗi siêu thị / NCC đã biết và tên người đã biết (tài khoản, nhân viên).
+Hỏi về một chuỗi thì mã trong câu hỏi, trong gói số Phải thu và trong kết quả SQL là một, nên trợ lý nối được. Tên so theo
 từ, không so theo ký tự: gõ thường, VIẾT HOA, thiếu dấu, khác dấu câu, chỗ đặt dấu thanh đều nhận ra; tên một từ ngắn
 (< 6 ký tự) chỉ nhận khi viết đúng như lưu hoặc VIẾT HOA. Một chỗ khớp nhiều tên thì tên nhận được **nhiều chữ nhất**
 thắng ("NPP A - Tỉnh B" không thành câu hỏi về "NPP A"); khách đang dùng xét trước, khách của hệ thống cũ chỉ lấp chỗ còn
@@ -823,8 +827,9 @@ bước tra, số con số đã kiểm / chưa kiểm, số lượt gọi, trạ
 tên loại lỗi + dòng code; câu hỏi và lịch sử bị bỏ khỏi tham số
 của yêu cầu ngay khi nhận, vì Frappe chép cả tham số vào Error Log. Khoá Claude chỉ `bc/ai/llm/` đọc;
 mật khẩu tài khoản chỉ đọc chỉ `bc/ai/sqlro.py` đọc (luật tĩnh kiểm cả cây `bc/`). Công cụ chỉ đọc, không công cụ nào
-gửi dữ liệu ra ngoài. **Lưu ý cho quản trị**: `run_select` gửi kết quả truy vấn cho Claude — tên khách / NCC / người
-đã che, còn nội dung khác của ô (địa chỉ, ghi chú, diễn giải) thì không; không muốn gửi thì đừng khai tài khoản chỉ đọc.
+gửi dữ liệu ra ngoài. **Lưu ý cho quản trị**: `run_select` gửi kết quả truy vấn cho Claude — tên khách / chuỗi siêu
+thị / NCC / người đã che, còn nội dung khác của ô (địa chỉ, ghi chú, diễn giải) thì không; không muốn gửi thì đừng khai
+tài khoản chỉ đọc.
 
 **Giới hạn và chi phí.** `ai_qa_per_day` câu / người / ngày (mặc định 20; đếm dòng `BC AI Run` `hoi-dap` của người đó
 trong ngày, cả câu lỗi; câu bị từ chối lúc hỏi không tính); 200 câu / ngày toàn site; mỗi người một câu tại một thời
@@ -885,10 +890,13 @@ gọi mô hình chỉ ghi tên loại + dòng code (không lời của lỗi —
 **Giới hạn đã biết của P3.** Model Claude 5.5 luôn suy nghĩ trước khi trả lời và phần suy nghĩ tính vào `max_tokens`
 (6.000 mỗi lượt) — câu hỏi rất rộng vẫn có thể bị cắt ("Câu trả lời bị cắt giữa chừng — thử hỏi hẹp hơn"); nếu gặp
 thường xuyên thì nâng `MAX_TOKENS` trong `bc/ai/qa.py`. Giá đọc cache tính 0,1× (Sonnet / Opus 5.5 thật là 0,05×) — chi phí ghi
-hơi cao hơn thực, an toàn cho trần. Vì tên khách đã thành mã, SQL của quản trị không lọc được theo tên / mã khách cụ thể
-(hỏi theo nhóm, kênh, tỉnh thì được). Chữ tự do trong payload màn báo cáo (ghi chú, diễn giải) chỉ che tên khách / NCC
-từ 2 từ hoặc 6 ký tự (như lượt ngày) — tên một từ ngắn nằm giữa câu trong ô đó có thể lọt. Tên gọi tắt ("Tân Phát"),
-tên một từ ngắn gõ chữ thường, tên dính liền chữ khác (`CONCAT(x, tên)` không dấu cách) không nhận ra được. Tên hai từ mở
+hơi cao hơn thực, an toàn cho trần. Vì tên khách và tên chuỗi siêu thị đã thành mã, SQL của quản trị không lọc thẳng
+theo một khách hay một chuỗi được (mô hình được dặn gộp theo cột rồi đọc dòng mang mã đó; hỏi theo nhóm, kênh, tỉnh thì
+như thường). Chuỗi chưa khách nào, bảng kê nào dùng thì chưa là tên đã biết: tên đó còn nguyên chữ trong danh sách lựa
+chọn mà `get_schema` trả về và ở các bảng khác của ketoan có cột chuỗi. Chữ tự do trong payload màn báo cáo (ghi chú,
+diễn giải) chỉ che tên khách / chuỗi siêu thị / NCC từ 2 từ hoặc 6 ký tự (như lượt ngày) — tên một từ ngắn nằm giữa câu
+trong ô đó có thể lọt. Tên gọi tắt ("Tân Phát"), tên một từ ngắn gõ chữ thường, tên dính liền chữ khác
+(`CONCAT(x, tên)` không dấu cách) không nhận ra được — khách, chuỗi siêu thị hay NCC đều vậy. Tên hai từ mở
 đầu bằng từ xưng hô ("Cô …", "Chị …") mà cả câu gõ không dấu thì chỉ nhận khi viết hoa hoặc đứng sau "của / cho / với".
 Khách chỉ có ở hệ thống cũ mà tên gõ thường thành chữ hay dùng ("chị cần", "cửa hàng lớn") thì để nguyên. Câu hỏi + lịch sử
 nằm tạm trong cache Redis (không trong tham số job) từ lúc hỏi tới lúc job bắt đầu, tối đa 330 giây. Khối "Thời gian thực"
@@ -910,10 +918,10 @@ lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 119 (+ 123 lượt
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1049 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
 giao diện Playwright chung 160 (desktop + điện thoại), khung chung của mọi màn (chỗ cuộn, câu báo lỗi) 444, tab mở trước deploy 22; **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 298 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
 **Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 243 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 507 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 165 + giao diện tab 1.624, trang nạp 340, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 2.300 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
-928, mã giả khách / NCC 72, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 176, quy tắc 683 (kinh doanh 189,
+928, mã giả khách / chuỗi siêu thị / NCC 91, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 176, quy tắc 683 (kinh doanh 189,
 kho 182, công nợ 134, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật
 tĩnh 65, giao diện hai màn 268 + 183 (lượt "đã cũ"); P2: nền dùng chung 123, cửa gọi OpenAI 140, phản biện 84, nhóm
-Kiểm soát 98, chỉ số lệch chuẩn 81, bản tin tuần / tháng 165, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 150, máy hỏi đáp 190, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 74. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
+Kiểm soát 98, chỉ số lệch chuẩn 81, bản tin tuần / tháng 165, đầu-cuối P2 (Claude + OpenAI giả, ẩn mảng, AI tắt) 58; P3 hỏi đáp: `llm.chat` 120, bộ soát SQL + kết nối chỉ đọc trên MariaDB thật 153, máy hỏi đáp 196, đầu-cuối P3 (request thật, cửa HTTP giả, tài khoản chỉ đọc thật, ẩn mảng, lỗi, giới hạn, tắt) 105, giao diện `#/hoi-dap` 74. Mỗi bản sửa đều đã thử phá (đưa code về bản lỗi → test phải đỏ). Chạy:
 `docs/verified/harness/run_all.sh` (xem README trong thư mục đó).
 
 ## Cài đặt / deploy

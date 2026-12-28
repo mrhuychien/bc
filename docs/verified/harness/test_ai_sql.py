@@ -11,7 +11,8 @@
 6. MariaDB thật: tài khoản chỉ đọc chạy được; tài khoản có INSERT / SELECT *.* / GRANT OPTION bị từ chối; LIMIT 200 +
    cờ cut; ORDER BY giữ thứ tự; ô / tổng bị cắt; Decimal / ngày quy đổi; max_statement_time cắt câu nặng; câu ghi
    lọt qua lớp soát vẫn hỏng trên kết nối chỉ đọc (lệnh thô); cột thật của tabEmployee gộp vào luật 5; đóng kết nối;
-   không mật khẩu / băm mật khẩu trong bất kỳ lỗi, traceback, log, stderr nào.
+   không mật khẩu / băm mật khẩu trong bất kỳ lỗi, traceback, log, stderr nào. Ô tên chuỗi siêu thị (custom_mt_chain của
+   Customer, chain của MT Payment Advice) ra mã giả khi che như công cụ run_select (qa.gon_sql + redact.build).
 
 Chạy: BC_TEST_DB=bc_test_ai_sql python3 -B test_ai_sql.py   (BC_APP_ROOT=<bản sao> để thử đột biến). Tạo và XOÁ hai
 tài khoản MariaDB bc_p3f_ro / bc_p3f_rw và CSDL của bộ thử.
@@ -53,7 +54,7 @@ import schema  # noqa: E402  (danh mục DocType có thật: Frappe, ERPNext, c�
 import frappe  # noqa: E402
 import pymysql  # noqa: E402  (chỉ bộ thử: tạo / xoá tài khoản bằng root)
 
-from bc.ai import sqlguard, sqlro  # noqa: E402
+from bc.ai import qa, redact, sqlguard, sqlro  # noqa: E402
 
 c = Check()
 RO, RW = "bc_p3f_ro", "bc_p3f_rw"
@@ -519,7 +520,7 @@ for lines, ok, mo_ta in (
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 print("6. MariaDB thật")
 reset(only={"Sales Invoice", "Sales Invoice Item", "Customer", "Supplier", "Item", "Bin", "GL Entry", "Employee", "User",
-	"Department", "Warehouse", "Stock Ledger Entry", "Purchase Invoice", "Purchase Invoice Item"})
+	"Department", "Warehouse", "Stock Ledger Entry", "Purchase Invoice", "Purchase Invoice Item", "MT Payment Advice"})
 for u in (RO, RW):
 	rsql(f"DROP USER IF EXISTS '{u}'@'localhost'")
 rsql(f"CREATE USER '{RO}'@'localhost' IDENTIFIED BY %s", (PW_RO,))
@@ -553,6 +554,11 @@ try:
 			base_net_total=900_000 * i, status="Overdue" if i % 2 else "Paid", remarks="ghi chú")
 		insert("Sales Invoice Item", parent=f"SINV-000{i}", parenttype="Sales Invoice", parentfield="items",
 			item_code=f"IT{i}", qty=i, amount=1000 * i)
+	for ma, ten, chuoi in (("ST-1", "Siêu thị thử 01", "Chuỗi thử A"), ("ST-2", "Siêu thị thử 02", "Chuỗi thử A"),
+			("ST-3", "Siêu thị thử 03", "ThuNghiemMart"), ("ST-4", "Siêu thị thử 04", "Chưa gán chuỗi"),
+			("ST-5", "Siêu thị thử 05", None)):
+		insert("Customer", name=ma, customer_name=ten, customer_group="MT", custom_mt_chain=chuoi)
+	insert("MT Payment Advice", name="BK-1", chain="Chuỗi thử B", customer="ST-5", payment_date="2026-11-03", status="Nháp")
 	insert("Employee", name="HR-EMP-0001", employee_name="Nguyễn Văn A", status="Active", department="SX",
 		date_of_joining="2026-02-01", custom_cccd="012345678901", company="C", first_name="A", gender="Male",
 		date_of_birth="1990-01-01")
@@ -606,6 +612,23 @@ try:
 			c("tổng ≤ 40.000 ký tự JSON, cut", n <= 40_000 + 200 and r["cut"] and 0 < len(r["rows"]) < 150,
 				(n, len(r["rows"])))
 			c("mọi kết quả JSON được (không Decimal / date)", bool(json.dumps(r)))
+			# ── ô tên chuỗi siêu thị: chạy thật, che như công cụ run_select. Viết tay: "KH 1"…"KH 7" KH#0001…KH#0007, ST-1…ST-5
+			# KH#0008…KH#0012, "KH 0" (chỉ có trên hoá đơn) KH#0013, rồi Chuỗi thử A, Chuỗi thử B, ThuNghiemMart KH#0014…KH#0016.
+			che = redact.build()
+
+			def o_sql(q):
+				return qa.gon_sql(ro.select(q, cell=sqlro.RAW_CELL), che, qa.Nguoi())[0]["rows"]
+			r = o_sql("SELECT name, customer_name, custom_mt_chain FROM `tabCustomer` WHERE customer_group = 'MT' ORDER BY name")
+			c("ô custom_mt_chain → mã của chuỗi, khác mã khách cùng dòng; 'Chưa gán chuỗi' và ô trống giữ nguyên", r == [
+				["KH#0008", "KH#0008", "KH#0014"], ["KH#0009", "KH#0009", "KH#0014"], ["KH#0010", "KH#0010", "KH#0016"],
+				["KH#0011", "KH#0011", "Chưa gán chuỗi"], ["KH#0012", "KH#0012", None]], r)
+			r = o_sql("SELECT name, customer, chain FROM `tabMT Payment Advice`")
+			c("ô chain của MT Payment Advice → mã của chuỗi", r == [["BK-1", "KH#0012", "KH#0015"]], r)
+			r = o_sql("SELECT custom_mt_chain AS chuoi, UPPER(custom_mt_chain) AS hoa, LOWER(custom_mt_chain) AS thuong, "
+				"CONCAT('Chuỗi ', custom_mt_chain, ': ', COUNT(*), ' điểm bán') AS ghep FROM `tabCustomer` WHERE "
+				"custom_mt_chain IN ('Chuỗi thử A', 'ThuNghiemMart') GROUP BY custom_mt_chain ORDER BY COUNT(*) DESC")
+			c("gộp theo chuỗi, UPPER / LOWER, tên ghép trong câu → cùng mã", r == [["KH#0014"] * 3 + ["Chuỗi KH#0014: 2 điểm bán"],
+				["KH#0016"] * 3 + ["Chuỗi KH#0016: 1 điểm bán"]], r)
 			# ── luật 4b (lớp cấu trúc): bảng phải là bảng của một DocType trên site, không thuộc phân hệ hệ thống / tích
 			# hợp / nhân sự — kể cả bảng KHÔNG có trong danh sách tên cấm
 			def chan(sql):

@@ -9,6 +9,8 @@
 - Đọc tên chép theo ĐÚNG chuỗi: hai hoá đơn / phiếu chỉ khác dấu, khác hoa thường ở tên → cả hai đều là tên đã biết
   (đột biến: collation mặc định thì chỉ còn một); vẫn bỏ trùng trong SQL. Tên có hai dấu cách / NBSP: thêm bí danh gộp
   khoảng trắng cùng mã, đứng sau mọi tên nguyên văn.
+- Tên chuỗi siêu thị (Customer.custom_mt_chain, MT Payment Advice.chain) là tên đã biết: câu hỏi, ô kết quả SQL và khoá
+  "chain" của gói số cùng một mã; trùng tên khách thì dùng mã khách; "Chưa gán chuỗi" đọc được; thiếu bảng / cột thì bỏ.
 render.py và phần redact cũ có bộ thử riêng (test_ai_render.py). Chỉ redact.build cần MariaDB.
 
 Chạy: BC_TEST_DB=bc_test_ai_redact python3 -B test_ai_redact.py
@@ -342,6 +344,141 @@ eq("E6: 'Chưa gán chuỗi' giữ nguyên; chuỗi thật vẫn ra mã", ([x["c
 	(["Chưa gán chuỗi", "KH#0003"], "Chưa gán chuỗi"))
 c("E6: danh sách nhãn cố định là hằng trong redact.py", "Chưa gán chuỗi" in getattr(redact, "NHAN_CO_DINH", ()),
 	getattr(redact, "NHAN_CO_DINH", None))
+
+# ══ Tên chuỗi siêu thị của ketoan: Customer.custom_mt_chain, MT Payment Advice.chain ═══════════════════════
+print("\n— Tên chuỗi siêu thị: câu hỏi, ô kết quả SQL và khoá chain của gói số cùng ra một mã (MariaDB) —")
+BANG_CHUOI = {"Customer", "Supplier", "Sales Invoice", "Purchase Invoice", "MT Payment Advice"}
+
+
+def sieu_thi(*dong):
+	"""Dựng lại DB rồi thêm khách siêu thị: dong = (mã, tên, chuỗi)."""
+	reset(only=BANG_CHUOI)
+	for ma, ten, chuoi in dong:
+		insert("Customer", name=ma, customer_name=ten, custom_mt_chain=chuoi)
+
+
+def ma_moi(m, tu: str) -> dict:
+	"""{mã: tên hiển thị} của các mã khách đánh sau mã `tu`."""
+	return {k: v for k, v in m._ten.items() if k.startswith("KH#") and k > tu}
+
+
+BA_KHACH = (("ST-1", "Siêu thị thử 01", "Chuỗi thử A"), ("ST-2", "Siêu thị thử 02", "Chuỗi thử A"),
+	("ST-3", "Siêu thị thử 03", "ThuNghiemMart"), ("ST-4", "Siêu thị thử 04", "Chưa gán chuỗi"),
+	("ST-5", "Siêu thị thử 05", None), ("ST-6", "Siêu thị thử 06", ""))
+sieu_thi(*BA_KHACH)
+insert("MT Payment Advice", chain="Chuỗi thử B", customer="ST-5", status="Nháp")       # chuỗi chỉ có ở bảng kê
+insert("MT Payment Advice", chain="Chuỗi thử A", customer="ST-1", status="Nháp")
+insert("MT Payment Advice", chain="Chưa gán chuỗi", status="Nháp")
+frappe.db.queries.clear()
+B = redact.build()
+c("build chỉ SELECT", frappe.db.queries and all(q.lstrip().upper().startswith("SELECT") for q in frappe.db.queries),
+	str(frappe.db.queries))
+begin(B)
+# Viết tay: sáu khách KH#0001…KH#0006 theo mã, rồi ba tên chuỗi theo chuỗi tăng dần.
+eq("hai nguồn, mỗi tên chuỗi một mã đánh sau mã khách; ô trống và 'Chưa gán chuỗi' không có mã", ma_moi(B, "KH#0006"),
+	{"KH#0007": "Chuỗi thử A", "KH#0008": "Chuỗi thử B", "KH#0009": "ThuNghiemMart"})
+# Đúng thứ tự một lượt hỏi: câu hỏi che trước, rồi gói số (chuỗi nợ nhiều đứng trước), rồi ô kết quả SQL.
+eq("câu hỏi: tên chuỗi gõ đúng, gõ thường, VIẾT HOA, thiếu dấu → đúng mã", [B.che_chu_go(q) for q in (
+	"Chuỗi thử A nợ bao nhiêu?", "so chuỗi thử a với CHUỖI THỬ B", "chuoi thu b no may ty", "thunghiemmart thì sao")],
+	["KH#0007 nợ bao nhiêu?", "so KH#0007 với KH#0008", "KH#0008 no may ty", "KH#0009 thì sao"])
+g_ch = B.mask({"chains": {"rows": [{"chain": "ThuNghiemMart", "receivable": 3}, {"chain": "Chuỗi thử B", "receivable": 2},
+	{"chain": "Chuỗi thử A", "receivable": 1}, {"chain": "Chưa gán chuỗi", "receivable": 1}]}})
+eq("gói số (khoá chain): cùng mã với câu hỏi", [r["chain"] for r in g_ch["chains"]["rows"]],
+	["KH#0009", "KH#0008", "KH#0007", "Chưa gán chuỗi"])
+eq("ô kết quả SQL, tiêu đề nhận định đã lưu (chế độ ngặt): cùng mã", [B.mask_text(o, tat_ca=True) for o in (
+	"Chuỗi thử A", "ThuNghiemMart", "Chuỗi Chuỗi thử B quá hạn 2 tỷ")], ["KH#0007", "KH#0009", "Chuỗi KH#0008 quá hạn 2 tỷ"])
+eq("dòng có cả khách lẫn chuỗi: chuỗi mang mã của chuỗi, không phải mã khách cùng dòng", B.mask({"rows": [
+	{"customer_id": "ST-2", "customer": "Siêu thị thử 02", "chain": "Chuỗi thử A"}]})["rows"],
+	[{"customer_id": "KH#0002", "customer": "KH#0002", "chain": "KH#0007"}])
+eq("đổi mã ngược lại đúng tên chuỗi", B.unmask("KH#0007 nợ 3 tỷ, KH#0008 2 tỷ, KH#0009 1 tỷ; siêu thị KH#0002"),
+	"Chuỗi thử A nợ 3 tỷ, Chuỗi thử B 2 tỷ, ThuNghiemMart 1 tỷ; siêu thị Siêu thị thử 02")
+eq("'Chưa gán chuỗi' đọc được ở câu hỏi, gói số, ô kết quả SQL", (B.che_chu_go("siêu thị Chưa gán chuỗi nợ bao nhiêu"),
+	B.mask({"chain": "Chưa gán chuỗi"}), B.mask({"o": "Chưa gán chuỗi"}), B.mask_text("Chưa gán chuỗi", tat_ca=True)),
+	("siêu thị Chưa gán chuỗi nợ bao nhiêu", {"chain": "Chưa gán chuỗi"}, {"o": "Chưa gán chuỗi"}, "Chưa gán chuỗi"))
+
+print("\n— Tên chuỗi trùng tên đối tác: một chữ một mã —")
+sieu_thi(("ST-1", "Siêu thị thử 01", "Hệ thống thử Một"), ("ST-2", "Hệ thống thử Một", "Hệ thống thử Một"),
+	("HT-HAI", "Siêu thị thử 03", "HT-HAI"), ("ST-4", "HỆ THỐNG THỬ BA", "Hệ thống thử Ba"),
+	("ST-5", "Siêu thị thử 05 (tên mới)", "Hệ thống thử Bốn"))
+insert("Sales Invoice", customer="ST-5", customer_name="Hệ thống thử Bốn", docstatus=1)       # tên cũ trên hoá đơn
+insert("Supplier", name="NCC-1", supplier_name="Hệ thống thử Năm")
+insert("MT Payment Advice", chain="Hệ thống thử Năm", customer="ST-1", status="Nháp")
+B = redact.build()
+begin(B)
+TRUNG = ["Hệ thống thử Một", "HT-HAI", "Hệ thống thử Ba", "Hệ thống thử Bốn"]
+# Viết tay: khách xếp theo mã HT-HAI, ST-1, ST-2, ST-4, ST-5 → KH#0001…KH#0005.
+eq("trùng tên khách, mã khách, tên khách VIẾT HOA HẾT, tên cũ trên hoá đơn → mã của khách đó, ở cả ba chỗ",
+	(B.mask([{"chain": t} for t in TRUNG]), [B.che_chu_go(f"{t} nợ gì") for t in TRUNG],
+	B.che_chu_go("hệ thống thử ba, hệ thống thử một"), [B.mask_text(t, tat_ca=True) for t in TRUNG]),
+	([{"chain": x} for x in ("KH#0003", "KH#0001", "KH#0004", "KH#0005")],
+	[f"{x} nợ gì" for x in ("KH#0003", "KH#0001", "KH#0004", "KH#0005")], "KH#0004, KH#0003",
+	["KH#0003", "KH#0001", "KH#0004", "KH#0005"]))
+eq("… không sinh mã thứ hai; chuỗi trùng tên nhà cung cấp cũng chỉ một mã", (ma_moi(B, "KH#0005"),
+	B.mask({"chain": "Hệ thống thử Năm", "supplier": "Hệ thống thử Năm"}), B.che_chu_go("hệ thống thử năm nợ gì")),
+	({"KH#0006": "Hệ thống thử Năm"}, {"chain": "KH#0006", "supplier": "KH#0006"}, "KH#0006 nợ gì"))
+
+print("\n— Tên chuỗi: khác dấu, dấu cách, trùng nhãn kênh, một từ ngắn —")
+BANG_CHUOI |= {"Customer Group", "BC Sales History Customer"}
+sieu_thi(("ST-1", "Siêu thị thử 01", "Hệ thống thử Tam"), ("ST-2", "Siêu thị thử 02", "Hệ thống thử Tâm"),
+	("ST-3", "Siêu thị thử 03", "Abcxy"), ("ST-4", "Siêu thị thử 04", "Nhóm thử MT"),
+	("ST-5", "Siêu thị thử 05", "Hệ thống  thử Đôi"))
+insert("Customer Group", name="Nhóm thử MT", customer_group_name="Nhóm thử MT")
+insert("BC Sales History Customer", name="CU-1", customer_name="Nhóm thử MT")      # khách hệ thống cũ, chưa nối
+B = redact.build()
+begin(B)
+# Viết tay: năm khách, rồi "Abcxy" < "Hệ thống  thử…" (dấu cách) < "Hệ thống thử Tam" < "…Tâm" < "Nhóm thử MT".
+eq("hai tên chỉ khác dấu là hai mã; tên trùng một khách của hệ thống cũ không thêm mã", ma_moi(B, "KH#0005"),
+	{"KH#0006": "Abcxy", "KH#0007": "Hệ thống  thử Đôi", "KH#0008": "Hệ thống thử Tam", "KH#0009": "Hệ thống thử Tâm",
+	"KH#0010": "Nhóm thử MT"})
+eq("gõ đúng dấu → đúng chuỗi; lưu hai dấu cách, gõ một → vẫn nhận", B.che_chu_go(
+	"Hệ thống thử Tam, hệ thống thử tâm, Hệ thống thử Đôi"), "KH#0008, KH#0009, KH#0007")
+eq("chuỗi trùng tên nhóm khách vẫn che, như tên khách đang dùng", (B.mask({"channel": "Nhóm thử MT"}),
+	B.che_chu_go("Nhóm thử MT nợ gì")), ({"channel": "KH#0010"}, "KH#0010 nợ gì"))
+eq("tên MỘT từ ngắn: gõ đúng như lưu hay VIẾT HOA HẾT thì che; gõ khác kiểu hoa / thường thì không nhận ra (giới hạn đã "
+	"chốt, như tên khách)", (B.che_chu_go("Abcxy với ABCXY"), B.che_chu_go("abcxy nợ gì"), B.mask({"chain": "Abcxy"})),
+	("KH#0006 với KH#0006", "abcxy nợ gì", {"chain": "KH#0006"}))
+BANG_CHUOI -= {"Customer Group", "BC Sales History Customer"}
+
+print("\n— Tên chuỗi: đọc mềm khi app ketoan chưa cài hoặc thiếu cột —")
+
+
+def thieu(*bo):
+	"""Dựng BA_KHACH + một bảng kê, bỏ bảng / cột rồi build: ({mã chuỗi: tên}, câu hỏi nhắc hai chuỗi sau khi che)."""
+	sieu_thi(*BA_KHACH)
+	insert("MT Payment Advice", chain="Chuỗi thử B", customer="ST-5", status="Nháp")
+	for x in bo:
+		drop_column(*x) if isinstance(x, tuple) else drop_doctype(x)
+	m = redact.build()
+	return ma_moi(m, "KH#0006"), m.che_chu_go("Chuỗi thử A và Chuỗi thử B"), m.mask(["ST-1", "Siêu thị thử 05"])
+
+
+CON_LAI = ["KH#0001", "KH#0005"]
+CHI_KHACH = ({"KH#0007": "Chuỗi thử A", "KH#0008": "ThuNghiemMart"}, "KH#0007 và Chuỗi thử B", CON_LAI)
+eq("thiếu cột custom_mt_chain → chỉ còn tên ở bảng kê", thieu(("Customer", "custom_mt_chain")),
+	({"KH#0007": "Chuỗi thử B"}, "Chuỗi thử A và KH#0007", CON_LAI))
+eq("thiếu bảng MT Payment Advice → chỉ còn tên ở hồ sơ khách", thieu("MT Payment Advice"), CHI_KHACH)
+eq("có bảng kê mà thiếu cột chain → như trên", thieu(("MT Payment Advice", "chain")), CHI_KHACH)
+eq("thiếu cả hai → bộ che như khi chưa có ketoan, không lỗi", thieu(("Customer", "custom_mt_chain"), "MT Payment Advice"),
+	({}, "Chuỗi thử A và Chuỗi thử B", CON_LAI))
+sieu_thi(*BA_KHACH)
+goc_sql = frappe.db.sql
+
+
+def sql_hong(q, *a, **kw):
+	if "tabMT Payment Advice" in q:
+		raise RuntimeError("hỏng giả")
+	return goc_sql(q, *a, **kw)
+
+
+frappe.db.sql = sql_hong
+try:
+	redact.build()
+	loi_doc = "không ném"
+except RuntimeError as e:
+	loi_doc = str(e)
+finally:
+	frappe.db.sql = goc_sql
+eq("bảng có mà câu đọc hỏng → ném, không dựng bộ che thiếu tên", loi_doc, "hỏng giả")
 
 # ══ E7: "đã gửi" = có mặt trong đề bài cuối cùng ═══════════════════════════════════════════════════════════
 print("\n— E7: Mask.restrict(text) — chỉ mã có trong đề bài cuối cùng mới được hoàn nguyên —")

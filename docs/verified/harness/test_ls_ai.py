@@ -1336,6 +1336,7 @@ c("gói số khi đã nạp + bật số cũ GIỐNG HỆT gói khi chưa có s�
 # ═══ E. Đề bài đầu-cuối ═════════════════════════════════════════════════════
 print("\nE. Đề bài đầu-cuối: có số cũ, có khách cũ mang tên nhãn → chỉ khác mã giả dưới khoá đối tác")
 NHOM_MT, TINH_THU = "Chuỗi thử nghiệm", "Hải Phòng"
+CHUOI_THU = "Sao Thử Mart"          # chuỗi của khách siêu thị trong seed
 # Khách cũ đổi tên thành nhãn CÓ THẬT trong đề bài: kênh, tỉnh, Customer Group (nhóm MT của màn Công nợ), Item Group;
 # "NPP" cho một khách cũ ĐÃ nối ("Khách thử 001").
 NHAN_E = {"Siêu thị thử 04": "Du lịch", "Showroom thử 04": "Khác", "Lữ hành thử 04": TINH_THU,
@@ -1469,10 +1470,12 @@ for g in NHOM_HANG:
 		insert("Item Group", name=g, item_group_name=g)
 for h in F.SONG_HANG:
 	insert("Item", item_code=h["name"], **h)
-# Nhóm MT của màn Công nợ mang tên riêng; khách siêu thị của seed (chuỗi "Saigon Co.op") vào nhóm ấy.
+# Nhóm MT của màn Công nợ mang tên riêng; khách siêu thị của seed vào nhóm ấy, thuộc chuỗi CHUOI_THU.
 insert("Customer Group", name=NHOM_MT, customer_group_name=NHOM_MT, lft=98, rgt=99)
 single("Ketoan Portal Settings", mt_customer_group=NHOM_MT)
-frappe.db.sql("UPDATE `tabCustomer` SET customer_group = %s WHERE name = %s", (NHOM_MT, "COOP-1"))
+frappe.db.sql("UPDATE `tabCustomer` SET customer_group = %s, custom_mt_chain = %s WHERE name = %s", (NHOM_MT, CHUOI_THU,
+	"COOP-1"))
+frappe.db.sql("UPDATE `tabMT Payment Advice` SET chain = %s", (CHUOI_THU,))
 frappe.db.sql("UPDATE `tabSales Invoice` SET `custom_tỉnh` = %s WHERE customer = %s", (TINH_THU, "Lữ hành Sao"))
 frappe.session.user = nguoi_goi
 goi_a, de_a, tt_a = luot()
@@ -1502,9 +1505,10 @@ c("(tiền đề) tiêu đề nhắc kênh và khách có trong đề bài bản
 c("gói số khi khách cũ mang tên nhãn GIỐNG HỆT gói khi chưa có số cũ", js(goi_b) == js(goi_a), khac(goi_a, goi_b))
 eq("mọi đề bài (người viết, phản biện, bản tin) GIỐNG HỆT lượt chưa có số cũ trừ mã giả dưới khoá đối tác, mà mã nào "
 	"cũng hoàn nguyên ra cùng tên", khac_de(mo_khoa(de_a), mo_khoa(de_b))[:6], [])
-# "Saigon Co.op" (khoá chain) không phải tên khách: mã mới đánh sau mọi mã đã có → lùi đúng mười tên cũ chưa nối.
-eq("… chỗ đổi mã duy nhất là nhãn chuỗi MT; khách đang dùng giữ mã ở mọi đề bài", doi_ma(de_a, de_b),
-	{("chain", 10, "Saigon Co.op")})
+# Tên chuỗi (không có hồ sơ khách) đánh số chung với mười tên cũ chưa nối theo chuỗi tăng dần. Viết tay: tám tên đứng
+# trước "Sao…" ("Chuỗi…", "Du lịch", "Hàng…", "Hải…", "Khác", hai "Khách thử…", "SHOWROOM…"), hai "Siêu thị…" đứng sau.
+eq("… chỗ đổi mã duy nhất là tên chuỗi MT; khách đang dùng giữ mã ở mọi đề bài", doi_ma(de_a, de_b),
+	{("chain", 8, CHUOI_THU)})
 thanh_ma = {a for _d, a, b in khac_de(mo_khoa(de_a), mo_khoa(de_dt)) if isinstance(b, str)
 	and re.fullmatch(r"KH#\d{4}", b)}
 c("(đột biến) không biết nhãn: bốn nhãn dài trong đề bài, và 'Du lịch' trong tiêu đề bản tin, thành mã khách; hai nhãn "
