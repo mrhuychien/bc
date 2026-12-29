@@ -5,7 +5,7 @@ const NUM1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumF
 
 export function fmtNum(n) {
     if (n === null || n === undefined || isNaN(n)) return '0';
-    return NUM.format(Math.round(Number(n)));
+    return NUM.format(Math.round(Number(n)) + 0);   // + 0: số âm làm tròn thành 0 thì ghi "0", không ghi "-0"
 }
 
 /** Tiền rút gọn: 1.600.000.000 → "1,6 tỷ"; 33.000.000 → "33 tr"; 12.000 → "12k". */

@@ -7,7 +7,7 @@ import { errorState } from './components/empty-state.js';
 import { NAV_GROUPS as REPORT_GROUPS, sectionOf } from './lib/nav.js';
 
 // Dấu vết build — PHẢI khớp SHELL_BUILD trong www/bc.py. Gõ `BC.build` trong Console.
-const BUILD = 'bc-p12-r10';
+const BUILD = 'bc-p13-r1';
 const CTX = window.BC_CONTEXT || {};
 if (!window.BC_CONTEXT) console.error('[BC] window.BC_CONTEXT missing — kiểm tra www/bc.html');
 console.log(`[BC] shell build=${BUILD} · assetVersion=${CTX.assetVersion || '?'}`);
@@ -58,6 +58,8 @@ const ALL_VIEWS = {
     '/nhap-tp': () => import(withV('./views/nhap-tp.js')),
     '/cong-no': () => import(withV('./views/cong-no.js')),
     '/phai-tra': () => import(withV('./views/phai-tra.js')),
+    '/dong-tien': () => import(withV('./views/dong-tien.js')),
+    '/bao-cao-tai-chinh': () => import(withV('./views/tai-chinh.js')),
     '/attp': () => import(withV('./views/attp.js')),
     '/van-chuyen': () => import(withV('./views/van-chuyen.js')),
     '/nhan-su': () => import(withV('./views/nhan-su.js')),
@@ -67,6 +69,14 @@ const ALL_VIEWS = {
 const IS_ADMIN = !!CTX.isSysManager;
 let HIDDEN = new Set(CTX.hiddenSections || []);
 const VIEW_MODULES = Object.fromEntries(Object.entries(ALL_VIEWS).filter(([r]) => IS_ADMIN || !HIDDEN.has(sectionOf(r))));
+// Trang trong của một mảng: không có mục menu, đóng mở theo mảng đó, menu vẫn sáng ở mảng đó. Có đường dẫn riêng chứ không chỉ thêm ?tham số để
+// lib/cho-cuon.js mở nó từ đầu trang, Quay lại thì về đúng chỗ đang đọc ở màn ngoài.
+const TRANG_TRONG = {
+    '/dong-tien/so': ['/dong-tien', 'Sổ tài khoản', () => import(withV('./views/so-tai-khoan.js'))],
+    '/dong-tien/khoan': ['/dong-tien', 'Chi tiết khoản', () => import(withV('./views/khoan-tien.js'))],
+    '/bao-cao-tai-chinh/so': ['/bao-cao-tai-chinh', 'Sổ tài khoản', () => import(withV('./views/so-tai-khoan.js'))],
+};
+for (const [r, [ngoai, , mo]] of Object.entries(TRANG_TRONG)) if (VIEW_MODULES[ngoai]) VIEW_MODULES[r] = mo;
 // Màn quản trị chỉ đăng ký cho System Manager (server vẫn guard mọi method).
 if (IS_ADMIN) {
     VIEW_MODULES['/chia-se'] = () => import(withV('./views/chia-se.js'));
@@ -92,6 +102,8 @@ if (IS_ADMIN) NAV_GROUPS.push({ title: 'Quản trị', admin: true, items: [
 const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items).filter((it) => VIEW_MODULES[it.route]);
 const TITLES = Object.fromEntries(ALL_ITEMS.map((it) => [it.route, it.label]));
 TITLES[QA_ROUTE] = 'Hỏi trợ lý';
+TITLES['/bao-cao-tai-chinh'] = 'Tài chính';   // điện thoại không đủ chỗ cho "Báo cáo tài chính"
+for (const [r, [, ten]] of Object.entries(TRANG_TRONG)) TITLES[r] = ten;
 const REPORT_ROUTES = REPORT_GROUPS.flatMap((g) => g.items.map((it) => it.route)).filter((r) => VIEW_MODULES[r]);
 // Thanh dưới (điện thoại): 4 màn ưu tiên còn mở, thiếu thì lấy màn báo cáo kế tiếp.
 const BOTTOM = ['/thoi-gian-thuc', '/tong-quan', '/tet', '/sx-tet'].filter((r) => VIEW_MODULES[r]);
@@ -187,9 +199,9 @@ window.addEventListener('bc:ai-badge', (e) => { aiRed = Number(e.detail?.do) > 0
 let currentRoute = null;
 function highlight(path) {
     currentRoute = path;
-    const inBottom = BOTTOM.includes(path);
+    const muc = TRANG_TRONG[path]?.[0] || path, inBottom = BOTTOM.includes(muc);
     document.querySelectorAll('[data-route]').forEach((a) => {
-        const on = a.dataset.route === path || (a.dataset.route === '__more' && !inBottom);
+        const on = a.dataset.route === muc || (a.dataset.route === '__more' && !inBottom);
         a.classList.toggle('bc-active', on);
     });
 }
@@ -273,6 +285,7 @@ Object.keys(ALL_VIEWS).filter((r) => !VIEW_MODULES[r]).forEach((r) => router.add
     router.navigate(HOME || '/', true);
 }));
 if (!VIEW_MODULES[QA_ROUTE]) router.add(QA_ROUTE, () => router.navigate('/tro-ly', true));
+for (const [r, [ngoai]] of Object.entries(TRANG_TRONG)) if (!VIEW_MODULES[r]) router.add(r, () => router.navigate(ngoai, true));   // màn ngoài đang ẩn: xử lý ở đó
 router.add('/', () => {
     if (HOME) { router.navigate(HOME, true); return; }
     document.getElementById('bc-header-title').textContent = 'Báo cáo';

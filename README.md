@@ -313,6 +313,60 @@ nhận từ client; cache dùng chung theo ngày.
 - **Trước `bc-p12-r7`** ô Tiền trả chưa gắn HĐ cộng cả phiếu chi trả lại khách (thu 10, trả lại 10 ra 20). Trợ lý AI cũng không so số này
   với những ngày tính theo cách cũ. Cập nhật app Kế toán cùng lúc để hai app ra một số.
 
+## Dòng tiền (`#/dong-tien`)
+
+`bc.api.dt` — tiền mặt và tiền gửi ngân hàng trên sổ cái: còn bao nhiêu, ở tài khoản nào, trong kỳ tiền vào từ đâu, ra cho việc gì. Mở cho
+mọi người xem như các mảng khác; muốn giữ kín thì ẩn ở Quản trị › Ẩn / hiện mảng.
+
+- **Tài khoản tiền** = tài khoản chi tiết loại Cash, Bank (hoặc một trong hai, theo Ketoan Portal Settings.cash_bank_account_filter): đúng
+  các tài khoản ở Phải trả & quỹ và ở Sổ quỹ của app Kế toán. Tài khoản số 111, 112 mà trên ERPNext chưa đặt loại thì không tính, màn kể
+  tên và số dư để kế toán đặt loại.
+- **Tiền vào, tiền ra** không kể tiền chuyển giữa các tài khoản của công ty (cả tiền đang chuyển, 113) và số dư đầu kỳ nhập lúc bắt đầu
+  dùng sổ (`is_opening`). Vì vậy số vào, số ra nhỏ hơn Sổ quỹ của app Kế toán, ở đó cộng cả hai thứ này; số dư từng tài khoản thì hai app
+  như nhau.
+- **Chia khoản** (`bc.api._tien`): mỗi chứng từ chia theo tài khoản đối ứng của nó (bảng `PLACE` trong `bc.api._so_cai`), nhiều dòng thì
+  theo tỷ lệ. Thuế GTGT đi cùng hàng, chi phí đã mua. Hoá đơn trả tiền ngay là tiền của khách, nhà cung cấp ghi trên hoá đơn. Cộng các
+  khoản = tổng vào, tổng ra.
+- **Trang của một khoản** `#/dong-tien/khoan?k=&chieu=in|out&ky=[&tk=]`: gộp theo khách, nhà cung cấp, còn lại theo tài khoản đối ứng; 200
+  dòng lớn nhất, mỗi dòng 50 lần mới nhất, phần còn lại ghi rõ bao nhiêu.
+- **Sổ của một tài khoản** `#/dong-tien/so?tk=&ky=`: dư đầu, vào, ra, dư cuối và từng chứng từ, lọc tiền vào / tiền ra, xếp theo ngày hay
+  số tiền; tối đa 1.000 dòng mới nhất, số dư vẫn tính trên mọi chứng từ.
+- **Kỳ** (`ky`): `2026-10` tháng, `2026-q4` quý dương lịch, `nam-2026` năm tài chính theo BC Settings, `2026-10-01_2026-10-15` từ ngày đến
+  ngày. Kỳ chưa hết thì kỳ để so cũng chỉ lấy ngần ấy ngày. Kỳ để so bắt đầu trước tháng đầu tiên của sổ thì không so.
+
+## Báo cáo tài chính (`#/bao-cao-tai-chinh`)
+
+`bc.api.tc.get_statements` trả một lượt cả ba thẻ nên chúng luôn khớp nhau: **Bảng cân đối**, **Kết quả kinh doanh**, **Chi tiết tài
+khoản**. Bấm một tài khoản thì vào sổ của nó, `#/bao-cao-tai-chinh/so?tk=&ky=`. Xem theo tháng, quý, năm tài chính. Đây là báo cáo quản
+trị, tên dòng viết cho người không làm kế toán, không phải mẫu báo cáo nộp cơ quan thuế.
+
+- **Nguồn**: `GL Entry` chưa huỷ của một công ty (`cn.company`), đến hết hôm nay, theo sổ tài chính mặc định nếu có dùng Finance Book.
+  Chứng từ ghi ngày sau hôm nay không tính vào đâu, màn ghi có bao nhiêu.
+- **Tài khoản nào vào dòng nào** (`_so_cai.PLACE`): theo số hiệu của hệ thống tài khoản Việt Nam (Thông tư 200, 133, 99), đọc ở ô Account
+  Number hoặc đầu tên ("1111 - Tiền mặt"). Không có số thì theo tài khoản cha, rồi Account Type, Account Category, Root Type. Site dùng hệ
+  thống tài khoản khác thì bỏ qua số.
+- **Bảng cân đối**: khách còn nợ ở Tài sản, khách trả trước ở Nợ phải trả, không trừ cho nhau; nhà cung cấp, tạm ứng, phải thu phải trả
+  khác cũng vậy. Balance Sheet của ERPNext trừ sẵn nên từng dòng, và tổng tài sản, có thể khác; tài sản trừ nợ phải trả thì như nhau. Lãi
+  lỗ chưa kết chuyển nằm sẵn trong Lãi để lại.
+- **Kết quả kinh doanh** bỏ mọi bút toán **kết chuyển** (`_so_cai.closings`): Period Closing Voucher và bút toán đưa doanh thu, chi phí
+  sang 911, 421. Profit and Loss của ERPNext chỉ bỏ loại đầu, nên công ty kết chuyển hằng tháng qua 911 thì báo cáo đó ra 0 ở tháng đã kết
+  chuyển, ở đây vẫn ra lãi lỗ thật. Số chính là lãi **trước thuế**, vì thuế thu nhập doanh nghiệp thường ghi theo quý.
+- **Nhắc việc trên màn**: hai bên lệch nhau (chứng từ chỉ ghi một bên), số dư đầu kỳ chưa cân, tiền hoặc hàng âm, có doanh thu mà chưa có
+  giá vốn, chi phí ba tháng trước tháng nào cũng có mà tháng này chưa ghi (lương, khấu hao): các trường hợp làm lãi trông cao hơn thật.
+- **Tự so với ERPNext**: Trial Balance cùng kỳ (bỏ chọn "Show net values in opening and closing columns") cho dư đầu, phát sinh, dư cuối
+  từng tài khoản; General Ledger cho sổ của một tài khoản. Lãi lỗ của tháng chưa kết chuyển bằng Profit and Loss cùng kỳ.
+- **Riêng tư** (cả hai màn): chứng từ có dòng ghi cho nhân viên (đối tượng Employee, tài khoản 334, 353, tài khoản có tên là lương, nhân
+  công…) chỉ hiện tổng từng ngày, không tên, không số phiếu, không đếm số phiếu. Tài khoản con mở riêng cho từng người dưới 141, 334 cộng
+  vào tài khoản mẹ; họ tên nhân viên nằm trong tên tài khoản khác thì thay bằng chữ "nhân viên" (`_so_cai._hide_people`, họ tên lấy ở
+  Employee). Không trả diễn giải, số séc, tên người lập. Số tài khoản ngân hàng che như ở Phải trả & quỹ, đường dẫn dùng số hiệu tài khoản
+  hoặc mã băm, không dùng tên đầy đủ. Khác mục Nhân sự & lương: tổng chi phí lương ở đây **gồm cả lương Ban lãnh đạo** và xem được cả
+  tháng đang chạy.
+- **Ẩn mảng**: ẩn Dòng tiền thì sổ của tài khoản tiền cũng không mở được từ Báo cáo tài chính, số dư từng tài khoản vẫn nằm trên bảng cân
+  đối. Ẩn Nhân sự & lương không bỏ chi phí lương khỏi Báo cáo tài chính; muốn giữ kín thì ẩn cả mảng này.
+- **Trợ lý AI** không đọc hai mảng này.
+- **Nhớ tạm**: Dòng tiền theo TTL cache; Báo cáo tài chính nhớ cả sổ cái gộp theo tháng (`_so_cai.cube`), nên đổi kỳ không phải đọc lại.
+  Trang của một khoản và sổ của một tài khoản luôn đọc mới; ↻ Làm mới ở đó bỏ luôn bản nhớ của màn ngoài.
+
 ## ATTP (`#/attp`)
 
 `bc.api.attp` — cùng số với màn **Tổng quan ATTP** và **Báo cáo tháng** của Ban ISO (app sx): gọi helper
@@ -877,7 +931,7 @@ vẫn hỏi được bằng `xem_mang`, chỉ không có SQL.
 
 **Deploy P3.** `migrate` thêm ba field trên (điền `ai_qa_per_day` = 20, `ai_qa_enabled` để tắt) — không đổi gì trên site
 cho tới khi quản trị bật; `bench build --app bc && bench restart` (dấu build lúc giao P3 là `bc-p9-r1`; bản hiện tại
-`bc-p12-r10` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
+`bc-p13-r1` — gõ `BC.build` trong Console phải ra đúng chuỗi của bản đang chạy). Bật: đặt `ai_qa_model` nếu muốn model khác lượt ngày, khai giá model đó ở `ai_prices`, tick
 `ai_qa_enabled`; người xem thấy nút "Hỏi trợ lý" ở `#/tro-ly`. Worker hàng `default` phải đang chạy (`bench doctor`).
 
 **Khác `docs/SPEC_bc_ai_p3.md`** (đã cân nhắc): `get_qa.enabled` chỉ đúng khi bật **và** có khoá Claude dùng được;
@@ -941,7 +995,7 @@ bench --site a.rongvanghoanggia.com install-app bc
 bench --site a.rongvanghoanggia.com migrate && bench build --app bc && bench restart
 ```
 
-Dấu build hiện tại **`bc-p12-r10`** (Quay lại, Tiến, Làm mới, F5 thì màn còn nguyên lựa chọn lúc rời đi: trang và cách sắp xếp của từng bảng, ngày đang mở, chữ đang tìm,
+Dấu build hiện tại **`bc-p13-r1`** (hai màn mới Dòng tiền và Báo cáo tài chính, nhóm Tài chính trên menu — không cần migrate; `bc-p12-r10`: Quay lại, Tiến, Làm mới, F5 thì màn còn nguyên lựa chọn lúc rời đi: trang và cách sắp xếp của từng bảng, ngày đang mở, chữ đang tìm,
 tháng của lịch: `lib/nho-chon.js` — không cần migrate; `bc-p12-r9`: cổng chạy đúng trên iPhone cũ, xem mục dưới — không cần migrate;
 `bc-p12-r8`: bảng ở màn Vận chuyển vuốt ngang được trên điện thoại, thấy đủ cột trên iPad nằm ngang; công tắc bật / tắt hiện đúng hình,
 không còn là ô vuông của stylesheet Frappe; người xem mở mảng đang ẩn rồi đã sang màn khác thì không bị kéo về trang đầu; hộp thoại nhận tiêu điểm bàn phím lúc mở, trả về nút đã
@@ -962,7 +1016,7 @@ bấm sang, thì nhận view mới chạy trên `lib/` cũ: màn vẫn tải đ�
 mới của `shell.css` cho tới khi F5; tab đã mở Theo ngày từ trước thì giữ màn cũ (`get_daily` còn nguyên) tới khi F5. Với p12-r6, danh
 sách Phải thu trong tab mở trước deploy đã là số mới, riêng khối Siêu thị theo chuỗi còn ghi Kế toán chưa có bảng kê; bấm vào một siêu thị thì trang
 báo cách tính nợ vừa đổi, bảo tải lại trang. Với p12-r10, tab mở trước deploy vẫn mở được mọi màn, riêng trang và cách sắp xếp của bảng thì tới khi F5
-mới được nhớ. Các màn Báo cáo sản xuất / Theo ngày không cần `migrate` (chỉ đọc bảng có sẵn); site chưa cài sx
+mới được nhớ. Với p13-r1, tab mở trước deploy chạy như cũ, tới khi F5 mới thấy hai màn mới trên menu. Các màn Báo cáo sản xuất / Theo ngày không cần `migrate` (chỉ đọc bảng có sẵn); site chưa cài sx
 thì màn Báo cáo sản xuất báo "chưa có số liệu".
 
 **Tệp giao diện mang phiên bản trong đường dẫn** (`bc/asset_renderer.py`, cùng cách với cổng `/kd`): trang nạp mọi tệp JS, CSS từ
@@ -1154,6 +1208,7 @@ grand_total), `_KEYWORDS` (map kênh), `PLAN_COLUMNS` (cột kế hoạch trên 
 bc/api/        _common.py (guard, settings, fy_range, tet_season, cache, kênh),
                common.py, kd.py, tet.py, sx.py, sx_hop.py (Báo cáo sản xuất — Ghi hộp), live.py, cn.py (công nợ),
                cn_ct.py (công nợ của một khách, một nhà cung cấp),
+               dt.py (Dòng tiền), tc.py (Báo cáo tài chính), _so_cai.py (lõi đọc sổ cái), _tien.py (tiền vào từ đâu, ra cho việc gì),
                attp.py, vc.py (vận chuyển), ns.py (nhân sự), kho.py (nền nhóm Kho) + kho_ton.py, kho_han.py, kho_kk.py, kho_nhap.py,
                sections.py (ẩn / hiện mảng), hidden.py, share.py, _provinces.py,
                ls.py (Lịch sử bán hàng), ls_nap.py (nạp số cũ), _ls.py (lõi đọc số cũ), _ls_doc.py (đọc file cũ),

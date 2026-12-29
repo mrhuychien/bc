@@ -270,6 +270,16 @@ SCEN['/ngay'] = async (page) => {
     check('Theo ngày: ghi chú trước VAT', t.includes('trước VAT'));
 };
 
+// Dòng tiền, Báo cáo tài chính trên seed chung (sổ cái chỉ có vài dòng công nợ và quỹ): dựng xong, không lỗi tải. Từng số kiểm ở ui_tc.mjs.
+for (const [r, ten] of [['/dong-tien', 'Còn lại đến'], ['/bao-cao-tai-chinh', 'công ty có']]) {
+    SCEN[r] = async (page) => {
+        await page.waitForSelector('.bc-tc-ky', { timeout: 15000 });
+        await page.waitForFunction(() => !document.querySelector('.bc-main .bc-skeleton'), null, { timeout: 20000 });
+        const t = (await page.textContent('.bc-main')).replace(/\s+/g, ' ');
+        check(`${r}: dựng xong, có số của sổ cái, không lỗi tải`, t.includes(ten) && !t.includes('Không tải được'), t.slice(0, 200));
+    };
+}
+
 // Nhóm Kho trên seed chung (không có sổ kho): mọi màn phải dựng xong, không lỗi tải, không treo khung chờ.
 // Số liệu Kho kiểm riêng trên seed sổ kho (ui_kho_*.mjs, seed_ui_kho.py).
 for (const r of ['/ton-kho', '/han-dung', '/kiem-ke', '/nhap-tp']) {

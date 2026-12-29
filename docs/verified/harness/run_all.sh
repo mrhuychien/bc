@@ -19,6 +19,11 @@ echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 # Chi tiết công nợ từng khách, từng nhà cung cấp: bc.api.cn (detail=1) và bc.api.cn_ct trên MariaDB thật, DB riêng
 echo "═══ test_cn_ct.py"; out=$(BC_TEST_DB=bc_test_cn_ct python3 -B test_cn_ct.py 2>&1); rc=$?
 echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+# Dòng tiền, Báo cáo tài chính: bc.api.dt, bc.api.tc trên sổ cái ghi thẳng vào MariaDB, số tính tay + so với bản tính chậm trên sổ ngẫu nhiên
+for t in dt tc; do
+	echo "═══ test_$t.py"; out=$(BC_TEST_DB=bc_test_$t python3 -B "test_$t.py" 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+done
 # Lịch sử bán hàng: bộ giả tự soát (tệp tải lên, giao dịch thật), bộ đọc file cũ, quyền ba DocType, nạp số cũ, lõi đọc số, API,
 # che tên khách cũ với Trợ lý AI, số cũ làm kỳ so sánh trong báo cáo khác — mỗi bộ một DB riêng (kèm …_tx, …_big), file thử tự
 # sinh, không ra mạng
@@ -122,6 +127,22 @@ if node -e "require('playwright')" 2>/dev/null; then
 	echo "═══ ui_cn.mjs khong_mt"; out=$(node ui_cn.mjs http://127.0.0.1:8190 http://127.0.0.1:8191 khong_mt 2>&1); rc=$?
 	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
 	pkill -f 'server.py 819[01]' || true
+	# Dòng tiền (#/dong-tien), Báo cáo tài chính (#/bao-cao-tai-chinh) và sổ từng tài khoản, hai vai trên sổ cái giả riêng (DB bc_test_tc_ui, cổng 8194 người xem /
+	# 8195 quản trị); ba lượt phụ: sổ lệch, sổ trống, sổ mới có một tháng
+	pkill -f 'server.py 819[45]' || true; sleep 0.5
+	BC_TEST_DB=bc_test_tc_ui python3 -B seed_ui_tc.py >/dev/null || fail=1
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_tc_ui python3 -B server.py 8194 > /tmp/bc-ui-tc-v.log 2>&1 &)
+	(env -u BC_OLD_PUBLIC BC_TEST_DB=bc_test_tc_ui BC_UI_USER=Administrator python3 -B server.py 8195 > /tmp/bc-ui-tc-a.log 2>&1 &)
+	sleep 1.5
+	echo "═══ ui_tc.mjs"; out=$(node ui_tc.mjs http://127.0.0.1:8194 http://127.0.0.1:8195 2>&1); rc=$?
+	echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	nho 8194 8195 /dong-tien,/bao-cao-tai-chinh
+	for so in lech trong moi; do
+		BC_TEST_DB=bc_test_tc_ui python3 -B seed_ui_tc.py $so >/dev/null || fail=1
+		echo "═══ ui_tc.mjs $so"; out=$(node ui_tc.mjs http://127.0.0.1:8194 http://127.0.0.1:8195 $so 2>&1); rc=$?
+		echo "$out" | tail -1; [ $rc -eq 0 ] || fail=1
+	done
+	pkill -f 'server.py 819[45]' || true
 	# Hoạt động nhân viên: #/hoat-dong + khối trên #/thoi-gian-thuc, hai vai × 1366 / 390 px trên seed riêng (DB bc_test_hd_ui,
 	# cổng 8187 người xem / 8186 quản trị) — mọi số = get_day / get_live thật; đổi ngày, tự làm mới (đồng hồ giả), lỗi, 3D, ẩn mảng
 	pkill -f 'server.py 818[67]' || true; sleep 0.5

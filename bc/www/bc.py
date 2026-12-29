@@ -18,7 +18,7 @@ from bc.asset_renderer import asset_base, asset_version
 no_cache = 1
 
 # PHẢI khớp BUILD trong public/bc/shell.js (phát hiện shell cũ do cache CDN).
-SHELL_BUILD = "bc-p12-r10"
+SHELL_BUILD = "bc-p13-r1"
 
 
 def get_context(context):

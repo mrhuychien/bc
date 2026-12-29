@@ -38,6 +38,8 @@ function agingHtml(d) {
 
 /** Người xem mở được mảng Phải thu không (quản trị thì luôn mở được, kể cả đang ẩn). */
 const moPhaiThu = () => { const c = window.BC_CONTEXT || {}; return !!c.isSysManager || !(c.hiddenSections || []).includes('cong-no'); };
+/** Menu có mục Dòng tiền không: mảng đang ẩn với người xem này, hay thẻ mở từ trước khi có màn đó, thì không dẫn sang. */
+const moDongTien = () => !!document.querySelector('[data-route="/dong-tien"]');
 
 export async function render({ container, query, isCurrent }) {
     if (query.ncc) return trangNcc({ container, ma: query.ncc, isCurrent });
@@ -59,7 +61,7 @@ export async function render({ container, query, isCurrent }) {
             <div class="bc-card"><div class="bc-card-head"><div class="bc-card-title">Sắp đến hạn trả</div><div class="bc-card-sub" id="pt-due-sub"></div></div><div id="pt-due">${skeleton(200)}</div></div>
         </div>
         <div class="bc-section-title">Số dư quỹ</div>
-        <div class="bc-card"><div id="pt-cash">${skeleton(160)}</div></div>
+        <div class="bc-card"><div id="pt-cash">${skeleton(160)}</div>${moDongTien() ? '<a class="bc-tc-lien" id="pt-dong-tien" href="#/dong-tien">Tiền vào, tiền ra từng tài khoản ›</a>' : ''}</div>
         <div class="bc-note bc-mt-3">ⓘ Phải trả = số dư sổ cái các tài khoản phải trả nhà cung cấp; tuổi nợ theo hạn trên hoá đơn mua,
             khoản chi đã đối trừ vào hoá đơn nào thì trừ ở hoá đơn đó.
             Số dư quỹ theo sổ cái các tài khoản tiền mặt / ngân hàng (số tài khoản ngân hàng được che bớt).</div>`;

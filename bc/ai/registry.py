@@ -56,7 +56,8 @@ SECTION_LABELS = {
 	"lich-su": "Lịch sử bán hàng",
 	"san-xuat": "Báo cáo sản xuất", "sx-tet": "SX Hàng Tết", "ton-kho": "Tồn kho", "han-dung": "Hạn dùng & tồn âm",
 	"kiem-ke": "Kiểm kê & điều chỉnh", "nhap-tp": "Nhập TP & giá vốn", "van-chuyen": "Giao hàng & xe",
-	"cong-no": "Phải thu", "phai-tra": "Phải trả & quỹ", "nhan-su": "Nhân sự & lương",
+	"cong-no": "Phải thu", "phai-tra": "Phải trả & quỹ", "dong-tien": "Dòng tiền", "bao-cao-tai-chinh": "Báo cáo tài chính",
+	"nhan-su": "Nhân sự & lương",
 	"attp": "An toàn thực phẩm", HE_THONG: "Hệ thống",
 }
 

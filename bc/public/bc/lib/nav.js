@@ -34,6 +34,10 @@ export const NAV_GROUPS = [
         { route: '/cong-no', label: 'Phải thu', icon: 'fa-hand-holding-dollar' },
         { route: '/phai-tra', label: 'Phải trả & quỹ', icon: 'fa-building-columns' },
     ] },
+    { title: 'Tài chính', items: [
+        { route: '/dong-tien', label: 'Dòng tiền', icon: 'fa-money-bill-transfer' },
+        { route: '/bao-cao-tai-chinh', label: 'Báo cáo tài chính', icon: 'fa-scale-balanced' },
+    ] },
     { title: 'Nhân sự', items: [
         { route: '/nhan-su', label: 'Nhân sự & lương', icon: 'fa-users' },
     ] },

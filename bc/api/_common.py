@@ -53,7 +53,7 @@ def is_admin(user: str | None = None) -> bool:
 # (gõ thẳng URL / gọi API cũng không lấy được số), quản trị vẫn xem để kiểm tra.
 SECTIONS = ("thoi-gian-thuc", "hoat-dong", "tro-ly", "tong-quan", "ngay", "thang", "tet", "tinh-thanh", "san-pham",
 	"lich-su", "san-xuat", "sx-tet", "ton-kho", "han-dung", "kiem-ke", "nhap-tp", "van-chuyen", "cong-no", "phai-tra",
-	"nhan-su", "attp")
+	"dong-tien", "bao-cao-tai-chinh", "nhan-su", "attp")
 HIDDEN_SECTIONS_FIELD = "hidden_sections"  # BC Settings, Small Text, mỗi dòng một mảng
 
 

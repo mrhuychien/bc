@@ -34,6 +34,8 @@ EXPECTED = {
 	"cn.get_receivables": "cong-no", "cn.get_payables": "phai-tra",
 	"cn_ct.get_customer": "cong-no", "cn_ct.get_customer_ledger": "cong-no",
 	"cn_ct.get_supplier": "phai-tra", "cn_ct.get_supplier_ledger": "phai-tra",
+	"dt.get_overview": "dong-tien", "dt.get_group": "dong-tien", "dt.get_account": "dong-tien",
+	"tc.get_statements": "bao-cao-tai-chinh", "tc.get_account": "bao-cao-tai-chinh",
 	"attp.get_overview": "attp", "attp.get_report": "attp",
 	"vc.get_overview": "van-chuyen", "ns.get_overview": "nhan-su",
 	"kho_ton.get_overview": "ton-kho", "kho_ton.get_trend": "ton-kho", "kho_han.get_overview": "han-dung",
