@@ -1360,8 +1360,11 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .bc-tc-mau > span { display: block; margin-left: -.7em; }
 .bc-tc-mau > span > span { display: inline-block; white-space: nowrap; }
 .bc-tc-mau > span > span::before { content: '·'; display: inline-block; width: .7em; }
-.bc-tc-mo { color: #6b7280; }
-.bc-tc-am { color: #b91c1c; }
+.bc-tc-mo { color: #5f6673; }
+.bc-tc-am, .bc-tc-bang .bc-down, .bc-tc-vi-sao .bc-down { color: #b91c1c; }
+.bc-tc-bang .bc-up, .bc-tc-vi-sao .bc-up { color: #047857; }
+/* Hai chỗ khung chung để chữ nhạt: ở đây là tên của con số lớn, là câu nói vì sao không có số */
+.bc-tc-dau-trang .bc-stat-label, #dt-than .bc-empty, #kt-than .bc-empty, #so-than .bc-empty, #tc-than .bc-empty { color: var(--bc-text-2); }
 .bc-app .bc-tc-ky button:focus-visible, .bc-tc-hop button:focus-visible, .bc-app .bc-tc-bang a:focus-visible, .bc-app .bc-tc-bang button:focus-visible,
 .bc-app .bc-tc-khoan:focus-visible, .bc-app .bc-tc-ve:focus-visible, .bc-app .bc-tc-lien:focus-visible,
 .bc-app .bc-tc-cach summary:focus-visible { outline: 2px solid var(--bc-accent-1); outline-offset: -2px; }
@@ -1392,7 +1395,7 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .bc-tc-luoi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: .25rem 0 1rem; }
 .bc-tc-khoang { margin-bottom: .5rem; padding-top: .8rem; border-top: 1px solid var(--bc-border); }
 .bc-tc-tu-den { display: flex; flex-wrap: wrap; align-items: flex-end; margin-right: -.5rem; }
-.bc-tc-khoang label { flex: 1 1 8.2rem; min-width: 0; margin: 0 .5rem .5rem 0; font-size: .8rem; font-weight: 700; color: var(--bc-text-2); }
+.bc-tc-khoang label { flex: 1 1 8.7rem; min-width: 0; margin: 0 .5rem .5rem 0; font-size: .8rem; font-weight: 700; color: var(--bc-text-2); }
 .bc-tc-khoang .bc-input { display: block; width: 100%; min-height: 44px; margin-top: 2px; font-size: 16px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .bc-tc-khoang .bc-btn { flex: 1 0 auto; justify-content: center; min-height: 44px; margin: 0 .5rem .5rem 0; padding: 0 1.4rem; }
 .bc-tc-sai { margin-bottom: .5rem; font-size: .86rem; font-weight: 700; color: #b91c1c; }
@@ -1419,7 +1422,8 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 @media (min-width: 900px) { .bc-tc-dau-trang { grid-template-columns: 1.4fr 1fr 1fr; } .bc-tc-dau-trang .bc-tc-hero { grid-column: auto; } }
 .bc-tc-ghi { margin-top: .6rem; font-size: .82rem; line-height: 1.5; color: var(--bc-text-2); }
 .bc-tc-ghi-dau { margin: 0 0 .4rem; }
-.bc-tc-bao { margin: .75rem 0 0; font-size: .86rem; line-height: 1.5; }
+.bc-app .bc-tc-ghi a { padding: .95rem 0; color: var(--bc-accent-1); font-weight: 700; text-decoration: none; }
+.bc-tc-bao { margin: .75rem 0 0; font-size: .86rem; line-height: 1.5; overflow-wrap: anywhere; }
 .bc-tc-hai-phan { height: 10px; margin: .5rem 0 .4rem; border-radius: 6px; background: #c4b5fd; overflow: hidden; }
 .bc-tc-hai-phan i { display: block; height: 100%; background: #fbbf24; border-right: 2px solid #4c1d95; }
 .bc-tc-hai-phan, .bc-tc-hai-chu { max-width: 34rem; }
@@ -1429,7 +1433,7 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 
 /* Xếp thẻ: điện thoại một cột đúng thứ tự trong trang, máy tính hai cột */
 #dt-than .bc-card, #kt-than .bc-card, #so-than > .bc-card + .bc-card, #tc-than .bc-card { margin-top: .75rem; }
-@media (min-width: 1100px) {
+@media (min-width: 73em) {
     .bc-tc-hai, .bc-tc-kq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-column-gap: .75rem; align-items: start; }
     #dt-than .bc-tc-hai, .bc-tc-kq { grid-template-rows: auto 1fr; }
     #dt-ra { grid-row: 1 / span 2; }
@@ -1439,7 +1443,7 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 }
 
 /* Bảng: cả hàng bấm được, số thẳng cột. .bc-tc-rong chỉ hiện ở màn rộng, .bc-tc-hep chỉ hiện ở màn hẹp: màn rộng là từ 900px, riêng hai bảng nhiều cột (.bc-tc-ds,
-   .bc-tc-so-ct) là từ 1100px. .bc-tc-mot: ở màn hẹp chỉ còn một cột số. Bảng rộng hơn chữ mỗi bên .5rem: nền của hàng cộng, của hàng đang rê chuột không dính vào chữ,
+   .bc-tc-so-ct) là từ 73em, tức 1168px ở cỡ chữ thường, người xem đặt chữ to thì phải rộng hơn. .bc-tc-mot: ở màn hẹp chỉ còn một cột số. Bảng rộng hơn chữ mỗi bên .5rem: nền của hàng cộng, của hàng đang rê chuột không dính vào chữ,
    bôi đen con số ở cột cuối có lỡ tay một chút cũng không lan xuống dưới. */
 .bc-tc-bang { width: calc(100% + 1rem); margin: 0 -.5rem; border-collapse: collapse; font-size: .92rem; font-variant-numeric: tabular-nums; }
 .bc-tc-bang th, .bc-tc-bang td { padding: 0; border-bottom: 1px solid var(--bc-border); text-align: right; vertical-align: top; }
@@ -1467,9 +1471,18 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .bc-tc-con { background: #faf9fe; }
 .bc-tc-con th { font-size: .88rem; }
 .bc-tc-con .bc-tc-nay { font-weight: 500; }
+/* Bảng cân đối: hai thẻ cạnh nhau hay điện thoại nhỏ đều chật, nhường chỗ cho số */
+.bc-tc-hai .bc-tc-con .bc-tc-dau { width: .5rem; }
 .bc-tc-nghia { font-size: .84rem; font-weight: 500; color: var(--bc-text-2); }
 .bc-tc-hep, .bc-tc-ten small.bc-tc-hep { display: none; }
 @media (max-width: 899px) {
+    /* min(): đặt chữ to trên máy hẹp thì chữ trong bảng chỉ to tới mức các cột số còn nằm trong màn */
+    .bc-tc-bang { font-size: min(.92rem, 4.4vw); }
+    .bc-tc-ten small { font-size: min(.78rem, 3.9vw); }
+    .bc-tc-bang thead th { padding-left: min(.75rem, 3.6vw); font-size: min(.78rem, 3.7vw); }
+    .bc-tc-bang thead small { font-size: min(.74rem, 3.5vw); }
+    .bc-tc-bang tbody td { padding-left: min(.75rem, 3.6vw); }
+    .bc-tc-dau { width: min(1.05rem, 5.2vw); }
     .bc-tc-rong, .bc-tc-bang .bc-tc-lech { display: none; }
     .bc-tc-ten small.bc-tc-hep { display: block; }
     .bc-tc-bang .bc-tc-truoc, .bc-tc-mot .bc-tc-nay { padding-right: .5rem; }
@@ -1478,19 +1491,20 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
     .bc-tc-bang thead th, .bc-tc-bang tbody td { padding-left: 1.4rem; }
     .bc-tc-thang thead th:first-child { text-align: left; }
 }
-@media (max-width: 1099px) {
+@media (max-width: 72.99em) {
     .bc-tc-ds .bc-tc-rong, .bc-tc-so-ct .bc-tc-rong { display: none; }
     .bc-tc-ds .bc-tc-ten small.bc-tc-hep { display: block; }
     .bc-tc-so-ct td.bc-tc-hep { display: table-cell; padding-right: .5rem; }
     .bc-tc-so-ct tr.bc-tc-hep { display: table-row; }
 }
-@media (min-width: 1100px) {
+@media (min-width: 73em) {
     .bc-tc-hep-i { display: none; }
     .bc-tc-ds td, .bc-tc-so-ct td.bc-tc-rong:not(.bc-tc-ngay) { min-width: 7.2rem; }
     .bc-tc-so-ct thead th:nth-child(2), .bc-tc-so-ct thead th:nth-child(3) { text-align: left; }
     .bc-tc-so-ct thead th:nth-child(2), .bc-tc-so-ct .bc-tc-ngay + th { padding-left: 0; }
     .bc-tc-bang tbody .bc-tc-ngay { padding-right: 1.4rem; }
 }
+@media (min-width: 73em) and (max-width: 81.24em) { .bc-tc-hai thead th:not(:first-child), .bc-tc-hai .bc-tc-bang tbody td { padding-left: 1rem; } }
 .bc-tc-so-ct tbody td, .bc-app .bc-tc-so-ct .bc-tc-nut { padding-top: .6rem; padding-bottom: .6rem; }
 .bc-tc-bang tr > :first-child, .bc-tc-so-ct tbody th { padding-left: .5rem; }
 .bc-tc-bang tr > :last-child { padding-right: .5rem; }
@@ -1523,14 +1537,14 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 
 /* Sổ một tài khoản, chi tiết một khoản */
 .bc-app .bc-tc-ve { display: inline-flex; align-items: center; min-height: 44px; margin: -.6rem 0 0; padding-right: 1rem; color: var(--bc-accent-1);
-    font-size: .9rem; font-weight: 700; text-decoration: none; }
+    font-size: .9rem; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
 .bc-tc-tieu-de { margin: 0 0 .75rem; }
 .bc-app .bc-tc-tieu-de h2 { font-size: 1.15rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
 .bc-tc-tieu-de > span { font-size: .88rem; color: var(--bc-text-2); }
 .bc-app .bc-tc-lien { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: -.6rem; color: var(--bc-accent-1); font-size: .88rem; font-weight: 700; text-decoration: none; }
 #so-tom { max-width: 38rem; }
-#so-bang .bc-tabs { margin: 0 0 .35rem; }
-#so-bang .bc-tab { min-height: 40px; }
+#so-bang .bc-tabs { flex-wrap: wrap; margin: 0 -.4rem .35rem 0; gap: 0; overflow: visible; }
+#so-bang .bc-tab { min-height: 44px; margin: 0 .4rem .4rem 0; }
 #so-bang .bc-input { min-height: 44px; }
 .bc-tc-bang .bc-tc-ngay-dau th { padding: .45rem .5rem; background: var(--bc-surface-2); font-size: .8rem; font-weight: 700; color: var(--bc-text-2); }
 .bc-tc-ngay-dau span + span { float: right; }
@@ -1543,9 +1557,23 @@ tr:has(.ng-daybtn.ng-on) .ng-chip { background: var(--bc-surface); }
 .bc-tc-lan li { display: flex; justify-content: space-between; padding: .35rem 0; }
 .bc-tc-lan li.bc-tc-lan-dau { padding-bottom: 0; font-size: .78rem; color: var(--bc-text-2); }
 .bc-tc-lan small { display: block; color: var(--bc-text-2); overflow-wrap: anywhere; }
+.bc-tc-lan li > span { min-width: 0; overflow-wrap: anywhere; }
 .bc-tc-lan b { flex: none; margin-left: .75rem; }
 .bc-tc-them { width: 100%; min-height: 44px; margin-top: .75rem; }
 .bc-tc-tim { width: 100%; max-width: 28rem; min-height: 44px; font-size: 16px; }
+/* Người xem đặt chữ to trên điện thoại (màn chưa tới 20 lần cỡ chữ): bớt lề cho số đủ chỗ; chữ to nữa thì vuốt ngang trong thẻ để xem cột bị khuất */
+@media (max-width: 19.9em) {
+    #dt-than .bc-card, #kt-than .bc-card, #so-than .bc-card, #tc-than .bc-card { padding-left: .6rem; padding-right: .6rem; overflow-x: auto; }
+    .bc-tc-bang { font-size: min(.92rem, 4.2vw); }
+    .bc-tc-lien-chu { white-space: normal; }
+    .bc-tc-luoi { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .bc-tc-o { font-size: min(.88rem, 4.4vw); }
+}
+/* Đi bằng phím Tab: dòng đang chọn không nằm khuất dưới thanh đầu trang hay menu dưới của điện thoại */
+.bc-app .bc-tc-nut, .bc-app .bc-tc-khoan, .bc-app .bc-tc-ky button, .bc-app .bc-tc-ve, .bc-app .bc-tc-lien, .bc-app .bc-tc-ghi a, .bc-app .bc-tc-them, .bc-app .bc-tc-tim, .bc-app .bc-tc-cach summary,
+#tc-bd summary, #so-bang .bc-tab, #so-xep { scroll-margin: calc(var(--bc-header-h, 60px) + 8px) 0 80px; }
+/* Safari dưới 15.4 chưa biết "anywhere": một chữ dài không dấu cách đẩy bảng rộng hơn màn hình */
+@supports not (overflow-wrap: anywhere) { .bc-tc-ten, .bc-tc-lan li > span, .bc-tc-lan small, .bc-tc-bao, .bc-app .bc-tc-ve, .bc-app .bc-tc-tieu-de h2 { word-break: break-word; } }
 
 /* Safari dưới 15.4 chưa hiểu overflow-wrap: anywhere: chữ dài không có chỗ ngắt thì vẫn phải xuống dòng, không tràn ra ngoài khung. */
 @supports not (overflow-wrap: anywhere) { .bc-app { overflow-wrap: break-word; } }

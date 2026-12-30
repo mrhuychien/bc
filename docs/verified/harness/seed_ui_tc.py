@@ -11,13 +11,14 @@ BC_TEST_DB=bc_test_tc_ui python3 -B seed_ui_tc.py [trong | moi | lech]
   quả kinh doanh phải nói rõ còn thiếu 6421, 6424.
 - Riêng 10/2026: khách trả thừa, tên khách có HTML, góp vốn, gửi có kỳ hạn, tiền đang chuyển chưa tới nơi (113), hoá đơn khách trả ngay vào hai ngân hàng, phiếu thu
   của mười khách, bút toán chuyển nợ giữa hai khách, hàng trả lại, một ngày có 64 phiếu thu vào cùng một tài khoản, hai chứng từ ghi ngày 30/10 (sau hôm nay).
-trong: chưa có chứng từ nào. moi: chỉ có tháng 10/2026, không có số dư đầu kỳ. lech: thêm hai chứng từ chỉ ghi một bên, số dư ban đầu chưa cân (tài khoản tạm) và một
-tài khoản ngân hàng chưa đặt loại Bank.
+trong: chưa có chứng từ nào. moi: chỉ có tháng 10/2026, không có số dư đầu kỳ. lech: sổ còn nhiều chỗ chưa ổn: hai chứng từ chỉ ghi một bên, số dư ban đầu chưa cân (tài khoản
+tạm), một tài khoản ngân hàng chưa đặt loại Bank (có tiền chuyển sang và chuyển về), tài khoản gửi có kỳ hạn lại đặt loại Bank, tháng 9/2026 chưa khoá sổ, chi phí sản xuất
+chung chưa vào giá thành ở tháng 8 và 10/2026, tháng 3/2026 lỗ ít hơn tháng 2, tháng 4/2026 được giảm thuế, trả quá số vay, chia lãi quá số vốn đang có.
 """
 import calendar
 import random
 import sys
-from datetime import date, timedelta
+from datetime import date
 
 from seed import bc_settings, insert, reset, single
 
@@ -39,10 +40,10 @@ TK = [
 	("2141", "Hao mòn tài sản cố định", "Asset", "Accumulated Depreciation"), ("242", "Chi phí trả trước", "Asset", ""),
 	("331", "Phải trả cho người bán", "Liability", "Payable"), ("33311", "Thuế GTGT đầu ra", "Liability", "Tax"),
 	("3334", "Thuế thu nhập doanh nghiệp", "Liability", "Tax"), ("334", "Phải trả người lao động", "Liability", ""), ("3383", "Bảo hiểm xã hội", "Liability", ""),
-	("341", "Vay ngân hàng", "Liability", ""), ("411", "Vốn đầu tư của chủ sở hữu", "Equity", "Equity"), ("421", "Lợi nhuận sau thuế chưa phân phối", "Equity", None),
+	("3388", "Phải trả, phải nộp khác", "Liability", ""), ("341", "Vay ngân hàng", "Liability", ""), ("411", "Vốn đầu tư của chủ sở hữu", "Equity", "Equity"), ("421", "Lợi nhuận sau thuế chưa phân phối", "Equity", None),
 	("4211", "Lợi nhuận năm trước", "Equity", ""), ("4212", "Lợi nhuận năm nay", "Equity", ""), ("511", "Doanh thu bán hàng", "Income", "Income Account"),
 	("515", "Doanh thu hoạt động tài chính", "Income", ""), ("521", "Các khoản giảm trừ doanh thu", "Income", None), ("5211", "Chiết khấu thương mại", "Income", ""),
-	("5213", "Hàng bán bị trả lại", "Income", ""), ("711", "Thu nhập khác", "Income", ""), ("632", "Giá vốn hàng bán", "Expense", "Cost of Goods Sold"),
+	("5213", "Hàng bán bị trả lại", "Income", ""), ("711", "Thu nhập khác", "Income", ""), ("627", "Chi phí sản xuất chung", "Expense", ""), ("632", "Giá vốn hàng bán", "Expense", "Cost of Goods Sold"),
 	("635", "Chi phí tài chính", "Expense", ""), ("641", "Chi phí bán hàng", "Expense", None), ("6411", "Chi phí bán hàng MT", "Expense", ""),
 	("6412", "Chi phí bán hàng GT", "Expense", ""), ("642", "Chi phí quản lý", "Expense", ""), ("6421", "Chi phí nhân viên quản lý", "Expense", ""),
 	("6424", "Khấu hao, phân bổ chi phí trả trước", "Expense", ""), ("811", "Chi phí khác", "Expense", ""),
@@ -56,6 +57,7 @@ NCC = [("NCC-01", TEN_DAI)] + [(f"NCC-{i:02d}", f"Nhà cung cấp thử {i:02d}"
 MUA_VU = {1: 1.5, 2: .3, 3: .8, 4: .85, 5: .8, 6: .8, 7: .85, 8: .95, 9: 1.0, 10: 1.1, 11: 1.2, 12: 1.45}
 
 R = random.Random(2026)
+KHONG_KHOA = set()   # (năm, tháng) không có bút toán kết chuyển
 dem, dong_gl = {}, [0]
 du = {}   # {(tài khoản, đối tượng | None): nợ − có}: trả nợ theo số đang nợ, chi không quá số đang có, kết chuyển đúng số
 
@@ -110,7 +112,7 @@ def tu_dau(tien):
 	return next((tk for tk in ("1121", "1123", "1122") if du.get((tk, None), 0) > tien + 50), "1121")
 
 
-def danh_muc():
+def danh_muc(kieu=""):
 	i, cha = 0, {}
 	for goc, ten in GOC.items():
 		loai_bc = "Balance Sheet" if goc in ("Asset", "Liability", "Equity") else "Profit and Loss"
@@ -120,7 +122,8 @@ def danh_muc():
 			if g != goc:
 				continue
 			i += 1
-			insert("Account", name=TEN[so], account_name=f"{so} - {t}", company=C, is_group=int(loai is None), root_type=g, account_type=loai or "",
+			insert("Account", name=TEN[so], account_name=f"{so} - {t}", company=C, is_group=int(loai is None), root_type=g,
+				account_type="Bank" if kieu == "lech" and so == "1281" else loai or "",
 				parent_account=cha.get(so[:3], f"{ten} - HGC"), report_type=loai_bc, lft=i, rgt=i)
 			if loai is None:
 				cha[so] = TEN[so]
@@ -247,7 +250,8 @@ def thang(y, m, het: date):
 		jv(cuoi, ("33311", x, 0), ("1331", 0, x))
 		if m % 3 == 0:
 			jv(cuoi, ("8211", 160, 0), ("3334", 0, 160))
-		ket_chuyen(cuoi)
+		if (y, m) not in KHONG_KHOA:
+			ket_chuyen(cuoi)
 
 
 def ket_chuyen(ngay):
@@ -273,6 +277,7 @@ def rieng_thang_10():
 		thu(n(15), i, 2 + i * .125, "1122")
 	jv(n(16), ("1121", 27.5, 0), *[("131", 0, 2 + i * .1, *khach(i + 20)) for i in range(10)], ("5211", 0, 3))
 	jv(n(17), ("131", 40, 0, *khach(2)), ("131", 0, 40, *khach(3)))
+	jv(n(19), ("1121", 100, 0), ("1121", 0, 3), ("635", 3, 0), ("131", 0, 100, *khach(9)))   # khách trả 100, ngân hàng trừ phí 3, ghi chung một bút toán
 	jv(n(21), ("811", 3.2, 0), ("1111", 0, 3.2))
 	jv(n(23), ("1111", 2.4, 0), ("711", 0, 2.4))
 	ghi("Payment Entry", so_phieu("CT"), n(26), ("113", 250, 0), ("1121", 0, 250))
@@ -287,7 +292,9 @@ def seed(kieu=""):
 	single("Ketoan Portal Settings", default_company=C, mt_customer_group="MT", npp_customer_group="NPP", invoice_due_days=30, aging_bucket_1=30, aging_bucket_2=60,
 		aging_bucket_3=90, dso_window_days=365, cash_bank_account_filter="Cash and Bank")
 	insert("Company", name=C, company_name=C, abbr="HGC", default_currency="VND")
-	danh_muc()
+	danh_muc(kieu)
+	if kieu == "lech":
+		KHONG_KHOA.add((2026, 9))
 	if kieu == "trong":
 		return
 	if kieu != "moi":
@@ -306,6 +313,12 @@ def seed(kieu=""):
 				chi(date(y, m, 11), "811", 60)
 			if (y, m) == (2026, 7):
 				chi(date(y, m, 14), "211", 640, thue=51.2)
+			if kieu == "lech" and (y, m) == (2026, 3):
+				chi(date(y, m, 11), "811", 130)
+			if kieu == "lech" and (y, m) == (2026, 4):
+				jv(date(y, m, 14), ("3334", 50, 0), ("8211", 0, 50))
+			if kieu == "lech" and (y, m) == (2026, 8):
+				jv(date(y, m, 28), ("627", 90, 0), ("331", 0, 90, *ncc(4)))
 			thang(y, m, date(y, m, calendar.monthrange(y, m)[1]))
 			y, m = (y, m + 1) if m < 12 else (y + 1, 1)
 	thang(2026, 10, HOM_NAY)
@@ -314,6 +327,10 @@ def seed(kieu=""):
 		ghi("Stock Entry", so_phieu("NK"), date(2026, 10, 20), ("152", 12.5, 0), mot_ben=True)
 		ghi("Journal Entry", so_phieu("JV"), date(2026, 10, 22), ("1111", 0, 2.5), mot_ben=True)
 		jv(date(2026, 10, 21), ("1125", 42, 0), ("1121", 0, 42))
+		jv(date(2026, 10, 23), ("1122", 12, 0), ("1125", 0, 12))
+		jv(date(2026, 10, 12), ("627", 150, 0), ("331", 0, 150, *ncc(5)))
+		jv(date(2026, 10, 23), ("341", -du[("341", None)] + 100, 0), ("1121", 0, -du[("341", None)] + 100))
+		jv(date(2026, 10, 24), ("4211", 26000, 0), ("3388", 0, 26000))
 
 
 if __name__ == "__main__":

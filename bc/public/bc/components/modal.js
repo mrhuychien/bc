@@ -31,7 +31,15 @@ function veNutMo() {
 
 function root() { return document.getElementById('bc-modal-mount'); }
 
-function onKey(e) { if (e.key === 'Escape') closeModal(); }
+/** Esc đóng hộp; phím Tab đi vòng trong hộp, không ra trang ở dưới. */
+function onKey(e) {
+    if (e.key === 'Escape') closeModal();
+    if (e.key !== 'Tab' || !root().classList.contains('bc-show')) return;
+    const cac = [...root().querySelectorAll('a[href], button, input, select, textarea')].filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+    const dau = cac[0], cuoi = cac[cac.length - 1], o = document.activeElement, trong = cac.includes(o);
+    const sang = e.shiftKey ? (o === dau || !trong) && cuoi : (o === cuoi || !root().contains(o)) && dau;
+    if (sang) { e.preventDefault(); sang.focus(); }
+}
 
 export function showModal({ title, body, onClose = null }) {
     const el = root();

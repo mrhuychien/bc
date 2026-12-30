@@ -40,7 +40,7 @@ ASSETS = (
 LIABILITIES = (
 	("payable", "Nợ nhà cung cấp", ""),
 	("unbilled", "Hàng đã nhận, chưa có hoá đơn", ""),
-	("customer_advance", "Khách hàng trả trước", "khách đưa tiền trước, chưa lấy hàng"),
+	("customer_advance", "Khách hàng trả trước", "khách đưa trước, trả thừa hoặc đã trả hàng lại"),
 	("tax", "Thuế phải nộp", ""),
 	("wages", "Nợ lương, thưởng người lao động", ""),
 	("accrued", "Chi phí phải trả", "đã tính vào chi phí, chưa trả tiền"),
@@ -87,48 +87,59 @@ def get_statements(ky=None, so="prev", refresh=0):
 
 	{meta: {today, first_day, later: số chứng từ ghi ngày sau hôm nay, không tính, cached, generated_at: sổ cái đọc lúc nào}, period, compare: {key, from, to,
 	has_data},
-	 balance: {compare: {date, has_data}, sides: [{key: assets | liabilities | equity, amount, prev, lines: [{key, label, hint, amount, prev, accounts: [{key
-	 | null, no, name, amount, prev}]}]}],
+	 balance: {compare: {date, has_data, opening}, sides: [{key: assets | liabilities | equity, amount, prev, lines: [{key, label, hint, amount, prev, accounts:
+	 [{key | null, no, name, amount, prev}]}]}], no_opening: sổ chưa nhập số dư đầu kỳ bao giờ,
 	   diff: tài sản − nguồn vốn, khác 0 là sổ cái có chứng từ ghi lệch, year: {from, profit}: lãi sau thuế từ đầu năm tài chính đến cuối kỳ, đã nằm trong
 	   dòng retained};
-	   compare.date: so = prev thì là số dư đầu ngày đầu kỳ, year thì là số dư hết ngày đó,
+	   compare.date: prev là số dư hết ngày ấy: so = prev thì là ngày trước kỳ, year thì là ngày cuối đem so; opening: "2025-05" khi sổ mới bắt đầu trong kỳ,
+	   prev là số dư ban đầu kế toán nhập, phần lớn nhập trong tháng ấy | null,
 	 income: {lines: [{key, label, op, amount, prev, accounts}], full: {from, to, before_tax} | null: cả kỳ để so, khi kỳ này chưa hết, why (_why) | null,
 	 missing (_missing) | null,
-	   months: [{key, revenue, before_tax, has_data}] 12 tháng đến cuối kỳ, closed: số bút toán kết chuyển đã bỏ ra},
+	   months: [{key, revenue, before_tax, has_data}] 12 tháng đến cuối kỳ, closed: số bút toán kết chuyển đã bỏ ra, books (_books)},
 	 accounts: [{key, no, name, group: assets | liabilities | equity | income | expense, opening | null, inc, dec, closing, hint: chỉ có ở tài khoản trừ vào
 	 doanh thu}]}.
 	amount của dòng có dấu "-" là số dương của chi phí. Không có kỳ để so thì prev = null. Tài khoản tiền có thêm cash: true, sổ của nó thuộc mảng Dòng tiền.
-	Chỉ nhớ tạm khối tháng (_so_cai.cube): đổi kỳ, sang màn khác rồi quay lại không phải đọc lại cả sổ cái."""
+	Chỉ nhớ tạm khối tháng (_so_cai.cube), mọi số ở đây tính từ đó: đổi kỳ, sang màn khác rồi quay lại không phải đọc lại cả sổ cái."""
 	_guard("bao-cao-tai-chinh")
 	comp, today = cn.company(), getdate(nowdate())
 	per, so = sc.period(ky, today), "year" if so == "year" else "prev"
 	if per.kind == "range":
 		frappe.throw(_("Báo cáo tài chính xem theo tháng, quý hoặc năm."))
+	sc.forget(refresh)
 	accs = sc.accounts(comp)
-	cub = sc.cube(comp, accs, today, refresh)
+	cub = sc.cube(comp, accs, today)
 	dau, het = sc.month_of(per.start), sc.month_of(per.to)
-	first = datetime.date(cub["first"] // 100, cub["first"] % 100, 1) if cub["first"] else None
-	ss = sc.compare(per, so, first)
+	ss = sc.compare(per, so, getdate(cub["first"]) if cub["first"] else None)
 	den_nay = [r for r in cub["rows"] if r[3] <= het]
 	dau_ky = [r for r in den_nay if r[3] < dau or r[4]]
 	trong_ky, ket = [r for r in den_nay if r[3] >= dau], [c for c in cub["closed"] if dau <= c[1] <= het]
-	truoc = dau_ky if so == "prev" else sc.part(comp, accs, cub, 0, ss["to"], today)[0]
-	k_truoc = _income(accs, *sc.part(comp, accs, cub, sc.month_of(ss["from"]), ss["to"], today)) if ss["has_data"] else None
+	# Cột để so là số dư ngày trước kỳ, đúng như màn của tháng ấy. Sổ mới bắt đầu trong kỳ, tức là trước đó chưa có gì hay chỉ có hoá đơn cũ nhập giữ ngày cũ, vài
+	# tờ lẻ, thì là số dư ban đầu, kể cả phần ghi trong kỳ
+	truoc = [r for r in den_nay if r[3] < dau]
+	moi = so == "prev" and sum(r[5] for r in dau_ky if r[3] >= dau) > 10 * sum(r[5] for r in truoc if not r[4])
+	truoc, ban_dau = dau_ky if moi else truoc if so == "prev" else sc.part(cub, 0, ss["to"])[0], collections.Counter()
+	for r in dau_ky if moi else ():
+		ban_dau[r[3]] += r[5] * r[4]
+	mo = max(sorted(ban_dau), key=lambda d: ban_dau[d], default=None)
+	k_truoc = _income(accs, *sc.part(cub, sc.month_of(ss["from"]), ss["to"])) if ss["has_data"] else None
 	nam, thang = fy_range(per.to)["fy_start"], _by_month(accs, cub, per.to)
 	tu_nam = _income(accs, [r for r in den_nay if r[3] >= sc.month_of(nam)], [c for c in cub["closed"] if sc.month_of(nam) <= c[1] <= het])
 	can_doi, ds = _balance(accs, den_nay, truoc if truoc else None), _accounts(accs, dau_ky, trong_ky, ket)
-	tien = {a.ma for a in sc.cash_accounts(accs)}
+	tien = {a.ma for a in accs.values() if sc.is_cash(a)}
 	for r in ds + [x for ben in can_doi["sides"] for dong in ben["lines"] for x in dong["accounts"]]:
 		if r["key"] in tien:
 			r["cash"] = True
 	return {
-		"meta": {**cub["meta"], "today": iso(today), "first_day": iso(first), "later": cub["later"]}, "period": sc.period_out(per),
+		"meta": {**cub["meta"], "today": iso(today), "first_day": cub["first"], "later": cub["later"]}, "period": sc.period_out(per),
 		"compare": {**ss, "from": iso(ss["from"]), "to": iso(ss["to"])},
-		"balance": {"compare": {"date": iso(per.start if so == "prev" else ss["to"]), "has_data": bool(truoc)}, **can_doi,
+		"balance": {"compare": {"date": iso(per.start - datetime.timedelta(days=1) if so == "prev" else ss["to"]), "has_data": bool(truoc),
+			"opening": f"{mo // 100}-{mo % 100:02d}" if mo else None}, **can_doi,
+			"no_opening": not any(r[4] or accs[r[0]].dong[0] == "temporary" for r in cub["rows"]),
 			"year": {"from": iso(nam), "profit": money(sum(tu_nam.values()))}},
 		"income": {**_income_lines(accs, _income(accs, trong_ky, ket), k_truoc),
-			"full": _full(accs, cub, per, so) if per.running and ss["has_data"] else None,
-			"months": _months(accs, cub, thang), "missing": _missing(accs, thang), "closed": len({c[4] for c in ket})},
+			"full": _full(accs, cub, per, so, ss["to"]) if ss["has_data"] else None,
+			"months": _months(accs, cub, thang), "missing": _missing(accs, thang), "closed": len({c[4] for c in ket}),
+			"books": _books(accs, cub, per, thang)},
 		"accounts": ds,
 	}
 
@@ -203,30 +214,46 @@ def _income_lines(accs, now: dict, before: dict | None) -> dict:
 
 
 def _why(a: dict, b: dict) -> list:
-	"""Vì sao lãi khác kỳ để so: [{key: volume | margin | gross | selling | admin | finance | other, effect: làm lãi thêm / bớt bao nhiêu, from, to}], cộng
-	effect lại đúng bằng phần chênh của lãi trước thuế. Lấy trước thuế vì thuế thu nhập doanh nghiệp thường ghi theo quý, tháng ghi thuế không phải là tháng
+	"""Vì sao lãi khác kỳ để so: [{key: volume | margin | gross | selling | admin | unsorted | finance | other, effect: làm lãi thêm / bớt bao nhiêu, from, to}],
+	cộng effect lại đúng bằng phần chênh của lãi trước thuế. Lấy trước thuế vì thuế thu nhập doanh nghiệp thường ghi theo quý, tháng ghi thuế không phải là tháng
 	làm ăn kém đi.
-	Lãi gộp chênh vì hai lẽ: doanh thu (tính ở tỷ lệ lãi gộp của kỳ để so) và tỷ lệ lãi gộp (tính trên doanh thu kỳ này)."""
+	Lãi gộp chênh vì hai lẽ: doanh thu (tính ở tỷ lệ lãi gộp của kỳ để so) và tỷ lệ lãi gộp (tính trên doanh thu kỳ này). Một trong hai kỳ lỗ gộp thì không
+	tách:
+	bán nhiều hơn mà nhân với tỷ lệ âm lại thành bớt lãi."""
 	r1, r0, g1, g0 = a["net_revenue"], b["net_revenue"], a["gross"], b["gross"]
-	if r0 > 0 and r1 > 0:
+	if min(r0, r1, g0, g1) > 0:
 		out = [{"key": "volume", "effect": (r1 - r0) * g0 / r0, "from": r0, "to": r1},
 			{"key": "margin", "effect": (g1 / r1 - g0 / r0) * r1, "from": g0 / r0 * 100, "to": g1 / r1 * 100}]
 	else:
 		out = [{"key": "gross", "effect": g1 - g0, "from": g0, "to": g1}]
-	for key, dong in (("selling", ("selling",)), ("admin", ("admin", "unsorted")), ("finance", ("fin_income", "fin_cost")),
+	for key, dong in (("selling", ("selling",)), ("admin", ("admin",)), ("unsorted", ("unsorted",)), ("finance", ("fin_income", "fin_cost")),
 		("other", ("other_income", "other_cost"))):
 		x, y = sum(a[k] for k in dong), sum(b[k] for k in dong)
 		out.append({"key": key, "effect": x - y, "from": -y, "to": -x})
 	return [{"key": x["key"], "effect": money(x["effect"]), "from": money(x["from"]), "to": money(x["to"])} for x in out if abs(x["effect"]) > 0.5]
 
 
-def _full(accs, cub: dict, per, so: str) -> dict:
-	"""Cả kỳ để so, không dừng ở cùng ngày: kỳ này chưa hết thì người xem cần biết kỳ trước rồi kết thúc ra sao."""
+def _full(accs, cub: dict, per, so: str, to) -> dict | None:
+	"""Cả kỳ để so, không dừng ở cùng ngày: kỳ này chưa hết thì người xem cần biết kỳ trước rồi kết thúc ra sao. to: ngày cuối đã lấy để so; đã lấy trọn
+	(kỳ này đã hết, hay ngày 30/12 so với tháng 11 chỉ có 30 ngày) thì không còn gì để nói thêm."""
 	tu = per.last_year[0] if so == "year" else per.prev[0]
 	den = sc.shift(per.end, -12) if so == "year" else per.start - datetime.timedelta(days=1)
+	if to == den:
+		return None
 	a, b = sc.month_of(tu), sc.month_of(den)
 	s = _totals(accs, _income(accs, [r for r in cub["rows"] if a <= r[3] <= b], [c for c in cub["closed"] if a <= c[1] <= b]))
 	return {"from": iso(tu), "to": iso(den), "before_tax": money(s["before_tax"])}
+
+
+def _books(accs, cub: dict, per, thang: list) -> str | None:
+	"""Kế toán đã khoá sổ tháng cuối của kỳ chưa, tức là quá nửa doanh thu, chi phí của tháng đã kết chuyển sang 911, 421: một tờ sửa chi phí năm trước ghi thẳng
+	với 421 thì chưa phải. "closed" | "open" | None: kỳ chưa hết, hay ba tháng trước đó cũng không khoá quá một tháng, nên có lẽ công ty không khoá sổ hằng
+	tháng."""
+	if per.running:
+		return None
+	da = dict(cub["books"])   # 521 kết chuyển sang 511 thì cộng lại bằng 0
+	xong = [da.get(sc.month_of(d), 0.0) > max(sc.volume(accs, tk) / 2, 1) for d, tk in thang[:-5:-1]]
+	return "closed" if xong[0] else "open" if sum(xong[1:]) > 1 else None
 
 
 def _by_month(accs, cub: dict, den: datetime.date) -> list:
@@ -246,7 +273,7 @@ def _months(accs, cub: dict, thang: list) -> list:
 	for d, tk in thang:
 		s = _totals(accs, tk)
 		out.append({"key": f"{d:%Y-%m}", "revenue": money(s["net_revenue"]), "before_tax": money(s["before_tax"]),
-			"has_data": bool(cub["first"]) and sc.month_of(d) >= cub["first"]})
+			"has_data": bool(cub["first"]) and f"{d:%Y-%m}" >= cub["first"][:7]})
 	return out
 
 
@@ -257,7 +284,8 @@ def _missing(accs, thang: list) -> dict | None:
 	đã nói riêng."""
 	(_a, a), (_b, b), (_c, c), (d, nay) = thang[-4:]
 	thieu = lambda tk: all(x.get(tk, 0.0) < -0.5 for x in (a, b, c)) and abs(nay.get(tk, 0.0)) < 0.5  # noqa: E731
-	ds = sorted(((-v, tk) for tk, v in c.items() if accs[tk].dong[0] in ("selling", "admin", "unsorted", "fin_cost") and thieu(tk)), key=lambda x: (-x[0], x[1]))
+	ds = sorted(((-v, tk) for tk, v in c.items() if accs[tk].dong[0] in ("selling", "admin", "unsorted", "fin_cost") and thieu(tk)),
+		key=lambda x: (-x[0], x[1]))
 	return {"month": f"{d:%Y-%m}", "amount": money(sum(x[0] for x in ds)),
 		"accounts": [{**sc.public(accs[tk]), "amount": money(v)} for v, tk in ds]} if ds else None
 
@@ -276,11 +304,11 @@ def _accounts(accs, dau_ky: list, trong_ky: list, ket: list) -> list:
 	x = collections.defaultdict(lambda: [0.0, 0.0, 0.0])  # {tài khoản: [dư đầu, nợ, có]}
 	for tk, *_x, no, co in dau_ky:
 		if not sc.is_profit(accs[tk]):
-			x[tk][0] += no - co
+			x[accs[tk].name][0] += no - co
 	for tk, _loai, _ai, _thang, mo, no, co in trong_ky:
 		if not mo or sc.is_profit(accs[tk]):
-			x[tk][1] += no
-			x[tk][2] += co
+			x[accs[tk].name][1] += no
+			x[accs[tk].name][2] += co
 	for tk, _thang, no, co, _so in ket:
 		x[tk][1] -= no
 		x[tk][2] -= co
@@ -303,25 +331,26 @@ def get_account(tk="", ky=None, xep=None, chieu=None, refresh=0):
 	(chieu chỉ dùng ở đó). Tài khoản khác:
 
 	{meta, period, account: {key, no, name, kind: balance | profit, side: debit | credit: bên ghi tăng}, sort, opening | null, inc, dec, closing,
-	 split: null | {receivable, payable, party: customer | supplier | "", receivable_count, payable_count: số khách, nhà cung cấp | null}: số dư cuối kỳ tách
-	   người còn nợ mình và mình còn nợ người ta, như trên bảng cân đối; người khác, nhất là nhân viên, thì không đếm,
+	 split: null | {receivable, payable, party: customer | supplier | "", receivable_count, payable_count: số khách, nhà cung cấp | null, later: số chứng từ của
+	   tài khoản ghi ngày sau hôm nay, không tính ở đây | null}: số dư cuối kỳ tách người còn nợ mình và mình còn nợ người ta, như trên bảng cân đối; người
+	   khác, nhất là nhân viên, thì không đếm người, không đếm chứng từ,
 	 closed: null | {count, amount}: bút toán kết chuyển không kể ở đây (tài khoản doanh thu, chi phí),
 	 rows, cut: như bc.api.dt.get_account}. Tài khoản doanh thu, chi phí không có số dư đầu kỳ: balance là số cộng dồn trong kỳ."""
 	_guard("bao-cao-tai-chinh")
 	comp, today = cn.company(), getdate(nowdate())
 	per, accs = sc.period(ky, today), sc.accounts(comp)
 	a = sc.find(accs, tk)
-	if cint(refresh):
-		sc.forget_cube(comp, today)
-	if a.name in {x.name for x in sc.cash_accounts(accs)}:
+	sc.forget(refresh)
+	if sc.is_cash(a):
 		_guard("dong-tien")   # sổ của tài khoản tiền là của mảng Dòng tiền: ẩn mảng đó thì mở từ đây cũng không được
+	if a.name in {x.name for x in sc.cash_accounts(accs)}:
 		return dt.cash_page(comp, accs, a, per, today, xep, chieu)
 	return {"meta": {"today": iso(today), "first_day": iso(sc.first_day(comp))}, "period": sc.period_out(per),
 		"account": {**sc.public(a), "kind": "profit" if sc.is_profit(a) else "balance", "side": "debit" if sc.debit_side(a) else "credit"},
-		"sort": "big" if xep == "big" else "new", **_page(comp, accs, a, per, xep == "big")}
+		"sort": "big" if xep == "big" else "new", **_page(comp, accs, a, per, today, xep == "big")}
 
 
-def _page(comp: str, accs, a, per, lon: bool) -> dict:
+def _page(comp: str, accs, a, per, today, lon: bool) -> dict:
 	lai_lo, dau = sc.is_profit(a), 1 if sc.debit_side(a) else -1
 	ket = {k: x[a.name] for k, x in sc.closings(comp, accs, per.start, per.to).items() if a.name in x} if lai_lo else {}
 	kin = sc.staff_vouchers(comp, accs, a, per.start, per.to)
@@ -339,14 +368,14 @@ def _page(comp: str, accs, a, per, lon: bool) -> dict:
 	dong += [(d, None, *x) for d, x in ngay.items() if co_so(x)]
 	dong.sort(key=lambda x: (-x[0].toordinal(), x[1] is None))
 	rows, listed, cut = sc.page_rows(dong, dau, mo + tang - giam, lon)
-	lines = sc.voucher_lines(comp, accs, [k for k in listed if k])
-	sc.fill_rows(a, rows, [k and (k[0], k[1], lines[k]) for k in listed])
+	lines = sc.voucher_lines(comp, accs, [k for k in listed if k], a)
+	sc.fill_rows(a, rows, [k and (k[0], k[1], lines[k], None) for k in listed])
 	return {"opening": None if lai_lo else money(mo), "inc": money(tang), "dec": money(giam), "closing": money(mo + tang - giam),
-		"split": _split(comp, accs, a, per.to),
-		"closed": {"count": len(ket), "amount": money(abs(sum(x[0] - x[1] for x in ket.values())))} if ket else None, "rows": rows, "cut": cut or so["cut"]}
+		"split": _split(comp, accs, a, per.to, today),
+		"closed": {"count": len({k[:2] for k in ket}), "amount": money(abs(sum(x[0] - x[1] for x in ket.values())))} if ket else None, "rows": rows, "cut": cut or so["cut"]}
 
 
-def _split(comp: str, accs, a, end) -> dict | None:
+def _split(comp: str, accs, a, end, today) -> dict | None:
 	"""Số dư của tài khoản a đến hết ngày end, tách như bảng cân đối: người còn nợ mình, mình còn nợ người ta."""
 	if not sc.two_sided(a):
 		return None
@@ -354,14 +383,14 @@ def _split(comp: str, accs, a, end) -> dict | None:
 	for ten, x in accs.items():
 		if not x.is_group:
 			cap[x.dong[:2]].append(ten)
-	rows, khac = _balances(comp, accs, cap[a.dong[:2]], end), ("other_receivable", "other_payable")
+	rows, khac = _balances(comp, cap[a.dong[:2]], end), ("other_receivable", "other_payable")
 	# Người ghi trên 141, 138, hay nhân viên ghi trên 131: bảng cân đối cộng số của người đó ở mọi tài khoản như vậy rồi mới xếp bên, nên phải đọc cả các tài
 	# khoản kia.
-	rieng = {r[1:3] for r in rows if r[0] == a.name and r[1] and r[2] and sc.OWNER.get(a.dong[0]) != r[1]}
+	rieng = {r[1:3] for r in rows if accs[r[0]] is a and r[1] and r[2] and sc.OWNER.get(a.dong[0]) != r[1]}
 	lien = [ds for k, ds in cap.items() if k[0] in sc.OWNER and k != a.dong[:2]]
 	if rieng and (a.dong[0] in sc.OWNER or a.dong[:2] == khac):
-		rows += _balances(comp, accs, cap[khac], end) if a.dong[:2] != khac else []
-		rows += _balances(comp, accs, sum(lien, []), end, rieng)
+		rows += _balances(comp, cap[khac], end) if a.dong[:2] != khac else []
+		rows += _balances(comp, sum(lien, []), end, rieng)
 	out, loai_dt = {"receivable": 0.0, "receivable_count": 0, "payable": 0.0, "payable_count": 0}, set()
 	for line, tk, loai, _ai, v in sc.sides(accs, rows):
 		if tk == a.name and abs(v) > 0.5:
@@ -370,18 +399,21 @@ def _split(comp: str, accs, a, end) -> dict | None:
 			out[f"{ben}_count"] += 1
 			loai_dt.add(loai)
 	party = {"Customer": "customer", "Supplier": "supplier"}.get(loai_dt.pop(), "") if len(loai_dt) == 1 else ""
+	p = {"tk": a.names, "today": today}
+	sau = cint(frappe.db.sql(f"""SELECT COUNT(DISTINCT voucher_type, voucher_no) FROM `tabGL Entry` WHERE {sc.scope(comp, p)} AND account IN %(tk)s
+		AND posting_date > %(today)s""", p)[0][0]) if party else None
 	return {"receivable": money(out["receivable"]), "payable": money(out["payable"]), "party": party,
-		**{k: v if party else None for k, v in out.items() if k.endswith("_count")}}
+		**{k: v if party else None for k, v in out.items() if k.endswith("_count")}, "later": sau}
 
 
-def _balances(comp: str, accs, names: list, end, only=None) -> list:
+def _balances(comp: str, names: list, end, only=None) -> list:
 	"""Số dư đến hết ngày end theo tài khoản và đối tượng, dạng dòng mà _so_cai.sides đọc; only: chỉ các (loại, đối tượng) này."""
 	if not names:
 		return []
 	p, dk = {"end": end, "names": names}, ""
 	if only:
 		p["loai"], p["ai"], dk = [x[0] for x in only], [x[1] for x in only], "AND party_type IN %(loai)s AND party IN %(ai)s"
-	return [(accs[tk].name, *sc.owner(accs, tk, loai, ai), 0, 0, flt(no), flt(co)) for tk, loai, ai, no, co in frappe.db.sql(
+	return [(tk, loai, sc.who(ai), 0, 0, flt(no), flt(co)) for tk, loai, ai, no, co in frappe.db.sql(
 		f"""SELECT account, IFNULL(party_type, ''), IFNULL(party, ''), SUM(debit), SUM(credit) FROM `tabGL Entry`
 		WHERE {sc.scope(comp, p)} AND account IN %(names)s AND posting_date <= %(end)s {dk} GROUP BY account, IFNULL(party_type, ''), IFNULL(party, '')""",
 		p)]

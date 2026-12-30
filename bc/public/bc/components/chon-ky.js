@@ -4,11 +4,13 @@
 import * as K from '../lib/ky.js';
 import { escapeHtml, todayISO } from '../lib/format.js';
 import { thuLai } from '../lib/loi.js';
-import { doiDuong } from '../lib/vao-sau.js';
+import { boLanHai, doiDuong } from '../lib/vao-sau.js';
 import { errorState } from './empty-state.js';
 import { closeModal, showModal } from './modal.js';
 
-const homNay = () => window.BC_CONTEXT?.fy?.toDate || todayISO();
+let mocNgay = [window.BC_CONTEXT?.fy?.toDate || todayISO(), todayISO()];   // hôm nay theo máy chủ, và ngày trên máy người xem lúc máy chủ trả lời
+/** Hôm nay. Thẻ để mở qua đêm thì cộng thêm số ngày đã qua từ câu trả lời gần nhất, không đứng ở ngày mở trang. */
+const homNay = () => K.congNgay(mocNgay[0], K.soNgay(mocNgay[1], todayISO()));
 
 /** Kỳ của màn lúc mở, theo đường dẫn; không có hay không dùng được thì tháng này. khoang: màn có xem được từ ngày đến ngày không.
  *  → {ky, tuChon: người xem đã chọn kỳ chưa, so: so với kỳ nào, d: số đang hiện}. Chưa chọn thì gọi máy chủ không kèm kỳ: "tháng này" là theo ngày của máy chủ. */
@@ -33,21 +35,21 @@ function thanhKy({ ky, phu, nay, dau }) {
 /**
  * Nối thanh kỳ với màn: đổi kỳ thì đổi đường dẫn và tải lại, câu trả lời tới muộn thì bỏ, hỏng thì báo ngay tại chỗ.
  * goc, than: khối của thanh kỳ và khối nội dung. st: kyDau(). url(): đường dẫn ứng với st. goi(): Promise của số liệu. ve(d, song): vẽ vào than, song() = lượt
- * này còn là lượt mới nhất. cho: khung chờ lần đầu. phu(d): dòng chữ nhỏ dưới tên kỳ. coSo: có chọn "so với". khoang: có từ ngày đến ngày. quen(): người xem chọn kỳ
+ * này còn là lượt mới nhất. cho: khung chờ lần đầu. phu(d): dòng chữ nhỏ dưới tên kỳ. coSo: có chọn "so với" không, hoặc hàm trả lời lúc mở hộp. khoang: có từ ngày đến ngày. quen(): người xem chọn kỳ
  * khác, lọc khác thì quên những gì không còn đúng nữa (dòng đang mở, số dòng đã hiện thêm).
  * → {tai(): tải; doi({ky, so, …}): người xem đổi lựa chọn; veLai(): vẽ lại số đang có}
  */
 export function manKy({ goc, than, st, isCurrent, url, goi, ve, cho, phu, coSo = false, khoang = true, quen = null }) {
     let luot = 0, hong = false;
-    const nay = () => st.d?.meta.today || homNay();
-    const veThanh = (chu) => {
+    const veThanh = (chu, cao = 0) => {   // cao: cao ít nhất chừng này, để lúc chờ thanh không co lại làm cả trang giật
         const nut = goc.contains(document.activeElement) ? document.activeElement : null;   // vẽ lại thì giữ con trỏ bàn phím ở đúng nút đó
-        goc.innerHTML = thanhKy({ ky: st.ky, phu: chu, nay: nay(), dau: st.d?.meta.first_day });
+        goc.innerHTML = thanhKy({ ky: st.ky, phu: chu, nay: homNay(), dau: st.d?.meta.first_day });
+        if (cao) goc.firstElementChild.style.minHeight = `${cao}px`;
         if (nut) (goc.querySelector(`[data-ky-buoc="${nut.dataset.kyBuoc}"]:enabled`) || goc.querySelector('[data-ky-mo]')).focus({ preventScroll: true });
     };
     const tai = async () => {
         const so = ++luot, song = () => isCurrent() && so === luot;
-        veThanh('Đang tải…');
+        veThanh('Đang tải…', goc.firstElementChild?.offsetHeight);
         const cham = setTimeout(() => { if (song()) goc.querySelector('.bc-tc-ky-phu').textContent = 'Đang đọc sổ cái, đợi thêm vài giây…'; }, 3000);
         if (st.d && !hong) than.classList.add('bc-tc-cho');
         else than.innerHTML = cho;
@@ -56,6 +58,7 @@ export function manKy({ goc, than, st, isCurrent, url, goi, ve, cho, phu, coSo =
             const d = await goi().finally(() => clearTimeout(cham));   // có số rồi thì thôi báo chậm, dù biểu đồ còn đợi thư viện
             if (!song()) return;
             st.d = d;
+            mocNgay = [d.meta.today, todayISO()];
             st.ky = d.period.key;
             veThanh(phu(d));
             than.classList.remove('bc-tc-cho');
@@ -84,7 +87,11 @@ export function manKy({ goc, than, st, isCurrent, url, goi, ve, cho, phu, coSo =
     goc.addEventListener('click', (e) => {
         const b = e.target.closest('[data-ky-buoc]');
         if (b) doi({ ky: K.buoc(st.ky, Number(b.dataset.kyBuoc)) });
-        else if (e.target.closest('[data-ky-mo]')) moHop({ st, nay: nay(), dau: st.d?.meta.first_day, coSo, khoang, doi });
+        else if (e.target.closest('[data-ky-mo]')) {
+            boLanHai(e, () => document.querySelector('.bc-tc-hop'));
+            moHop({ st, nay: homNay(), dau: st.d?.meta.first_day, coSo: typeof coSo === 'function' ? coSo() : coSo, khoang, doi,
+                dong: () => goc.querySelector('[data-ky-mo]')?.focus({ preventScroll: true }) });   // thanh kỳ có khi đã vẽ lại lúc hộp đang mở
+        }
     });
     return { tai, doi, veLai };
 }
@@ -92,7 +99,7 @@ export function manKy({ goc, than, st, isCurrent, url, goi, ve, cho, phu, coSo =
 const nutChon = (cls, thuocTinh, chu, dang, khoa = false) =>
     `<button type="button" class="${cls} ${dang ? 'bc-active' : ''}" aria-pressed="${dang}" ${thuocTinh} ${khoa ? 'disabled' : ''}>${escapeHtml(chu)}</button>`;
 
-function moHop({ st, nay, dau, coSo, khoang, doi }) {
+function moHop({ st, nay, dau, coSo, khoang, doi, dong }) {
     const { ky, so } = st, k = K.doc(ky), namNay = Number(nay.slice(0, 4)), namDau = dau ? Number(dau.slice(0, 4)) : 0;
     let nam = Number((k.loai === 'khoang' ? k.to : K.dau(ky)).slice(0, 4));
     const luoi = () => {
@@ -104,8 +111,13 @@ function moHop({ st, nay, dau, coSo, khoang, doi }) {
             <div class="bc-tc-luoi">${Array.from({ length: 12 }, (_, i) => o(`${nam}-${String(i + 1).padStart(2, '0')}`, `Tháng ${i + 1}`)).join('')}
                 ${[1, 2, 3, 4].map((q) => o(`${nam}-q${q}`, `Quý ${q}`)).join('')}</div>`;
     };
-    const [tu, den] = k.loai === 'khoang' ? [k.from, k.to] : [K.dau(ky), st.d?.period.to || nay];
-    const el = showModal({ title: 'Chọn kỳ xem', body: `<div class="bc-tc-hop">
+    const [tu, den] = k.loai === 'khoang' ? [k.from, k.to] : [K.dau(ky), [K.congNgay(K.dau(K.buoc(ky, 1)), -1), nay].sort()[0]];
+    const nen = document.getElementById('bc-modal-mount');
+    const bamDong = (x) => {   // nút ×, chỗ tối ngoài hộp: cũng đóng hộp ngay
+        if (x.target === nen || x.target.closest('.bc-modal-close')) boLanHai(x, () => !document.querySelector('.bc-tc-hop'));
+    };
+    nen.addEventListener('click', bamDong, true);
+    const el = showModal({ title: 'Chọn kỳ xem', onClose: () => { nen.removeEventListener('click', bamDong, true); dong(); }, body: `<div class="bc-tc-hop">
         <div class="bc-tc-chips">${K.nhanh(nay, khoang).map(([ma, ten]) => nutChon('bc-tc-chip', `data-ky="${ma}"`, ten, ma === ky)).join('')}</div>
         <div data-luoi>${luoi()}</div>
         ${khoang ? `<form class="bc-tc-khoang" novalidate>
@@ -119,23 +131,34 @@ function moHop({ st, nay, dau, coSo, khoang, doi }) {
         ${coSo ? `<div class="bc-tc-nho">So với</div><div class="bc-tc-chips">${[['prev', 'Kỳ ngay trước'], ['year', 'Cùng kỳ năm trước']].map(([ma, ten]) =>
             nutChon('bc-tc-chip', `data-so="${ma}"`, ten, ma === so)).join('')}</div>` : ''}
     </div>` });
-    const chon = (x) => { closeModal(); doi(x); };
+    const chon = (x) => { closeModal(); doi(x); }, f = el.querySelector('form');
+    /** Hai ô ngày → kỳ; chưa dùng được thì báo ngay dưới hai ô, trả null. */
+    const docNgay = () => {
+        const a = f.tu, b = f.den, sai = f.querySelector('.bc-tc-sai');
+        for (const x of [a, b]) if (/^00\d\d-/.test(x.value)) x.value = `20${x.value.slice(2)}`;   // gõ năm hai số: 26 là 2026
+        const thieu = (x) => x.validity.badInput || !/^\d{4}-\d\d-\d\d$/.test(x.value);
+        const loi = thieu(a) || thieu(b) ? 'Ngày chưa đủ hoặc không có thật.' : a.value > b.value ? 'Ngày bắt đầu đang ở sau ngày kết thúc.' : a.value > nay ? 'Ngày bắt đầu chưa tới.' : '';
+        sai.textContent = loi;
+        sai.hidden = !loi;
+        if (loi) (thieu(b) && !thieu(a) ? b : a).focus();
+        return loi ? null : `${a.value}_${b.value > nay ? nay : b.value}`;
+    };
     el.addEventListener('click', (e) => {
         const n = e.target.closest('[data-nam]'), b = e.target.closest('[data-ky]'), s = e.target.closest('[data-so]');
+        if (b || s || e.target.closest('form button')) boLanHai(e, () => !document.querySelector('.bc-tc-hop'));   // chọn xong hộp đóng lại, dưới con trỏ là các dòng của màn
         if (n) {
             nam += Number(n.dataset.nam);
             el.querySelector('[data-luoi]').innerHTML = luoi();
             (el.querySelector(`[data-nam="${n.dataset.nam}"]:enabled`) || el.querySelector('[data-nam]:enabled'))?.focus();
         } else if (b) chon({ ky: b.dataset.ky });
-        else if (s) chon({ so: s.dataset.so });
+        else if (s) {   // vừa gõ hai ngày rồi bấm thẳng "so với": lấy luôn hai ngày đó, đừng bỏ mất
+            const moi = f && (f.tu.value !== tu || f.den.value !== den) ? docNgay() : ky;
+            if (moi) chon({ so: s.dataset.so, ...(moi === ky ? {} : { ky: moi }) });
+        }
     });
-    el.querySelector('form')?.addEventListener('submit', (e) => {
+    f?.addEventListener('submit', (e) => {
         e.preventDefault();
-        const f = e.target, a = f.tu, b = f.den, thieu = (x) => x.validity.badInput || !/^\d{4}-\d\d-\d\d$/.test(x.value), sai = f.querySelector('.bc-tc-sai');
-        const loi = thieu(a) || thieu(b) ? 'Ngày chưa đủ hoặc không có thật.' : a.value > b.value ? 'Từ ngày phải trước đến ngày.' : a.value > nay ? 'Từ ngày chưa tới.' : '';
-        sai.textContent = loi;
-        sai.hidden = !loi;
-        if (!loi) chon({ ky: `${a.value}_${b.value > nay ? nay : b.value}` });
-        else (thieu(b) && !thieu(a) ? b : a).focus();
+        const moi = docNgay();
+        if (moi) chon({ ky: moi });
     });
 }

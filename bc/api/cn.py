@@ -31,6 +31,7 @@ còn cache dùng chung mọi người xem).
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import frappe
 from frappe.utils import cint, flt, getdate, nowdate
@@ -549,13 +550,26 @@ def get_receivables(refresh=0, detail=0):
 
 
 # ─── Phải trả + quỹ ──────────────────────────────────────────────────────────
-# ≥ 6 chữ số, cho phép 1 dấu cách / chấm / gạch giữa các chữ số (số TK hay viết theo nhóm: "1903 5678 9012").
-_LONG_DIGITS = re.compile(r"\d(?:[ .\-]?\d){5,}")
+# ≥ 6 chữ số, giữa hai chữ số có thể có đến 3 dấu cách / chấm / gạch đủ kiểu / ngoặc (số TK hay viết theo nhóm: "1903 5678 9012", "0011 - 0045 - 678"). Dấu phẩy,
+# hai chấm, gạch chéo thì không: "TK 111, 112, 113".
+# Không phải số tài khoản, để nguyên (giu): ngày tháng "05/2026", "01/05/26"; các năm liền nhau "2025 - 2026"; hai số ngắn "TK 112 - 2024", "641 - 642".
+# Số tài khoản dừng ở trước ngày tháng, trước ngoặc có chữ "(12 tháng)", trước phần trăm "10%", trước năm hay số thứ tự trong ngoặc ở cuối, "(2024)", "(2)"; viết
+# liền từ 8 chữ số thì dừng cả trước " - 2026", " - 2".
+_GAP = r"[\s.·\-\u2010-\u2015\u2212_()]"
+_LONG_DIGITS = re.compile(rf"""
+	(?P<giu>(?<!\d)\d{{1,2}}/(?:\d{{1,2}}/)?(?:20[0-4]\d|\d\d?)(?!\d)
+		|(?<!\d)(?<!\d[ .\-])(?:(?:20[0-4]\d\s?[-–]\s?)+20[0-4]\d|\d{{1,4}}\s[-–]\s(?:20[0-4]\d|\d{{1,3}})|\d{{1,3}}\s[-–]\s\d{{4}})
+			(?!{_GAP}{{0,3}}\d))
+	|\d{{8,}}(?={_GAP}{{2,3}}(?:20[0-4]\d|\d{{1,2}})(?!\d))
+	|\d(?:(?:(?!{_GAP}{{0,3}}\([^)]*[^\W\d_])(?!{_GAP}{{1,3}}\d+\)?\s?%)
+		{_GAP}{{1,3}}(?!\d{{1,2}}/\d|(?<=\()(?:20[0-4]\d|\d{{1,2}})\)(?!{_GAP}{{0,3}}\d)))?\d){{5,}}""", re.X)
 
 
 def mask_account(name: str | None) -> str:
-	"""Che số tài khoản ngân hàng trong tên TK, giữ 4 số cuối: 'TGNH VCB 0011 0045 67890' → 'TGNH VCB •••7890'."""
-	return _LONG_DIGITS.sub(lambda m: "•••" + re.sub(r"\D", "", m.group(0))[-4:], name or "")
+	"""Che số tài khoản ngân hàng trong tên TK, giữ 4 số cuối: 'TGNH VCB 0011 0045 67890' → 'TGNH VCB •••7890'. Ký tự không nhìn thấy, dính theo khi chép từ
+	trang ngân hàng, thì bỏ trước."""
+	ten = "".join(c for c in name or "" if unicodedata.category(c) != "Cf")
+	return _LONG_DIGITS.sub(lambda m: m.group(0) if m["giu"] else "•••" + re.sub(r"\D", "", m.group(0))[-4:], " ".join(ten.split()))
 
 
 def cash_types() -> tuple:

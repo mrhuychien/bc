@@ -316,23 +316,39 @@ nhận từ client; cache dùng chung theo ngày.
 ## Dòng tiền (`#/dong-tien`)
 
 `bc.api.dt` — tiền mặt và tiền gửi ngân hàng trên sổ cái: còn bao nhiêu, ở tài khoản nào, trong kỳ tiền vào từ đâu, ra cho việc gì. Mở cho
-mọi người xem như các mảng khác; muốn giữ kín thì ẩn ở Quản trị › Ẩn / hiện mảng.
+mọi người xem như các mảng khác; muốn giữ kín thì ẩn ở Quản trị › Ẩn / hiện mảng (xem **Ẩn mảng** ở mục Báo cáo tài chính).
 
 - **Tài khoản tiền** = tài khoản chi tiết loại Cash, Bank (hoặc một trong hai, theo Ketoan Portal Settings.cash_bank_account_filter): đúng
-  các tài khoản ở Phải trả & quỹ và ở Sổ quỹ của app Kế toán. Tài khoản số 111, 112 mà trên ERPNext chưa đặt loại thì không tính, màn kể
-  tên và số dư để kế toán đặt loại.
-- **Tiền vào, tiền ra** không kể tiền chuyển giữa các tài khoản của công ty (cả tiền đang chuyển, 113) và số dư đầu kỳ nhập lúc bắt đầu
-  dùng sổ (`is_opening`). Vì vậy số vào, số ra nhỏ hơn Sổ quỹ của app Kế toán, ở đó cộng cả hai thứ này; số dư từng tài khoản thì hai app
-  như nhau.
-- **Chia khoản** (`bc.api._tien`): mỗi chứng từ chia theo tài khoản đối ứng của nó (bảng `PLACE` trong `bc.api._so_cai`), nhiều dòng thì
-  theo tỷ lệ. Thuế GTGT đi cùng hàng, chi phí đã mua. Hoá đơn trả tiền ngay là tiền của khách, nhà cung cấp ghi trên hoá đơn. Cộng các
-  khoản = tổng vào, tổng ra.
+  các tài khoản ở Phải trả & quỹ và ở Sổ quỹ của app Kế toán, thêm tiền đang chuyển (113). Vì vậy tổng ở đây lớn hơn Phải trả & quỹ đúng
+  bằng số dư 113. Tài khoản số 111, 112 mà trên ERPNext chưa đặt loại thì không tính, màn kể tên và số dư để kế toán đặt loại. Tài khoản
+  128 đặt loại Bank thì nằm trong Dòng tiền, Bảng cân đối vẫn xếp vào đầu tư ngắn hạn.
+- **Tiền vào, tiền ra** không kể tiền chuyển giữa các tài khoản của công ty và số dư đầu kỳ nhập lúc bắt đầu dùng sổ (`is_opening`). Vì
+  vậy số vào, số ra nhỏ hơn Sổ quỹ của app Kế toán, ở đó cộng cả hai thứ này; số dư từng tài khoản thì hai app như nhau.
+- **Chia khoản** (`bc.api._tien`): mỗi chứng từ chia theo tài khoản đối ứng của nó (bảng `PLACE` trong `bc.api._so_cai`). Cộng các khoản =
+  tổng vào, tổng ra.
+  - Bút toán gồm mấy việc gõ lần lượt, xong việc này nợ bằng có rồi mới tới việc sau, thì tách ra từng việc. Trong một việc: số nào bằng
+    nhau thì của nhau (vào tài khoản này bằng ra tài khoản kia, mà các dòng còn lại tự cân nhau, thì là chuyển); dòng không dính tiền (mua
+    chịu, phân bổ chi phí, trừ lương, bù trừ công nợ) bỏ ra trước; tiền nhiều hơn các dòng đối ứng thì phần hơn là chuyển giữa các tài
+    khoản của công ty; còn lại chia theo tỷ lệ.
+  - Gõ hết các dòng nợ của mấy việc rồi mới tới các dòng có, hoặc bật Merge Similar Account Heads, thì sổ cái không còn cho biết dòng nào
+    của việc nào, phần chia theo tỷ lệ chỉ gần đúng. Số vào trừ số ra và số dư từng tài khoản vẫn đúng; tờ nào có cả tiền chuyển giữa các
+    tài khoản của công ty thì tổng vào, tổng ra có khi cùng cao hơn thật.
+  - Hoá đơn trả tiền ngay là tiền của khách, nhà cung cấp ghi trên hoá đơn. Phiếu thu chi có dòng thuế khấu trừ, tiền thối lại thì tính số
+    thật vào ra tài khoản.
+  - Thuế GTGT đi cùng dòng hàng, chi phí, doanh thu sinh ra nó: trước hết là dòng mà thuế đúng 10%, 8% hay 5%, rồi tới dòng đủ lớn để có
+    số thuế ấy (tới 11%). Dòng ấy phải ở cùng một việc với dòng thuế; ở việc khác của bút toán thì cả hai việc phải cùng trả hay thu bằng
+    tiền. Không có dòng nào như thế là nộp thuế, hay được hoàn thuế.
+  - Đánh giá lại số dư ngoại tệ (Exchange Rate Revaluation): mỗi tài khoản chỉ tính phần chênh, vào khoản Chênh lệch tỷ giá.
+- **Biểu đồ** vẽ theo ngày (đến 31 ngày), tuần (đến 92 ngày) hay tháng, bắt đầu từ ngày đầu tiên có chứng từ.
 - **Trang của một khoản** `#/dong-tien/khoan?k=&chieu=in|out&ky=[&tk=]`: gộp theo khách, nhà cung cấp, còn lại theo tài khoản đối ứng; 200
   dòng lớn nhất, mỗi dòng 50 lần mới nhất, phần còn lại ghi rõ bao nhiêu.
-- **Sổ của một tài khoản** `#/dong-tien/so?tk=&ky=`: dư đầu, vào, ra, dư cuối và từng chứng từ, lọc tiền vào / tiền ra, xếp theo ngày hay
-  số tiền; tối đa 1.000 dòng mới nhất, số dư vẫn tính trên mọi chứng từ.
+- **Sổ của một tài khoản** `#/dong-tien/so?tk=&ky=[&loc=in|out|transfer][&xep=big]`: dư đầu, vào, ra, dư cuối và từng chứng từ. Lọc Tiền
+  vào, Tiền ra, Chuyển nội bộ thì mỗi dòng chỉ còn phần đúng loại đó của chứng từ, cộng lại bằng số ở đầu trang; số dư sau mỗi dòng vẫn là
+  số thật. Bút toán gồm mấy việc thì sổ của tài khoản nào chỉ nêu đối ứng của việc có ghi vào tài khoản ấy. Tối đa 1.000 dòng mới nhất
+  (xếp theo số tiền thì 1.000 dòng lớn nhất), số dư vẫn tính trên mọi chứng từ.
 - **Kỳ** (`ky`): `2026-10` tháng, `2026-q4` quý dương lịch, `nam-2026` năm tài chính theo BC Settings, `2026-10-01_2026-10-15` từ ngày đến
-  ngày. Kỳ chưa hết thì kỳ để so cũng chỉ lấy ngần ấy ngày. Kỳ để so bắt đầu trước tháng đầu tiên của sổ thì không so.
+  ngày. Kỳ chưa hết thì kỳ để so cũng chỉ lấy ngần ấy ngày. Kỳ để so bắt đầu trước tháng đầu tiên của sổ, hay kết thúc trước ngày đầu tiên
+  của sổ, thì không so.
 
 ## Báo cáo tài chính (`#/bao-cao-tai-chinh`)
 
@@ -341,31 +357,63 @@ khoản**. Bấm một tài khoản thì vào sổ của nó, `#/bao-cao-tai-chi
 trị, tên dòng viết cho người không làm kế toán, không phải mẫu báo cáo nộp cơ quan thuế.
 
 - **Nguồn**: `GL Entry` chưa huỷ của một công ty (`cn.company`), đến hết hôm nay, theo sổ tài chính mặc định nếu có dùng Finance Book.
-  Chứng từ ghi ngày sau hôm nay không tính vào đâu, màn ghi có bao nhiêu.
+  Chứng từ ghi ngày sau hôm nay không tính ở hai màn này (Báo cáo tài chính ghi có bao nhiêu), mục Phải thu, Phải trả thì tính.
 - **Tài khoản nào vào dòng nào** (`_so_cai.PLACE`): theo số hiệu của hệ thống tài khoản Việt Nam (Thông tư 200, 133, 99), đọc ở ô Account
   Number hoặc đầu tên ("1111 - Tiền mặt"). Không có số thì theo tài khoản cha, rồi Account Type, Account Category, Root Type. Site dùng hệ
   thống tài khoản khác thì bỏ qua số.
 - **Bảng cân đối**: khách còn nợ ở Tài sản, khách trả trước ở Nợ phải trả, không trừ cho nhau; nhà cung cấp, tạm ứng, phải thu phải trả
   khác cũng vậy. Balance Sheet của ERPNext trừ sẵn nên từng dòng, và tổng tài sản, có thể khác; tài sản trừ nợ phải trả thì như nhau. Lãi
-  lỗ chưa kết chuyển nằm sẵn trong Lãi để lại.
-- **Kết quả kinh doanh** bỏ mọi bút toán **kết chuyển** (`_so_cai.closings`): Period Closing Voucher và bút toán đưa doanh thu, chi phí
-  sang 911, 421. Profit and Loss của ERPNext chỉ bỏ loại đầu, nên công ty kết chuyển hằng tháng qua 911 thì báo cáo đó ra 0 ở tháng đã kết
-  chuyển, ở đây vẫn ra lãi lỗ thật. Số chính là lãi **trước thuế**, vì thuế thu nhập doanh nghiệp thường ghi theo quý.
+  lỗ chưa kết chuyển nằm sẵn trong Lãi để lại. Cột để so là số dư cuối kỳ trước. Riêng kỳ mà sổ mới bắt đầu, trước đó chỉ có hoá đơn cũ
+  nhập làm số dư ban đầu và vài chứng từ lẻ, thì cột ấy là số dư ban đầu, màn ghi rõ nhập tháng nào.
+- **Kết quả kinh doanh** bỏ mọi bút toán **kết chuyển** (`_so_cai.closings`). Profit and Loss của ERPNext chỉ bỏ Period Closing Voucher,
+  nên công ty kết chuyển hằng tháng qua 911 thì báo cáo đó ra 0 ở tháng đã kết chuyển, ở đây vẫn ra lãi lỗ thật. Số chính là lãi **trước
+  thuế**, vì thuế thu nhập doanh nghiệp thường ghi theo quý. Bút toán gồm mấy việc thì tách ra như ở Dòng tiền rồi xét từng việc, nên hoàn
+  nhập dự phòng, giảm giá cho khách, khấu trừ thuế gõ chung tờ khoá sổ vẫn là số thật. Việc nào là kết chuyển:
+  - doanh thu, chi phí với 911 hoặc 4212 (lãi năm nay). Với 4211, hay 421 không chia nhỏ, thì phải lấy bớt doanh thu, chi phí đi (nợ 511,
+    có 642); chỉ ghi thêm chi phí ("nợ 642, có 4211") là đưa số của năm trước vào năm nay, vẫn kể. Bút toán sau đó ghi ngược lại đúng số
+    ấy được hiểu là gỡ ra, nên tài khoản nào cả tháng chỉ có mỗi bút toán của năm trước mà khoá sổ thẳng sang 4211 bằng một tờ riêng thì
+    chi phí ấy không hiện nữa;
+  - lẫn cả tài khoản khác mà không tách ra được (thuế, chia lãi, trích quỹ): chỉ phần chuyển sang 911, 421, và phần ấy phải cân với 911,
+    421. Chi phí 621, 622, 627 chuyển vào 154, 155 không phải kết chuyển;
+  - 521 sang 511; cùng tờ mà chuyển tiếp chính 511 ấy sang 4211 thì cả hai;
+  - ghi ngược lại một lần kết chuyển: nút Reverse Journal Entry, huỷ chứng từ khi bật Enable Immutable Ledger, hay kế toán gõ tay ngược
+    lại đúng các số ấy, một tờ gỡ một tờ hay gỡ cả ngày khoá sổ.
+  - Không phải: ghi thêm doanh thu và chi phí với 911, 4212 khi sổ chưa khoá lần nào. Đó là số luỹ kế từ đầu năm, đưa vào lúc bắt đầu dùng
+    sổ.
+  - Chỗ không nhận ra được: tờ khoá sổ gõ hết các dòng nợ rồi mới tới các dòng có thì việc thật lẫn trong đó bị coi là kết chuyển; tháng
+    có lãi đúng bằng 0 thì tờ khoá sổ không có dòng 911, 421 nào, doanh thu và chi phí tháng ấy ra 0.
+- **Đã khoá sổ chưa** (`_books`): kỳ đã hết mà quá nửa doanh thu, chi phí của tháng cuối đã kết chuyển thì màn ghi "Đã có bút toán khoá
+  sổ". Bút toán đề mười ngày đầu tháng là khoá tháng trước; tờ ghi ngược lại đúng một tờ khoá sổ thì bỏ tờ ấy khỏi tháng của nó, dù đề
+  ngày nào; gỡ mấy tờ bằng một tờ, hay gỡ một phần, thì trừ vào tháng đã khoá đúng số ấy, không có thì tháng gần nhất đã khoá ít nhất ngần
+  ấy. Chưa khoá, mà ba tháng trước đó có ít nhất hai tháng đã khoá, thì nhắc số còn có thể thay đổi. Công ty kết chuyển mỗi năm một lần
+  thì không nhắc.
 - **Nhắc việc trên màn**: hai bên lệch nhau (chứng từ chỉ ghi một bên), số dư đầu kỳ chưa cân, tiền hoặc hàng âm, có doanh thu mà chưa có
-  giá vốn, chi phí ba tháng trước tháng nào cũng có mà tháng này chưa ghi (lương, khấu hao): các trường hợp làm lãi trông cao hơn thật.
+  giá vốn, chi phí sản xuất còn ở 621, 622, 627 (chưa tính vào giá thành thì lãi đang thấp hơn thật; tháng đang chạy có thì là bình
+  thường), chi phí mà ba tháng trước tháng nào cũng có còn tháng này chưa ghi, vd lương, khấu hao (lãi đang cao hơn thật).
 - **Tự so với ERPNext**: Trial Balance cùng kỳ (bỏ chọn "Show net values in opening and closing columns") cho dư đầu, phát sinh, dư cuối
-  từng tài khoản; General Ledger cho sổ của một tài khoản. Lãi lỗ của tháng chưa kết chuyển bằng Profit and Loss cùng kỳ.
-- **Riêng tư** (cả hai màn): chứng từ có dòng ghi cho nhân viên (đối tượng Employee, tài khoản 334, 353, tài khoản có tên là lương, nhân
-  công…) chỉ hiện tổng từng ngày, không tên, không số phiếu, không đếm số phiếu. Tài khoản con mở riêng cho từng người dưới 141, 334 cộng
-  vào tài khoản mẹ; họ tên nhân viên nằm trong tên tài khoản khác thì thay bằng chữ "nhân viên" (`_so_cai._hide_people`, họ tên lấy ở
-  Employee). Không trả diễn giải, số séc, tên người lập. Số tài khoản ngân hàng che như ở Phải trả & quỹ, đường dẫn dùng số hiệu tài khoản
-  hoặc mã băm, không dùng tên đầy đủ. Khác mục Nhân sự & lương: tổng chi phí lương ở đây **gồm cả lương Ban lãnh đạo** và xem được cả
-  tháng đang chạy.
-- **Ẩn mảng**: ẩn Dòng tiền thì sổ của tài khoản tiền cũng không mở được từ Báo cáo tài chính, số dư từng tài khoản vẫn nằm trên bảng cân
-  đối. Ẩn Nhân sự & lương không bỏ chi phí lương khỏi Báo cáo tài chính; muốn giữ kín thì ẩn cả mảng này.
-- **Trợ lý AI** không đọc hai mảng này.
-- **Nhớ tạm**: Dòng tiền theo TTL cache; Báo cáo tài chính nhớ cả sổ cái gộp theo tháng (`_so_cai.cube`), nên đổi kỳ không phải đọc lại.
-  Trang của một khoản và sổ của một tài khoản luôn đọc mới; ↻ Làm mới ở đó bỏ luôn bản nhớ của màn ngoài.
+  từng tài khoản; General Ledger cho sổ của một tài khoản. Tài khoản doanh thu, chi phí của tháng đã kết chuyển thì khác: Trial Balance
+  cộng cả bút toán kết chuyển, ở đây không kể. Lãi lỗ của tháng chưa kết chuyển bằng Profit and Loss cùng kỳ.
+- **Riêng tư** (cả hai màn): chứng từ có dòng của nhân viên (đối tượng Employee; tài khoản 141, 334, 353, kể cả khi không ghi tên ai; tài
+  khoản có tên là lương, nhân công…) chỉ hiện tổng từng ngày, không tên, không số phiếu, không đếm số phiếu. Không trả diễn giải, số séc,
+  tên người lập.
+  - Tài khoản con của 141, 334 (trừ 3341, 3348) và của tài khoản chi phí nhân viên cộng vào tài khoản mẹ. Tài khoản chi phí mang tên lương
+    của một người (họ tên, hay chỉ ông, bà, anh, chị… kèm tên), một chức danh thì cộng chung với các tài khoản lương cùng mẹ
+    (`_so_cai._hide_people`). Mẹ là nhóm không có số thì lấy phần đầu số của các con; mẹ nằm ở dòng báo cáo khác thì các tài khoản ấy cộng
+    vào nhau. Họ tên nhân viên (lấy ở Employee) nằm trong tên tài khoản khác thì thay bằng chữ "nhân viên"; ở doanh thu, giá vốn, hàng tồn
+    kho, phải thu khách hàng, phải trả nhà cung cấp thì chỉ đổi tên, vẫn hiện từng chứng từ, vì có khi đó là tên một tỉnh, một siêu thị
+    trùng tên nhân viên.
+  - Số tài khoản ngân hàng che như ở Phải trả & quỹ. Đường dẫn dùng số hiệu tài khoản hoặc mã băm có cả giờ tạo tài khoản, không dùng tên
+    đầy đủ.
+  - Khác mục Nhân sự & lương: tổng chi phí lương ở đây **gồm cả lương Ban lãnh đạo** và xem được cả tháng đang chạy. Ai xem được cả hai
+    mục thì trừ ra được khoảng lương của Ban lãnh đạo.
+- **Ẩn mảng**: hai mảng này lấy lại số của Phải thu, Phải trả & quỹ, nên đang ẩn một trong hai mục đó thì ẩn cả hai mảng này. Ẩn Dòng tiền
+  thì sổ của tài khoản tiền cũng không mở được từ Báo cáo tài chính, nhưng số dư và tổng vào, ra từng tài khoản vẫn còn ở thẻ Chi tiết tài
+  khoản. Ẩn Nhân sự & lương không bỏ chi phí lương khỏi Báo cáo tài chính.
+- **Trợ lý AI** không đọc hai mảng này. Công cụ tra SQL của Trợ lý (chỉ người quản trị hỏi được) thì trước đây đã đọc được bảng sổ cái,
+  hai mảng này không mở thêm gì.
+- **Nhớ tạm**: Dòng tiền theo TTL cache; Báo cáo tài chính nhớ cả sổ cái gộp theo tháng (`_so_cai.cube`), nên đổi kỳ không phải đọc lại cả
+  sổ. Kế toán đổi tên, đổi loại một tài khoản thì bản nhớ cũ tự bỏ. Trang của một khoản và sổ của một tài khoản luôn đọc mới; ↻ Làm mới ở
+  đó bỏ luôn bản nhớ của màn ngoài.
 
 ## ATTP (`#/attp`)
 
@@ -967,7 +1015,7 @@ hình giả), chưa chạy tài khoản chỉ đọc trên MariaDB của bench t
 ## Kiểm thử
 
 Bộ thử chạy SQL thật trên MariaDB với schema sinh từ DocType JSON của ERPNext v16 + các app (không cần
-bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 43 và từng khách / từng nhà cung cấp 234 (code ketoan thật
+bench): sản xuất 54 (gồm kiểm kê đưa về 0 rồi nhập lại), kênh 9, công nợ 93 và từng khách / từng nhà cung cấp 234 (code ketoan thật
 cho MT) + giao diện 3.773 (+ 822 lượt site không có bảng kê chuỗi), ATTP 15 (so vi sai với `tong_quan`
 / `so_lieu` của sx thật), ngày Tết 6 + 58 (bảng ngày Tết mặc định 2023–2045 và bảng các năm trước đó dùng cho số cũ: liền một dãy, khớp âm lịch
 Việt Nam từng năm) + 41 (`seed_settings()` chỉ nối năm còn thiếu, giữ dòng đã có; bảng khớp phép tính thiên văn độc lập), patch 23,
@@ -977,7 +1025,8 @@ vận chuyển 65 (lịch xe gọi code vanchuyen thật), nhân sự 58
 lượt cache, chỉ còn lô thu hồi, sổ rỗng) / 126 / 119 (+ 123 lượt có mốc tính nợ vào hộp) và Thời gian thực trên sổ kho 16; **Báo cáo sản xuất** 163
 (so vi sai với lịch Ghi hộp và bảng đối chiếu kho của sx thật, với màn Nhập TP) + giao diện 798 (+ 12 lượt site không cài sx, + 20 lượt có mốc); **Kinh doanh › Theo ngày** 107
 (số tính tay + so vi sai với `get_daily_sales` của pkd thật trên 180 kịch bản ngẫu nhiên × 6 bộ lọc kênh) + giao diện 1049 (hai vai × desktop / điện thoại: mọi số trên màn = API, lịch tháng từng ô; thêm điện thoại 360 / 375 px, đồng hồ trình duyệt lệch tháng, tab mở qua sang tháng mới, lịch đứng yên khi bấm ◀ ● ▶, payload biên của lịch, tháng 1/2000);
-giao diện Playwright chung 160 (desktop + điện thoại), khung chung của mọi màn (chỗ cuộn, lựa chọn còn nguyên khi Quay lại, câu báo lỗi) 545 (+ 88 lượt nhớ lựa chọn trên bảy bộ dữ liệu khác), cổng trên iPhone cũ 41 + giao diện 42, tab mở trước deploy 22 (hai kiểu tab cũ); **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 299 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
+giao diện Playwright chung 172 (desktop + điện thoại), khung chung của mọi màn (chỗ cuộn, lựa chọn còn nguyên khi Quay lại, câu báo lỗi) 556 (+ 98 lượt nhớ lựa chọn trên tám bộ dữ liệu khác), cổng trên iPhone cũ 41 + giao diện 42, tab mở trước deploy 22 (hai kiểu tab cũ); **Hoạt động nhân viên** 164 (API trên bảng thật v16: trạng thái ở biên giờ, mọi nguồn, chính sách tên chứng từ, Tuỳ chỉnh biểu mẫu, đăng nhập thay, riêng tư, hiệu năng) + giao diện 299 (hai vai × desktop / điện thoại, không ra mạng: mọi số = API, đổi ngày, tự làm mới bằng đồng hồ giả, lỗi / chậm / phản hồi cũ, gói gửi sơ đồ 3D, ẩn mảng);
+**Dòng tiền, Báo cáo tài chính** (sổ cái bịa): máy chủ 258 + 110 (số tính tay, và sổ cái ngẫu nhiên so với một bản tính lại từng dòng viết riêng) + giao diện 3.371 (hai vai × desktop / điện thoại, 320–1920 px, cỡ chữ 16 / 20 / 24 px: mọi số trên màn = API) và 881 / 257 / 221 lượt sổ có chứng từ lệch, công ty mới, sổ trống;
 **Lịch sử bán hàng** (số bịa, không bao giờ dùng file thật): bộ đọc file cũ + khớp tên 628, quyền ba bảng 41, nạp số cũ 526 (giao dịch thật, lỗi giữa chừng, hai lượt cùng lúc), lõi đọc số 243 (so với phép đếm từng ngày viết riêng), API 250, số cũ trong báo cáo khác 507 (khi tắt = y bản trước khi có tính năng), che tên với Trợ lý AI 152, bộ giả tự soát 168 + giao diện tab 1.627, trang nạp 340, năm báo cáo và thẻ Phòng Chủ tịch có số cũ 2.300 (hai vai × desktop / điện thoại). **Trợ lý AI** (mô hình giả, không bộ nào ra mạng): dựng lời + soát số
 928, mã giả khách / chuỗi siêu thị / NCC 91, cửa gọi Claude + trần chi + đề bài 346, lưu trữ + thu số 176, quy tắc 683 (kinh doanh 189,
 kho 182, công nợ 134, vận chuyển 116, nhân sự + ATTP 62), bộ dò hệ thống 75, API 174, một lượt chạy trọn vẹn 278, luật

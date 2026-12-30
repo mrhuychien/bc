@@ -5,6 +5,9 @@
 const p2 = (n) => String(n).padStart(2, '0');
 const tuIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const raIso = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+/** Từ ngày a đến ngày b là bao nhiêu ngày: hai ngày liền nhau thì 1. */
+export const soNgay = (a, b) => Math.round((tuIso(b) - tuIso(a)) / 864e5);
+export const congNgay = (s, n) => { const d = tuIso(s); return raIso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 /** Tháng cách tháng m năm y đúng n tháng → "2026-11" */
 const cachThang = (y, m, n) => { const k = y * 12 + m - 1 + n; return `${Math.floor(k / 12)}-${p2((k % 12) + 1)}`; };
 const thangDauNam = () => window.BC_CONTEXT?.fy?.startMonth || 5;
@@ -17,14 +20,20 @@ export function ngay(s, nam) {
 /** {from, to} → "1/12 – 29/12/2026"; một ngày thì "28/12/2026". */
 export const doan = ({ from, to }) => (from === to ? ngay(to) : `${ngay(from, Number(to.slice(0, 4)))} – ${ngay(to)}`);
 
+const THU = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+/** "2026-12-29" → "Thứ Ba" */
+export const thu = (s) => THU[tuIso(s).getDay()];
+/** Dòng nhỏ dưới tên kỳ ở các sổ: từ ngày nào đến ngày nào. Kỳ từ ngày đến ngày thì tên kỳ đã nói rồi, chỉ ghi thứ mấy hay bao nhiêu ngày, trừ khi ngày cuối chưa tới. */
+export const phuKy = (p) => (p.kind !== 'range' || p.running ? doan(p) : p.from === p.to ? thu(p.to) : `${soNgay(p.from, p.to) + 1} ngày`);
+
 /** Chuỗi kỳ → {loai: thang | quy | nam | khoang, …}; không đúng dạng thì null. */
 export function doc(ky) {
     const s = String(ky || '');
-    let m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(s);
+    let m = /^([1-9]\d{3})-(0[1-9]|1[0-2])$/.exec(s);
     if (m) return { loai: 'thang', y: Number(m[1]), m: Number(m[2]) };
-    m = /^(\d{4})-q([1-4])$/.exec(s);
+    m = /^([1-9]\d{3})-q([1-4])$/.exec(s);
     if (m) return { loai: 'quy', y: Number(m[1]), q: Number(m[2]) };
-    m = /^nam-(\d{4})$/.exec(s);
+    m = /^nam-([1-9]\d{3})$/.exec(s);
     if (m) return { loai: 'nam', y: Number(m[1]) };
     m = /^(\d{4}-\d\d-\d\d)_(\d{4}-\d\d-\d\d)$/.exec(s);
     return m ? { loai: 'khoang', from: m[1], to: m[2] } : null;
@@ -49,9 +58,14 @@ export function buoc(ky, n) {
     if (k.loai === 'thang') return cachThang(k.y, k.m, n);
     if (k.loai === 'quy') { const [y, m] = cachThang(k.y, k.q * 3, n * 3).split('-'); return `${y}-q${Number(m) / 3}`; }
     if (k.loai === 'nam') return `nam-${k.y + n}`;
-    const a = tuIso(k.from), b = tuIso(k.to), so = Math.round((b - a) / 864e5) + 1;
-    const doi = (d) => raIso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n * so));
-    return `${doi(a)}_${doi(b)}`;
+    const so = soNgay(k.from, k.to) + 1;
+    return `${congNgay(k.from, n * so)}_${congNgay(k.to, n * so)}`;
+}
+
+/** Kỳ để mở Báo cáo tài chính, vốn không xem được từ ngày đến ngày: lúc đó lấy tháng của ngày cuối. */
+export function kyTron(ky) {
+    const k = doc(ky);
+    return k.loai === 'khoang' ? k.to.slice(0, 7) : ky;
 }
 
 /** Tên kỳ: "Tháng 12/2026", "Quý 4/2026", "Năm tài chính 2026–2027", "1/12 – 27/12/2026" */
@@ -70,9 +84,10 @@ export function tenSo(ky, so) {
     return so !== 'year' ? `${ten} trước` : ten === 'năm' ? 'năm trước' : `cùng ${ten} năm trước`;
 }
 
-/** Gọi kỳ để so trong câu, theo câu trả lời của máy chủ: "tháng trước". Kỳ đang xem chưa hết thì kỳ để so cũng chỉ lấy ngần ấy ngày: "tháng trước tính đến 29/11". */
+/** Gọi kỳ để so trong câu, theo câu trả lời của máy chủ: "tháng trước". Kỳ đang xem chưa hết thì kỳ để so cũng chỉ lấy ngần ấy ngày: "tháng trước tính đến 29/11";
+ *  ngày 30/12 thì đã so với trọn tháng 11, chỉ gọi "tháng trước". */
 export function kySo({ period, compare }) {
-    const den = period.running && period.kind !== 'range' ? ` tính đến ${ngay(compare.to, Number(period.to.slice(0, 4)))}` : '';
+    const den = period.running && period.kind !== 'range' && congNgay(compare.to, 1) !== period.from ? ` tính đến ${ngay(compare.to, Number(period.to.slice(0, 4)))}` : '';
     return `${tenSo(period.key, compare.key)}${den}`;
 }
 export const hoa = (s) => s.charAt(0).toUpperCase() + s.slice(1);
